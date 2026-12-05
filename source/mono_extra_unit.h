@@ -10,6 +10,17 @@
 #include "mono_extra_panel.h"
 #include "mono_extra_font.h"
 
+#ifdef MT_CHECK   /* the lab's build has no editor's side: what the front end asks of it is a value set, or nothing */
+void mt_ui_set(const clap_plugin_t *p, int id, double value) { set_value(p->plugin_data, id, value); }
+void mt_ui_pattern_changed(const clap_plugin_t *p, const char *what) { (void)p; (void)what; }
+void mt_ui_rec(const clap_plugin_t *p, bool on) { (void)p; (void)on; }
+void mt_ui_rec_turn(const clap_plugin_t *p, int id, double value) { (void)p; (void)id; (void)value; }
+void mt_ui_set_length(const clap_plugin_t *p, int length) { (void)p; (void)length; }
+const char *mt_ui_machine_name(int machine) { (void)machine; return ""; }
+uint64_t mt_ui_track_mask(const clap_plugin_t *p, int which) { (void)p; (void)which; return 0; }
+void mt_ui_track_toggle(const clap_plugin_t *p, int which, int step) { (void)p; (void)which; (void)step; }
+#endif
+
 enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOTS = 24, MX_OUT = 512 };
 typedef struct { uint32_t time; uint8_t b[3], n; } MxOut;   /* a MIDI message out: its sample in the block, its bytes */
 /* A MIDI track (mono_extra_mseq.h): its page's parameters, a pattern's settings for it, and how it stands while playing. */

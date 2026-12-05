@@ -261,6 +261,7 @@ static void mute_leds(Extra *x, uint8_t *led) {
 
 static void scale_length(Extra *x, int n) {   /* all six tracks' (0x23d004): a page reached for the first time is filled from a lower one */
    n = n < 2 ? 2 : n > 64 ? 64 : n;
+#ifndef MT_CHECK   /* (the lab's build has no editor's side of the patterns) */
    const int k = mx_pattern_now(x);
    for (int at = pat_length(pat_shown(mx_tr(x, 0))); at != n;) {   /* the MIDI tracks' pages are filled the same way */
       const int to = at + (n > at ? 1 : -1);
@@ -275,6 +276,7 @@ static void scale_length(Extra *x, int n) {   /* all six tracks' (0x23d004): a p
       }
       at = to;
    }
+#endif
    for (int t = 0; t < SU_TRACKS; ++t) mt_ui_set_length(&mx_tr(x, t)->plugin, n);
    atomic_store(&mx_su(x)->scale_fresh, true);
    if (x->spage > (n - 1) / 16) x->spage = 0;
