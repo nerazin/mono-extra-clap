@@ -251,6 +251,44 @@ static void sg_locate(Extra *x, Super *u, int64_t c) {
    atomic_store(&x->sg_state, 1);
 }
 
+/* ---- pattern chains (pattern mode): with a BANK key and a TRIG key held, each further TRIG key adds its pattern -------- */
+
+/* A pattern joins the chain (0x22ee50), once; the first makes one of the pattern asked for and itself. If no other
+ * pattern waits, it is the one to play next. */
+static void ch_add(Extra *x, Super *u, int p) {
+   const int wanted = 16 * (int)lrint(su_value(u, SU_PAT_BANK)) + (int)lrint(su_value(u, SU_PAT_NUMBER));
+   for (int i = 0; i < x->ch_n; ++i) if (x->ch_list[i] == p) return;
+   const bool first = !x->ch_n;
+   if (!x->ch_n) {
+      x->ch_on = true;
+      x->ch_list[0] = (uint8_t)wanted;
+      x->ch_list[1] = (uint8_t)p;
+      x->ch_n = 2;
+      x->ch_at = 0;
+   } else if (x->ch_n < 16) x->ch_list[x->ch_n++] = (uint8_t)p;
+   if (x->run == 1 ? wanted == u->track[0]->seq.pat : first) {   /* stopped, the chain's next waits here, since the tracks take a pattern asked for at once */
+      if (x->run == 1) mx_pick(u, p);
+      if (++x->ch_at >= x->ch_n) x->ch_at = 0;
+   }
+}
+/* A pattern began on the first of the tracks (the clock routine, 0x23901e): the chain's next is the one to wait. The
+ * other tracks reach their end at this same clock, so it is asked for at the next. */
+static void mx_pattern_began(void *super, const Plugin *s, int64_t c) {
+   Super *u = super;
+   Extra *x = u->extra;
+   if (!x || !x->ch_on || s != u->track[u->poly ? u->poly_track : 0]) return;
+   if (++x->ch_at >= x->ch_n) x->ch_at = 0;
+   x->ch_wait = 2;
+   x->ch_clock = c;
+}
+static void ch_clock(Extra *x, Super *u, const Plugin *s, int64_t c) {
+   if (!x->ch_wait || s != u->track[u->poly ? u->poly_track : 0]) return;
+   if (x->ch_wait == 1) { x->ch_wait = 2; x->ch_clock = c; return; }   /* the clock the tracks were placed at */
+   if (c <= x->ch_clock) return;
+   x->ch_wait = 0;
+   if (x->ch_on) mx_pick(u, x->ch_list[x->ch_at]);
+}
+
 /* The sequencer's side (seq_run in mono_track_clap.c). A start or a jump while the host is followed: the song is found
  * by the place, before the first track takes its pattern. */
 static void mx_song_place(void *super, const Plugin *s, int64_t c) {
@@ -263,6 +301,7 @@ static void mx_song_place(void *super, const Plugin *s, int64_t c) {
 static bool mx_song_end(void *super, const Plugin *s, int64_t c) {
    Super *u = super;
    Extra *x = u->extra;
+   if (x) ch_clock(x, u, s, c);
    if (!x || !x->sg_live) return false;
    const MtSeq *q = &s->seq;
    if (x->sg_mode && q->step == q->end - 2 && !x->sg_peeked) {
@@ -705,7 +744,7 @@ static void song_panel(Extra *x, uint8_t *l) {
    xd_tiny(l, 48, 33, t, 0);
    xd_dots_v(l, 68, 40, 62);
    const int n = sg_length(x), playing = atomic_load(&x->sg_row), jump = atomic_load(&x->sg_jump);
-   const bool flash = atomic_load(&x->sg_state) == 1 && fmod(atomic_load(&x->clock_pub), 24.0) >= 12.0;   /* the playing row's arrows go on and off with the beat (guess at the rate) */
+   const bool flash = atomic_load(&x->sg_state) == 1 && fmod(atomic_load(&x->clock_pub), 48.0) >= 24.0;   /* the playing row's arrows flash: a beat on, a beat off (the rate is the play sign's; theirs was not measured) */
    for (int i = 0; i < 4 && x->sm_top + i <= n; ++i) {
       const int r = x->sm_top + i, y = 40 + 6 * i, p = sg_pat(x, r);
       snprintf(t, sizeof t, "%03d", r);

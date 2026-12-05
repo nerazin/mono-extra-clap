@@ -218,7 +218,11 @@ static void mx_main_button(Extra *x, int b, bool down) {
       const int i = b - XB_TRIG1;
       int bank = -1;
       for (int k = 3; k >= 0; --k) if (x->down[XB_BANK_A + k]) bank = k;
-      if (down && bank >= 0) mx_pattern(x, 16 * (4 * x->group + bank) + i);   /* a BANK key held: the pattern */
+      if (down && bank >= 0) {   /* a BANK key held: the pattern; with that TRIG key still down, more of them make a chain (0x21b93a) */
+         const int k = 16 * (4 * x->group + bank) + i;
+         if (x->first_trig >= 0 && !x->song) mx_ask(x, MXQ_CHAIN, k, 0, 0);
+         else { mx_pattern(x, k); mx_ask(x, MXQ_UNCHAIN, 0, 0, 0); x->first_trig = i; }
+      }
       else if ((x->rec & XR_GRID) || (!down && x->key_step[i] >= 0)) gr_trig(x, i, down);
       else if ((x->rec & XR_STEP) && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
       else mx_trig_play(x, i, down);
@@ -276,6 +280,7 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    x->down[b] = down;
    /* the keys that end an UNDO's chance (the OS's table 0x250517): TRIG, SCALE, TRIG SELECT, TRACK, PATTERN/SONG, YES, NO, the arrows, REC */
    if (down && (b <= XB_TRIG16 || b == XB_SCALE || b == XB_TRIGSEL || b == XB_PATTERN || (b >= XB_YES && b <= XB_DOWN) || b == XB_REC)) ++x->cc_count;
+   if (!down && b - XB_TRIG1 == x->first_trig) x->first_trig = -1;
    const int w = mx_top(x);
    if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;
    mx_main_button(x, b, down);
@@ -364,7 +369,9 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
       if (run && step >= 0 && step / 16 == i) xf_hline(l, 5 + 6 * i, 15, 3, 1);
    }
    if (x->rec) xd_sign(l, 5, 21, XS_REC);
-   xd_sign(l, 21, 21, run == 1 ? XS_PLAY : run == 2 ? XS_PAUSE : XS_STOP);
+   const bool lit = fmod(atomic_load(&x->clock_pub), 48.0) < 24.0;   /* what flashes while playing: a beat on, a beat off (seen on the unit) */
+   if (run != 1) xd_sign(l, 21, 21, run == 2 ? XS_PAUSE : XS_STOP);
+   else if (lit) for (int i = 0; i < 7; ++i) xf_hline(l, 14, 20 + i, i < 4 ? i + 2 : 8 - i, 1);
    /* the level of the track in focus */
    xd_tiny(l, 33, 2, "LEV", 1);
    xd_dots_h(l, 31, 46, 8);
@@ -388,6 +395,15 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
       xf_text(l, 3, 48, text, XF_FONT_WIDE, 1);
       snprintf(text, sizeof text, "%02d'", atomic_load(&x->sg_reps));
       if (atomic_load(&x->sg_state) == 1) xd_tiny(l, 29, 48, text, 1);
+   } else if (atomic_load(&x->ch_pub) >= 0 && !x->song) {   /* a chain: the pattern playing, two arrows, the next */
+      const int to = atomic_load(&x->ch_pub);
+      snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
+      xf_text(l, 3, 48, text, XF_FONT_WIDE, 1);
+      if (run != 1 || lit) {
+         for (int a = 0; a < 2; ++a) for (int i = 0; i < 5; ++i) { const int w = i < 3 ? i + 1 : 5 - i; xf_hline(l, 21 + 4 * a - w, 48 + i, w, 1); }
+         snprintf(text, sizeof text, "%c%02d", 'A' + to / 16, to % 16 + 1);
+         xf_text(l, 26, 48, text, XF_FONT_WIDE, 1);
+      }
    } else if (next != now && !x->song) {
       snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
       xf_text(l, 2, 48, text, XF_FONT_WIDE, 1);

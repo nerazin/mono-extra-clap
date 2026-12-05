@@ -610,6 +610,7 @@ static bool su_muted(void *super, const Plugin *s);
 static void mx_song_place(void *super, const Plugin *s, int64_t c);
 static bool mx_song_end(void *super, const Plugin *s, int64_t c);
 static void mx_song_range(void *super, Plugin *s, int64_t c, bool placed);
+static void mx_pattern_began(void *super, const Plugin *s, int64_t c);   /* its pattern chain */
 static int su_seq_pitch(void *super, const Plugin *s, int note);
 static double su_swing(void *super, const Plugin *s, int step);   /* how late the step runs, in steps */
 /* A note-on also sets KIT ASSIGN's KEY and VEL (0x246060). trigs: MIDI TRIGS' for a host's note, all three for the sequencer's. */
@@ -874,7 +875,7 @@ static void seq_run(Plugin *s, int64_t c, bool placed) {
    const MtPattern *next = &s->ui.pat[s->seq.next];
    const int was = s->seq.pat, step = mt_seq_clock(&s->seq, pat_speed(pat_now(s)), pat_length(next), pat_speed(next));
    if (row_ends) mx_song_range(s->super, s, c, false);
-   if (s->seq.pat != was) pat_publish(s);
+   if (s->seq.pat != was) { pat_publish(s); if (s->super) mx_pattern_began(s->super, s, c); }
    if (placed) { s->swing_step = -1; memset(s->slide, 0, sizeof s->slide); }
    /* Swing (Mono Super): a step in the track's swing mask runs later by the pattern's amount, a fiftieth of a step for each
       point from 50% (the clock routine's timers, 0x23901e). The step counter goes on meanwhile. */
