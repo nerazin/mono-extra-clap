@@ -1,0 +1,8 @@
+/build/
+/tests/test_core
+/tests/clap_test
+*.o
+.DS_Store
+*.dSYM/
+/tests/gui_test
+/.claude/

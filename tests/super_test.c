@@ -1,0 +1,1412 @@
+/* Mono Track SUPER, loaded from the built bundle like a host. What the comparison with the firmware cannot see (it takes
+ * the plug-in's block words as given): which track a note, a parameter and a state reach, and where its sound comes out.
+ * usage: super_test "build/Mono Extra.clap"
+ *  - sixteen plug-ins; SUPER's parameters (six tracks' and its own) with unique ids, the track in each name; its own
+ *    all automatable, which is what Bitwig lists; no remote page holds a hidden one
+ *  - a note plays the track of its channel, 1-6, and no other channel plays
+ *  - the auto track channel, 1 unless set: its notes play the track shown, before that channel's own track; off, they
+ *    do not; a note-off goes to the track its note-on went to, whatever is shown by then
+ *  - OUT AB/CD/EF put a track on those outputs; 6xMONO puts track n alone on output n
+ *  - NEIBOR: an FX machine on track 2 hears track 1; on track 4 it does not hear track 3 (another DSP)
+ *  - INP A+B: an FX machine passes the plug-in's input with no note
+ *  - MACHINE renames a track's SYN knobs, sets them to the machine's defaults and tells the host
+ *  - a parameter event reaches its own track only, and reads back
+ *  - state: round trip to the same bytes and the same sound; a cut, a wrong and a single track's state refused;
+ *    0.24.0's, with no auto track channel, loads with it off
+ *  - the kit memory and SysEx: a kit's dump goes into the memory and comes back byte for byte; LOAD KIT puts it into the
+ *    parameters (machines, pages, levels, routing, KIT ASSIGN, KIT > TRIG, TRIG POS, MULTI TRIG, MULTI ENV) and the host
+ *    is told; a machine not built here loads as an empty track and goes back out as it came; SAVE KIT writes only what a
+ *    parameter says otherwise; a wrong checksum, length or version is refused; the state keeps the memory, and a state
+ *    of before loads with none
+ *  - a pattern's SysEx dump: a cleared pattern asked for; one made with trigs, pitches, a lock, a transpose, swing and a
+ *    kit goes in, comes back byte for byte (the MIDI tracks' part with it), plays, and brings its kit when it begins;
+ *    another version and a wrong checksum are refused; the state keeps the patterns' kits and images
+ *  - 48 kHz: it sounds, and reports the resampler's latency
+ *  - its own parameters' texts round trip */
+#include <clap/clap.h>
+#include <dlfcn.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../source/mono_six_sysex.h"   /* to make a dump and to open one: the packing itself is checked against the unit's */
+
+#define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); exit(1); } } while (0)
+enum { NPARAM = 81, TRACKS = 6, STRIDE = 256, OWN = TRACKS * STRIDE, MACHINE = 0, OUT_AB, OUT_CD, OUT_EF, INPUT, PER, ROUTING = TRACKS * PER, EDIT, AUTO,
+       MULTI_CH, MULTI_MODE, SPLIT_KEY, SPLIT_TRACK, MENV_ATK, MENV_DEC, MENV_SUS, MENV_REL, POLY, TRIG_POS, PORTA = TRIG_POS + TRACKS, LEGATO = PORTA + TRACKS, MUTE = LEGATO + 3 * TRACKS, PAT_BANK = MUTE + TRACKS, PAT_NUMBER, PAT_NOW, PAT_LINK,
+       TR, TR_TRACK = TR + 1, TR_SCALE = TR_TRACK + TRACKS, TR_KEY = TR_SCALE + TRACKS,
+       JOY = TR_KEY + TRACKS, JOY_PER = 26, SWING = JOY + JOY_PER * TRACKS,
+       ARP, ARP_PER = 9, OWNED = ARP + ARP_PER * TRACKS,   /* a track's: MODE, SPD, PLAY, OJMP, RNGE, LEN, TRIG AMP, FILT, LFO */   /* a track's: R, L, U, D x two rows x PAGE, DEST, ADD, then MIRR R/L, U/D */
+       SCENE = 20 + 16 * TRACKS + ARP_PER * TRACKS + 16 * TRACKS,   /* a pattern's record: settings, swing masks, slide masks, arpeggiators, rhythm tracks */
+       HEAD = 8 + 8 * OWNED + 2 + 128 * SCENE,   /* the parameters, the record's size, the records */
+       AMP_DEC = 10, AMP_REL = 11, AMP_PORT = 15, LEVEL = 56, BEND = 59, BANK = 78, PAT_CHANGE = 79, NUMBER = 80, FRAMES = 22050 };
+enum { SAW = 2, PULS = 3, THRU = 8, VO6 = 15 };
+#define T(t, id) ((t) * STRIDE + (id))
+#define O(t, k) (OWN + (t) * PER + (k))
+
+typedef union { clap_event_header_t h; clap_event_param_value_t v; clap_event_note_t n; clap_event_midi_t m; clap_event_midi_sysex_t x; } Event;
+typedef struct { clap_input_events_t api; Event v[64]; uint32_t n; } Events;
+static uint32_t ev_size(const clap_input_events_t *e) { return ((const Events *)e->ctx)->n; }
+static const clap_event_header_t *ev_get(const clap_input_events_t *e, uint32_t i) { return &((const Events *)e->ctx)->v[i].h; }
+static int callbacks, info_rescans;
+static void c_rescan(const clap_host_t *h, clap_param_rescan_flags f) { (void)h; info_rescans += (f & CLAP_PARAM_RESCAN_INFO) != 0; }
+static void c_clear(const clap_host_t *h, clap_id i, clap_param_clear_flags f) { (void)h; (void)i; (void)f; }
+static void host_cb(const clap_host_t *h) { (void)h; }
+static const clap_host_params_t c_params = {c_rescan, c_clear, host_cb};
+static const void *c_ext(const clap_host_t *h, const char *id) { (void)h; return !strcmp(id, CLAP_EXT_PARAMS) ? &c_params : NULL; }
+static void c_callback(const clap_host_t *h) { (void)h; ++callbacks; }
+static const clap_host_t host = {CLAP_VERSION_INIT, NULL, "test", "", "", "1", c_ext, host_cb, host_cb, c_callback};
+static const clap_plugin_factory_t *factory;
+
+typedef struct { uint8_t *data; uint64_t size, pos, cap; } Buffer;
+static int64_t buf_write(const clap_ostream_t *s, const void *p, uint64_t n) {
+   Buffer *b = s->ctx;
+   if (b->size + n > b->cap) { b->cap = 2 * (b->size + n); b->data = realloc(b->data, b->cap); }
+   memcpy(b->data + b->size, p, n);
+   b->size += n;
+   return (int64_t)n;
+}
+static int64_t buf_read(const clap_istream_t *s, void *p, uint64_t n) { Buffer *b = s->ctx; if (n > b->size - b->pos) n = b->size - b->pos; memcpy(p, b->data + b->pos, n); b->pos += n; return (int64_t)n; }
+
+static const clap_plugin_t *create(double rate) {
+   const clap_plugin_t *p = factory->create_plugin(factory, &host, "works.reconstruction.monoextra");
+   CHECK(p && p->init(p) && p->activate(p, rate, 1, 4096), "create");
+   return p;
+}
+static void done(const clap_plugin_t *p) { p->deactivate(p); p->destroy(p); }
+static void set(const clap_plugin_t *p, int id, double v) {
+   const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+   Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+   ev.api.ctx = &ev;
+   ev.v[ev.n++].v = (clap_event_param_value_t){{sizeof ev.v[0].v, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, (clap_id)id, NULL, -1, -1, -1, -1, v};
+   params->flush(p, &ev.api, NULL);
+   if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+}
+static double get(const clap_plugin_t *p, int id) {
+   const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+   double v = -1;
+   CHECK(params->get_value(p, (clap_id)id, &v), "get %d", id);
+   return v;
+}
+/* FRAMES frames: a note on `channel` from frame 64 (none for key -1), noise at the input if asked. out: six channels, A-F. */
+static float out[6][FRAMES];
+static int playing;   /* the transport runs, from beat 0 at each render */
+static int vol_locks;   /* load_notes locks VOL at 10 on step 1 and at 120 on step 4 */
+static void render(const clap_plugin_t *p, int channel, int key, int noise) {
+   static float in[2][FRAMES];
+   uint32_t seed = 7;
+   for (int i = 0; i < FRAMES; ++i)
+      for (int c = 0; c < 2; ++c) { seed = seed * 1664525u + 1013904223u; in[c][i] = noise ? (float)((int32_t)(seed >> 8) - 0x800000) / 0x2000000 : 0; }
+   for (int done_ = 0; done_ < FRAMES; done_ += 64) {
+      float *o[3][2] = {{out[0] + done_, out[1] + done_}, {out[2] + done_, out[3] + done_}, {out[4] + done_, out[5] + done_}}, *i2[2] = {in[0] + done_, in[1] + done_};
+      clap_audio_buffer_t ob[3], ib;
+      memset(ob, 0, sizeof ob);
+      memset(&ib, 0, sizeof ib);
+      for (int b = 0; b < 3; ++b) { ob[b].data32 = o[b]; ob[b].channel_count = 2; }
+      ib.data32 = i2;
+      ib.channel_count = 2;
+      Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+      ev.api.ctx = &ev;
+      if (key >= 0 && done_ == 64)
+         ev.v[ev.n++].n = (clap_event_note_t){{sizeof ev.v[0].n, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, (int16_t)channel, (int16_t)key, 1.0};
+      clap_process_t pr;
+      memset(&pr, 0, sizeof pr);
+      pr.frames_count = FRAMES - done_ < 64 ? (uint32_t)(FRAMES - done_) : 64;
+      pr.steady_time = -1;
+      clap_event_transport_t tr;
+      memset(&tr, 0, sizeof tr);
+      tr.tempo = 120;
+      tr.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+      tr.song_pos_beats = (clap_beattime)llround(done_ * (120 / 60.0 / 44100.0) * CLAP_BEATTIME_FACTOR);
+      if (playing) pr.transport = &tr;
+      pr.audio_outputs = ob;
+      pr.audio_outputs_count = 3;
+      pr.audio_inputs = &ib;
+      pr.audio_inputs_count = 1;
+      pr.in_events = &ev.api;
+      CHECK(p->process(p, &pr) == CLAP_PROCESS_CONTINUE, "process");
+   }
+   for (int c = 0; c < 6; ++c)
+      for (int i = 0; i < FRAMES; ++i) CHECK(isfinite(out[c][i]) && fabsf(out[c][i]) <= 1.0f, "output %c at %d", 'A' + c, i);
+}
+static void note_now(const clap_plugin_t *p, int channel, int key, int on);
+static void note_off(const clap_plugin_t *p, int channel, int key) { note_now(p, channel, key, 0); }
+static void note_now(const clap_plugin_t *p, int channel, int key, int on) {
+   static float l[64], r[64];
+   float *o[2] = {l, r};
+   clap_audio_buffer_t ob[3];
+   memset(ob, 0, sizeof ob);
+   for (int b = 0; b < 3; ++b) { ob[b].data32 = o; ob[b].channel_count = 2; }
+   Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+   ev.api.ctx = &ev;
+   ev.v[ev.n++].n = (clap_event_note_t){{sizeof ev.v[0].n, 0, CLAP_CORE_EVENT_SPACE_ID, on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF, 0}, -1, 0, (int16_t)channel, (int16_t)key, on ? 1.0 : 0};
+   clap_process_t pr;
+   memset(&pr, 0, sizeof pr);
+   pr.frames_count = 64;
+   pr.steady_time = -1;
+   pr.audio_outputs = ob;
+   pr.audio_outputs_count = 3;
+   pr.in_events = &ev.api;
+   CHECK(p->process(p, &pr) == CLAP_PROCESS_CONTINUE, "process");
+}
+/* How many periods the sound has in the render: upward zero crossings of its running mean over 64 frames, which leaves
+ * the fundamental of a note around C4. */
+static int periods(int c) {
+   double sum = 0, last = 0;
+   int n = 0;
+   for (int i = 0; i < FRAMES; ++i) {
+      sum += out[c][i] - (i >= 64 ? out[c][i - 64] : 0);
+      if (i >= 64 && last <= 0 && sum > 0) ++n;
+      last = sum;
+   }
+   return n;
+}
+static double energy(int c, int from, int to) { double s = 0; for (int i = from; i < to; ++i) s += (double)out[c][i] * out[c][i]; return s; }
+/* How many notes begin in the render: blocks of 256 frames at least eight times as loud as the one before. */
+static int bursts(int c) {
+   int n = 0;
+   double last = 1;
+   for (int i = 0; i + 256 <= FRAMES; i += 256) {
+      const double e = energy(c, i, i + 256);
+      if (e > 8 * last && e > 1e-4) ++n;
+      last = e;
+   }
+   return n;
+}
+/* A MIDI message: 64 frames with it at their start. */
+static void midi_now(const clap_plugin_t *p, int status, int a, int b) {
+   static float l[64], r[64];
+   float *o[2] = {l, r};
+   clap_audio_buffer_t ob[3];
+   memset(ob, 0, sizeof ob);
+   for (int i = 0; i < 3; ++i) { ob[i].data32 = o; ob[i].channel_count = 2; }
+   Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+   ev.api.ctx = &ev;
+   ev.v[ev.n++].m = (clap_event_midi_t){{sizeof ev.v[0].m, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {(uint8_t)status, (uint8_t)a, (uint8_t)b}};
+   clap_process_t pr;
+   memset(&pr, 0, sizeof pr);
+   pr.frames_count = 64;
+   pr.steady_time = -1;
+   pr.audio_outputs = ob;
+   pr.audio_outputs_count = 3;
+   pr.in_events = &ev.api;
+   CHECK(p->process(p, &pr) == CLAP_PROCESS_CONTINUE, "process");
+}
+/* A SysEx message in, and what comes out for it: the message goes to the main thread, the answer out with the next block. */
+static uint8_t answer[MX_MESSAGE(MX_PATTERN_SIZE)];
+static int answered;
+static bool out_push(const clap_output_events_t *o, const clap_event_header_t *h) {
+   (void)o;
+   if (h->type != CLAP_EVENT_MIDI_SYSEX) return true;
+   const clap_event_midi_sysex_t *e = (const void *)h;
+   CHECK(e->size <= sizeof answer && !answered, "one answer, of a dump's size: %u", e->size);
+   memcpy(answer, e->buffer, e->size);
+   answered = (int)e->size;
+   return true;
+}
+static int sysex(const clap_plugin_t *p, const uint8_t *msg, int n) {
+   static float l[64], r[64];
+   float *o[2] = {l, r};
+   answered = 0;
+   for (int pass = 0; pass < 2; ++pass) {
+      clap_audio_buffer_t ob[3];
+      memset(ob, 0, sizeof ob);
+      for (int i = 0; i < 3; ++i) { ob[i].data32 = o; ob[i].channel_count = 2; }
+      Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+      ev.api.ctx = &ev;
+      if (!pass) ev.v[ev.n++].x = (clap_event_midi_sysex_t){{sizeof ev.v[0].x, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI_SYSEX, 0}, 0, msg, (uint32_t)n};
+      const clap_output_events_t oe = {NULL, out_push};
+      clap_process_t pr;
+      memset(&pr, 0, sizeof pr);
+      pr.frames_count = 64;
+      pr.steady_time = -1;
+      pr.audio_outputs = ob;
+      pr.audio_outputs_count = 3;
+      pr.in_events = &ev.api;
+      pr.out_events = &oe;
+      CHECK(p->process(p, &pr) == CLAP_PROCESS_CONTINUE, "process");
+      if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+   }
+   return answered;
+}
+static int command(const clap_plugin_t *p, int id, int kit) {
+   const uint8_t msg[9] = {0xf0, 0x00, 0x20, 0x3c, 0x03, 0x00, (uint8_t)id, (uint8_t)kit, 0xf7};
+   return sysex(p, msg, 9);
+}
+/* Kit `kit` of the memory, asked for: its 0x2ba bytes. */
+static void kit_of(const clap_plugin_t *p, int kit, uint8_t *image) {
+   int version, number;
+   const int n = command(p, MX_KIT_ASK, kit);
+   CHECK(n > 15 && mx_open(answer, n, &version, &number, image, MX_KIT_SIZE) == MX_KIT_SIZE && version == MX_KIT_VERSION && number == kit, "kit %d asked for: %d bytes", kit, n);
+}
+static void kit_send(const clap_plugin_t *p, int kit, const uint8_t *image) {
+   static uint8_t msg[MX_MESSAGE(MX_KIT_SIZE)], runs[2 * MX_KIT_SIZE];
+   sysex(p, msg, mx_dump(MX_KIT, MX_KIT_VERSION, kit, image, MX_KIT_SIZE, msg, runs));
+}
+/* The same for pattern `k`: its 0x1978 bytes. */
+static void pat_of(const clap_plugin_t *p, int k, uint8_t *image) {
+   int version, number;
+   const int n = command(p, MX_PATTERN_ASK, k);
+   CHECK(n > 15 && mx_open(answer, n, &version, &number, image, MX_PATTERN_SIZE) == MX_PATTERN_SIZE && version == MX_PATTERN_VERSION && number == k, "pattern %d asked for: %d bytes", k, n);
+}
+static int pat_make(int k, int version, const uint8_t *image, uint8_t *msg) {
+   static uint8_t runs[2 * MX_PATTERN_SIZE];
+   return mx_dump(MX_PATTERN, version, k, image, MX_PATTERN_SIZE, msg, runs);
+}
+static void pat_send(const clap_plugin_t *p, int k, const uint8_t *image) {
+   static uint8_t msg[MX_MESSAGE(MX_PATTERN_SIZE)];
+   sysex(p, msg, pat_make(k, MX_PATTERN_VERSION, image, msg));
+}
+static double tail(int c) { double s = 0; for (int i = FRAMES - 2000; i < FRAMES; ++i) s += (double)out[c][i] * out[c][i]; return sqrt(s / 2000); }
+/* the note's start: the 4000 frames from its note-on; and how often the sound crosses zero there */
+static double head(int c) { double s = 0; for (int i = 64; i < 4064; ++i) s += (double)out[c][i] * out[c][i]; return sqrt(s / 4000); }
+static int crossings(int c) { int n = 0; for (int i = 65; i < 4064; ++i) n += (out[c][i] < 0) != (out[c][i - 1] < 0); return n; }
+static double rms(int c) { double s = 0; for (int i = 0; i < FRAMES; ++i) s += (double)out[c][i] * out[c][i]; return sqrt(s / FRAMES); }
+/* which of the six outputs carry sound, a bit each */
+static int loud(void) { int m = 0; for (int c = 0; c < 6; ++c) m |= (rms(c) > 1e-4) << c; return m; }
+/* Track 1 gets pattern A01 with the length given: its state replaced by a version 11 one. slide < 0: `note` on every
+ * step. Else `note` on step 1 and, on step 3, the pitch `slide` alone, with no trig. */
+static void load_notes(const clap_plugin_t *p, int length, int note, int slide) {
+   const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+   enum { P11 = 5 * 8 + 2 + 64 * (1 + 5 + 56), SIZE = 8 + 8 * NPARAM + 5 + P11 };
+   Buffer a = {0};
+   clap_ostream_t os = {&a, buf_write};
+   CHECK(state->save(p, &os), "save");
+   const uint64_t at = HEAD, len = a.data[at] | (uint64_t)a.data[at + 1] << 8 | (uint64_t)a.data[at + 2] << 16 | (uint64_t)a.data[at + 3] << 24;
+   Buffer b = {calloc(1, a.size - len + SIZE), a.size - len + SIZE, 0, a.size - len + SIZE};
+   memcpy(b.data, a.data, at);
+   uint8_t *t = b.data + at + 4, *q = t + 8 + 8 * NPARAM + 5;
+   for (int i = 0; i < 4; ++i) b.data[at + i] = (uint8_t)((uint32_t)SIZE >> (8 * i));
+   memcpy(t, a.data + at + 4, 4);
+   t[7] = 11;
+   for (int i = 0; i < NPARAM; ++i) { const double v = get(p, T(0, i)); memcpy(t + 8 + 8 * i, &v, 8); }
+   q[-2] = 1;   /* one pattern, A01 */
+   for (int k = 0; k < 5; ++k) if (k != 3) q[8 * k] = slide < 0 ? 0xff : 1, q[8 * k + 1] = slide < 0 ? 0xff : 0;   /* AMP, FILT, LFO and the trig itself */
+   if (slide >= 0) q[8 * 4] |= 4;   /* step 3: a trigless trig */
+   q[40] = (uint8_t)length;
+   memset(q + 42, 0xff, 64 * 6 + 64 * 56);
+   memset(q + 42, note, 16);
+   if (slide >= 0) { memset(q + 43, 0xff, 15); q[42 + 2] = (uint8_t)slide; }
+   if (vol_locks) { q[42 + 64 * 6 + 0 * 56 + 13] = 10; q[42 + 64 * 6 + 3 * 56 + 13] = 120; }
+   memcpy(t + SIZE, a.data + at + 4 + len, a.size - at - 4 - len);
+   clap_istream_t is = {&b, buf_read};
+   CHECK(state->load(p, &is), "load a pattern into track 1");
+   free(a.data);
+   free(b.data);
+}
+/* The length of track 2's pattern A01, from its state: 78 parameters, eight trig bytes, then the length. */
+static void load_pattern(const clap_plugin_t *p, int length) { load_notes(p, length, 60, -1); }
+static int length_of_track_2(const clap_plugin_t *p) {
+   const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+   Buffer a = {0};
+   clap_ostream_t os = {&a, buf_write};
+   CHECK(state->save(p, &os), "save");
+   uint64_t at = HEAD;
+   at += 4 + (a.data[at] | (uint64_t)a.data[at + 1] << 8 | (uint64_t)a.data[at + 2] << 16 | (uint64_t)a.data[at + 3] << 24);
+   CHECK(a.data[at + 4 + 7] < 9, "track 2's state is the short one: version %d", a.data[at + 4 + 7]);
+   const int length = a.data[at + 4 + 8 + 8 * 78 + 8];
+   free(a.data);
+   return length;
+}
+static void info(const clap_plugin_t *p, int id, clap_param_info_t *pi) {
+   const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+   for (uint32_t i = 0; i < params->count(p); ++i) { CHECK(params->get_info(p, i, pi), "info %u", i); if ((int)pi->id == id) return; }
+   CHECK(0, "no parameter %d", id);
+}
+
+int main(int argc, char **argv) {
+   CHECK(argc > 1, "usage: super_test bundle");
+   char path[4096];
+   snprintf(path, sizeof path, "%s/Contents/MacOS/Mono Extra", argv[1]);
+   void *lib = dlopen(path, RTLD_NOW);
+   CHECK(lib, "dlopen: %s", dlerror());
+   const clap_plugin_entry_t *entry = dlsym(lib, "clap_entry");
+   CHECK(entry && entry->init(argv[1]), "entry");
+   factory = entry->get_factory("works.reconstruction.monoextra.tracks");
+   CHECK(factory && factory->get_plugin_count(factory) == 17, "seventeen plug-ins");
+
+   {  /* parameters */
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+      const uint32_t n = params->count(p);
+      CHECK(n == TRACKS * NPARAM + OWNED, "%u parameters", n);
+      static clap_id seen[TRACKS * NPARAM + OWNED];
+      for (uint32_t i = 0; i < n; ++i) {
+         clap_param_info_t pi;
+         CHECK(params->get_info(p, i, &pi), "info %u", i);
+         for (uint32_t j = 0; j < i; ++j) CHECK(seen[j] != pi.id, "id %u twice", pi.id);
+         seen[i] = pi.id;
+         double v;
+         CHECK(params->get_value(p, pi.id, &v) && v == pi.default_value && v >= pi.min_value && v <= pi.max_value, "default of %s", pi.name);
+         if (pi.id < OWN) CHECK(pi.name[0] == '1' + (char)(pi.id / STRIDE) && pi.name[1] == ' ', "track in the name: %s", pi.name);
+         else CHECK(pi.flags & CLAP_PARAM_IS_AUTOMATABLE, "%s is not automatable: Bitwig would not list it", pi.name);
+         if (pi.id >= OWN) for (int k = 0; k <= (int)pi.max_value; ++k) {   /* its own: every value's text reads back */
+            char text[64];
+            double back = -1;
+            CHECK(params->value_to_text(p, pi.id, k, text, sizeof text) && params->text_to_value(p, pi.id, text, &back) && back == k, "%s at %d: %s", pi.name, k, text);
+         }
+      }
+      clap_param_info_t pi;
+      info(p, T(2, 0), &pi);
+      CHECK(!strcmp(pi.name, "3 PCH2") && !strcmp(pi.module, "TRACK 3/SYN"), "track 3's first knob: %s in %s", pi.name, pi.module);
+      const clap_plugin_remote_controls_t *remote = p->get_extension(p, CLAP_EXT_REMOTE_CONTROLS);
+      CHECK(remote && remote->count(p) == TRACKS * 8, "remote pages");
+      for (uint32_t i = 0; i < remote->count(p); ++i) {   /* a page holds its own track's parameters, and none that is hidden */
+         clap_remote_controls_page_t page;
+         CHECK(remote->get(p, i, &page), "page %u", i);
+         for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k) {
+            if (page.param_ids[k] == CLAP_INVALID_ID) continue;
+            info(p, (int)page.param_ids[k], &pi);
+            CHECK(page.param_ids[k] / STRIDE == i / 8 && !(pi.flags & CLAP_PARAM_IS_HIDDEN), "page %u holds %s", i, pi.name);
+         }
+      }
+      const clap_plugin_audio_ports_t *ports = p->get_extension(p, CLAP_EXT_AUDIO_PORTS);
+      CHECK(ports->count(p, true) == 1 && ports->count(p, false) == 3, "ports");
+      done(p);
+   }
+   {  /* a note's channel is its track; the outputs */
+      for (int ch = 0; ch < 8; ++ch) {
+         const clap_plugin_t *p = create(44100);
+         render(p, ch, 60, 0);
+         CHECK(loud() == (ch <= TRACKS ? 3 : 0), "channel %d: outputs %x", ch + 1, loud());   /* 7 is MULTI TRIG's */
+         done(p);
+      }
+      const clap_plugin_t *p = create(44100);
+      set(p, O(0, OUT_AB), 0);
+      set(p, O(0, OUT_CD), 1);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0xc, "track 1 on CD: outputs %x", loud());
+      set(p, O(0, OUT_EF), 1);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x3c, "track 1 on CD and EF: outputs %x", loud());
+      done(p);
+      for (int t = 0; t < TRACKS; ++t) {
+         p = create(44100);
+         set(p, OWN + ROUTING, 2);
+         render(p, t, 60, 0);
+         CHECK(loud() == 1 << t, "6xMONO, track %d: outputs %x", t + 1, loud());
+         done(p);
+      }
+   }
+   {  /* the auto track channel; 6xMONO, so output n is track n */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + EDIT, 3);
+      CHECK(get(p, OWN + AUTO) == 1, "the auto track channel is %g", get(p, OWN + AUTO));
+      render(p, 0, 60, 0);
+      CHECK(loud() == 1 << 3, "channel 1 with track 4 shown: outputs %x", loud());
+      p->reset(p);
+      render(p, 1, 60, 0);
+      CHECK(loud() == 1 << 1, "channel 2 is track 2 still: outputs %x", loud());
+      set(p, OWN + AUTO, 0);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 1, "off, channel 1 is track 1: outputs %x", loud());
+      set(p, OWN + AUTO, 9);
+      p->reset(p);
+      render(p, 8, 60, 0);
+      CHECK(loud() == 1 << 3, "the unit's channel 9: outputs %x", loud());
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 1, "and channel 1 is track 1 then: outputs %x", loud());
+      /* a held note, another track shown, the key let go: the note ends where it began */
+      set(p, OWN + AUTO, 1);
+      set(p, OWN + EDIT, 2);
+      set(p, T(2, AMP_DEC), 127);
+      set(p, T(2, AMP_REL), 0);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 1 << 2 && tail(2) > 1e-3, "a held note on track 3: outputs %x, its end %g", loud(), tail(2));
+      set(p, OWN + EDIT, 4);
+      render(p, 0, -1, 0);
+      CHECK(tail(2) > 1e-3, "it holds while another track is shown: %g", tail(2));
+      note_off(p, 0, 60);
+      render(p, 0, -1, 0);
+      CHECK(tail(2) < 1e-5, "its note-off reached it: %g", tail(2));
+      done(p);
+   }
+   {  /* NEIBOR: track 2 hears track 1; track 4 does not hear track 3 */
+      for (int t = 1; t < 4; t += 2) {
+         const clap_plugin_t *p = create(44100);
+         set(p, O(t, MACHINE), THRU);
+         set(p, O(t, INPUT), 0);
+         set(p, O(t, OUT_AB), 0);
+         set(p, O(t, OUT_EF), 1);
+         set(p, O(t - 1, OUT_AB), 0);
+         render(p, t - 1, 60, 0);
+         CHECK(loud() == (t == 1 ? 0x30 : 0), "NEIBOR on track %d: outputs %x", t + 1, loud());
+         done(p);
+      }
+   }
+   {  /* the input through an FX machine, no note */
+      const clap_plugin_t *p = create(44100);
+      set(p, O(4, MACHINE), THRU);
+      set(p, O(4, OUT_AB), 0);
+      set(p, O(4, OUT_CD), 1);
+      render(p, 0, -1, 0);
+      CHECK(loud() == 0, "no input: outputs %x", loud());
+      render(p, 0, -1, 1);
+      CHECK(loud() == 0xc, "the input on CD: outputs %x", loud());
+      done(p);
+   }
+   {  /* MACHINE */
+      const clap_plugin_t *p = create(44100);
+      clap_param_info_t pi;
+      set(p, T(0, 4), 99);
+      set(p, T(0, AMP_DEC), 20);
+      callbacks = info_rescans = 0;
+      set(p, O(0, MACHINE), PULS);
+      info(p, T(0, 4), &pi);
+      CHECK(!strcmp(pi.name, "1 PW") && get(p, T(0, 4)) == 64 && pi.default_value == 64, "PULS on track 1: %s at %g", pi.name, get(p, T(0, 4)));
+      CHECK(info_rescans == 1, "%d info rescans", info_rescans);
+      CHECK(get(p, T(0, AMP_DEC)) == 64 && get(p, T(0, 16 + 1)) == 127 && get(p, T(0, 24 + 5)) == 28 && get(p, T(0, 32 + 5)) == 64,
+            "the unit's assign puts AMP, FILT, EFX and the LFOs at their defaults: DEC %g", get(p, T(0, AMP_DEC)));
+      set(p, T(0, LEVEL), 99);
+      set(p, O(0, MACHINE), THRU);
+      CHECK(get(p, T(0, LEVEL)) == 99, "and leaves the level: %g", get(p, T(0, LEVEL)));
+      set(p, T(0, LEVEL), 127);
+      CHECK(get(p, T(0, AMP_DEC)) == 127 && get(p, T(0, AMP_REL)) == 127, "an effect is held open");
+      info(p, T(1, 4), &pi);
+      CHECK(!strcmp(pi.name, "2 PW"), "track 2 is as it was: %s", pi.name);
+      /* a parameter reaches its own track only */
+      set(p, T(3, LEVEL), 17);
+      for (int t = 0; t < TRACKS; ++t) CHECK(get(p, T(t, LEVEL)) == (t == 3 ? 17 : 127), "LEVEL of track %d: %g", t + 1, get(p, T(t, LEVEL)));
+      done(p);
+   }
+   {  /* state */
+      const clap_plugin_t *p = create(44100), *q = create(44100);
+      const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+      set(p, O(1, MACHINE), THRU);
+      set(p, O(1, INPUT), 0);
+      set(p, O(1, OUT_CD), 1);
+      set(p, O(5, MACHINE), SAW);
+      set(p, T(5, 0), 90);
+      set(p, T(0, LEVEL), 80);
+      set(p, OWN + ROUTING, 1);
+      set(p, OWN + MULTI_CH, 12);
+      set(p, OWN + MULTI_MODE, 1);
+      set(p, OWN + SPLIT_KEY, 48);
+      set(p, OWN + SPLIT_TRACK, 2);
+      set(p, OWN + MENV_ATK, 33);
+      set(p, OWN + MENV_REL, 44);
+      set(p, OWN + TRIG_POS + 3, 6);
+      set(p, OWN + PORTA + 2, 0);
+      set(p, OWN + LEGATO + TRACKS + 4, 0);
+      set(p, OWN + MUTE + 4, 1);
+      set(p, OWN + PAT_LINK, 0);
+      set(p, T(3, NUMBER), 9);
+      set(p, OWN + TR_TRACK + 2, 64 - 7);
+      set(p, OWN + TR_SCALE + 2, 3);
+      set(p, T(2, BEND), 5);
+      set(p, OWN + JOY + JOY_PER * 2 + 14, 64 + 20);
+      set(p, OWN + SWING, 17);
+      set(p, OWN + ARP + ARP_PER * 2, 2);
+      set(p, OWN + ARP + ARP_PER * 2 + 1, 11);
+      set(p, OWN + ARP + ARP_PER * 2 + 6, 0);
+      uint8_t kept[MX_KIT_SIZE], back[MX_KIT_SIZE];
+      kit_of(p, 9, kept);
+      memcpy(kept, "MINE", 5);
+      kept[0x0b] = 33;
+      kit_send(p, 9, kept);   /* a kit in the memory: the state keeps it */
+      command(p, MX_SAVE_KIT, 127);
+      static uint8_t pat[MX_PATTERN_SIZE], pat_back[MX_PATTERN_SIZE];
+      pat_of(p, 7, pat);
+      pat[XP_KIT] = 3;         /* a pattern received, with a kit of its own and something on a MIDI track: the state keeps both */
+      pat[0xc0] = 0x5a;
+      pat[XP_AMP + 8] = 0x11;
+      pat_send(p, 7, pat);
+      Buffer a = {0}, b = {0};
+      clap_ostream_t os = {&a, buf_write};
+      clap_istream_t is = {&a, buf_read};
+      CHECK(state->save(p, &os) && a.size > 8 && !memcmp(a.data, "MTSU", 4), "save");
+      CHECK(state->load(q, &is), "load");
+      os.ctx = &b;
+      CHECK(state->save(q, &os) && b.size == a.size && !memcmp(a.data, b.data, a.size), "the state loaded is the state saved");
+      kit_of(q, 9, back);
+      CHECK(!memcmp(kept, back, MX_KIT_SIZE), "the kit memory after the load");
+      pat_of(q, 7, pat_back);
+      CHECK(!memcmp(pat, pat_back, MX_PATTERN_SIZE), "the pattern received, its kit and its MIDI track after the load");
+      kit_of(q, 127, back);
+      CHECK(back[0x1c1 + 1] == 12 && back[0x11 + 72 * 5] == 90, "and the kit saved from the parameters: track 2's machine %d, track 6's UNIL %d", back[0x1c1 + 1], back[0x11 + 72 * 5]);
+      clap_param_info_t pi;
+      info(q, T(5, 0), &pi);
+      CHECK(!strcmp(pi.name, "6 UNIL") && get(q, T(5, 0)) == 90 && get(q, O(1, INPUT)) == 0, "track 6 after the load: %s", pi.name);
+      CHECK(get(q, OWN + MULTI_CH) == 12 && get(q, OWN + MULTI_MODE) == 1 && get(q, OWN + SPLIT_KEY) == 48 && get(q, OWN + SPLIT_TRACK) == 2
+            && get(q, OWN + MENV_ATK) == 33 && get(q, OWN + MENV_REL) == 44 && get(q, OWN + TRIG_POS + 3) == 6, "MULTI TRIG and TRIG POS after the load");
+      CHECK(get(q, OWN + PORTA + 2) == 0 && get(q, OWN + PORTA + 3) == 1 && get(q, OWN + LEGATO + TRACKS + 4) == 0 && get(q, OWN + LEGATO + 4) == 1, "KIT > TRIG after the load");
+      CHECK(get(q, OWN + MUTE + 4) == 1 && get(q, OWN + MUTE + 3) == 0, "the mutes after the load");
+      CHECK(get(q, OWN + TR_TRACK + 2) == 64 - 7 && get(q, OWN + TR_SCALE + 2) == 3 && get(q, OWN + TR_KEY + 2) == 0, "TRANSPOSE after the load");
+      CHECK(get(q, OWN + JOY + JOY_PER * 2 + 1) == 5 && get(q, T(2, BEND)) == 5 && get(q, OWN + JOY + JOY_PER * 2 + 14) == 64 + 20, "the joystick's rows after the load");
+      set(q, OWN + SPLIT_KEY, 48);   /* a flush: the parameters show what the pattern holds */
+      CHECK(get(q, OWN + TR_TRACK + 2) == 64 - 7 && get(q, OWN + TR_SCALE + 2) == 3, "the pattern's own TRANSPOSE after the load: %g", get(q, OWN + TR_TRACK + 2));
+      CHECK(get(q, OWN + SWING) == 17, "the pattern's swing after the load: %g", get(q, OWN + SWING));
+      CHECK(get(q, OWN + ARP + ARP_PER * 2) == 2 && get(q, OWN + ARP + ARP_PER * 2 + 1) == 11 && get(q, OWN + ARP + ARP_PER * 2 + 6) == 0 && get(q, OWN + ARP + ARP_PER * 3 + 1) == 5,
+            "the pattern's arpeggiators after the load: %g %g", get(q, OWN + ARP + ARP_PER * 2), get(q, OWN + ARP + ARP_PER * 2 + 1));
+      static float first[6][FRAMES];
+      p->reset(p);   /* the kits went in and out through blocks of sound, more on one than on the other */
+      q->reset(q);
+      render(p, 0, 60, 0);
+      memcpy(first, out, sizeof first);
+      CHECK(loud() == 0xf, "track 1 on AB, through track 2's THRU on AB and CD: outputs %x", loud());
+      render(q, 0, 60, 0);
+      CHECK(!memcmp(first, out, sizeof first), "the loaded one sounds as the saved one");
+      /* refused: cut short, one byte more, another magic, a track's own state, a kit of fewer bytes than a kit has */
+      for (int k = 0; k < 5; ++k) {
+         Buffer bad = {malloc(a.size + 1), a.size, 0, a.size + 1};
+         memcpy(bad.data, a.data, a.size);
+         if (k == 0) bad.size -= 5;
+         if (k == 1) bad.data[bad.size++] = 0;
+         if (k == 2) bad.data[3] = 'X';
+         if (k == 3) bad.data[HEAD + 4] ^= 1;   /* track 1's state under another machine's name */
+         if (k == 4) {   /* the kit memory: the image the parameters came from, cut to 100 bytes and packed again */
+            uint64_t at = HEAD;
+            uint8_t runs[2 * MX_KIT_SIZE];
+            for (int t = 0; t < TRACKS; ++t) at += 4 + (a.data[at] | (uint64_t)a.data[at + 1] << 8 | (uint64_t)a.data[at + 2] << 16 | (uint64_t)a.data[at + 3] << 24);
+            const int n = mx_pack(kept, 100, bad.data + at + 4, runs);
+            bad.data[at + 1] = 0;   /* and no kit behind it */
+            bad.data[at + 2] = (uint8_t)n;
+            bad.data[at + 3] = (uint8_t)(n >> 8);
+            bad.size = at + 4 + (uint64_t)n;
+         }
+         is.ctx = &bad;
+         CHECK(!state->load(q, &is), "bad state %d taken", k);
+         free(bad.data);
+      }
+      {  /* older states: Mono Track 0.24.0's (version 1) ends before AUTO TRACK CH, Mono Super 0.1.0's (version 2) with it,
+            0.2.0's and 0.3.0's (version 3) before KIT > TRIG, 0.4.0's (version 4) before the mutes. What they lack: the
+            channels off, as they played, the rest as a new kit. */
+         uint64_t tracks = HEAD;   /* where the six tracks' states end: the kit memory comes behind them from version 12 */
+         for (int t = 0; t < TRACKS; ++t) tracks += 4 + (a.data[tracks] | (uint64_t)a.data[tracks + 1] << 8 | (uint64_t)a.data[tracks + 2] << 16 | (uint64_t)a.data[tracks + 3] << 24);
+         CHECK(tracks < a.size, "the kit memory behind the tracks");
+         for (int version = 1; version <= 11; ++version) {
+            const uint64_t cut = 8 + 8 * (uint64_t)(version == 1 ? AUTO : version == 2 ? MULTI_CH : version == 3 ? PORTA : version == 4 ? MUTE : version == 5 ? PAT_BANK : version == 6 ? TR : version == 7 ? JOY : version == 8 ? SWING : version <= 10 ? ARP : OWNED);
+            /* from version 7 the patterns' settings come behind the parameters: a record's size in one byte, then 128 records of
+               19 bytes (versions 7 and 8), 68 (9) or 116 (10), each the start of today's */
+            const uint64_t wide = version >= 11, record = version < 7 ? 0 : version < 9 ? 19 : version == 9 ? 68 : version == 10 ? 116 : SCENE, block = record ? 1 + wide + 128 * record : 0;
+            Buffer old = {malloc(a.size), cut + block + tracks - HEAD, 0, a.size};
+            memcpy(old.data, a.data, cut);
+            if (record) { old.data[cut] = (uint8_t)record; if (wide) old.data[cut + 1] = (uint8_t)(record >> 8); }
+            for (int k = 0; k < 128 && record; ++k) memcpy(old.data + cut + 1 + wide + record * k, a.data + 8 + 8 * OWNED + 2 + SCENE * k, record);
+            memcpy(old.data + cut + block, a.data + HEAD, tracks - HEAD);
+            old.data[7] = (uint8_t)version;
+            is.ctx = &old;
+            CHECK(state->load(q, &is) && get(q, OWN + AUTO) == (version == 1 ? 0 : 1) && get(q, OWN + ROUTING) == 1, "version %d: auto track channel %g", version, get(q, OWN + AUTO));
+            if (version < 3) CHECK(get(q, OWN + MULTI_CH) == 0 && get(q, OWN + MULTI_MODE) == 0 && get(q, OWN + SPLIT_KEY) == 60 && get(q, OWN + MENV_SUS) == 127
+                  && get(q, OWN + TRIG_POS + 3) == 0 && get(q, OWN + POLY) == 0, "version %d: MULTI TRIG CH %g", version, get(q, OWN + MULTI_CH));
+            else CHECK(get(q, OWN + MULTI_CH) == 12 && get(q, OWN + TRIG_POS + 3) == 6, "version %d keeps MULTI TRIG and TRIG POS", version);
+            if (version < 4) CHECK(get(q, OWN + PORTA + 2) == 1 && get(q, OWN + LEGATO + TRACKS + 4) == 1, "version %d: KIT > TRIG as a new kit's", version);
+            else CHECK(get(q, OWN + PORTA + 2) == 0 && get(q, OWN + LEGATO + TRACKS + 4) == 0, "version 4 keeps KIT > TRIG");
+            CHECK(get(q, OWN + MUTE + 4) == (version >= 5), "version %d: the mutes", version);
+            CHECK(get(q, OWN + PAT_LINK) == 0 && get(q, T(3, NUMBER)) == 9 && get(q, T(2, NUMBER)) == 0, "version %d: each track's pattern its own, as it played", version);
+            if (version < 7) CHECK(get(q, OWN + TR_TRACK + 2) == 64 && get(q, OWN + TR_SCALE + 2) == 0, "version %d: no transpose", version);
+            else CHECK(get(q, OWN + TR_TRACK + 2) == 64 - 7 && get(q, OWN + TR_SCALE + 2) == 3, "version %d keeps TRANSPOSE", version);
+            if (version < 8) CHECK(get(q, OWN + JOY + JOY_PER * 2 + 1) == 5 && get(q, OWN + JOY + 1) == 1 && get(q, OWN + JOY + JOY_PER * 2 + 14) == 64 && get(q, OWN + JOY + JOY_PER * 2 + 20) == 64
+                  && get(q, OWN + JOY + JOY_PER * 2 + 2) == 127 && get(q, OWN + JOY + JOY_PER * 2 + 24) == 1,
+                  "version %d: the bend with the track's BEND as its range, the controllers moving nothing: %g %g", version, get(q, OWN + JOY + JOY_PER * 2 + 1), get(q, OWN + JOY + JOY_PER * 2 + 14));
+            else CHECK(get(q, OWN + JOY + JOY_PER * 2 + 14) == 64 + 20, "version 8 keeps the joystick's rows");
+            set(q, OWN + SPLIT_KEY, 48);
+            CHECK(get(q, OWN + SWING) == (version >= 9 ? 17 : 0), "version %d: swing: %g", version, get(q, OWN + SWING));
+            if (version < 11) CHECK(get(q, OWN + ARP + ARP_PER * 2) == 0 && get(q, OWN + ARP + ARP_PER * 2 + 1) == 5 && get(q, OWN + ARP + ARP_PER * 2 + 6) == 1, "version %d: no arpeggiator", version);
+            else CHECK(get(q, OWN + ARP + ARP_PER * 2) == 2 && get(q, OWN + ARP + ARP_PER * 2 + 1) == 11, "version 11 keeps the arpeggiators");
+            uint8_t none[MX_KIT_SIZE];
+            kit_of(q, 9, none);
+            CHECK(none[0] == 0xff && none[0x0b] == 90, "version %d: no kit in the memory", version);
+            free(old.data);
+         }
+         {  /* version 12 (0.12.0) ends with the kit memory: no pattern names a kit */
+            uint64_t kits = tracks + 2;
+            for (int j = -1, count = a.data[tracks + 1]; j < count; ++j) kits += (j >= 0) + 2 + (a.data[kits + (j >= 0)] | (uint64_t)a.data[kits + (j >= 0) + 1] << 8);
+            Buffer old = {malloc(a.size), kits, 0, a.size};
+            memcpy(old.data, a.data, kits);
+            old.data[7] = 12;
+            is.ctx = &old;
+            CHECK(state->load(q, &is), "version 12");
+            kit_of(q, 9, back);
+            pat_of(q, 7, pat_back);
+            CHECK(!memcmp(kept, back, MX_KIT_SIZE) && pat_back[XP_KIT] == 127 && pat_back[0xc0] == 0 && pat_back[XP_AMP + 8] == 0x11,   /* its dump names the kit being played */
+                  "version 12 keeps the kits and the tracks' patterns; no pattern has a kit or an image: %d %d", pat_back[XP_KIT], pat_back[0xc0]);
+            free(old.data);
+         }
+         a.pos = 0;
+         is.ctx = &a;
+         CHECK(state->load(q, &is) && get(q, OWN + AUTO) == 1 && get(q, OWN + MULTI_CH) == 12, "and this version's again");
+      }
+      Buffer still = {0};
+      os.ctx = &still;
+      CHECK(state->save(q, &os) && still.size == a.size && !memcmp(still.data, a.data, a.size), "a refused state changes nothing");
+      const clap_plugin_t *one = factory->create_plugin(factory, &host, "works.reconstruction.monoextra.saw");
+      CHECK(one && one->init(one), "a single track");
+      const clap_plugin_state_t *one_state = one->get_extension(one, CLAP_EXT_STATE);
+      a.pos = 0;
+      is.ctx = &a;
+      CHECK(!one_state->load(one, &is), "a single track took SUPER's state");
+      Buffer single = {0};
+      os.ctx = &single;
+      is.ctx = &single;
+      CHECK(one_state->save(one, &os) && !state->load(q, &is), "SUPER took a single track's state");
+      one->destroy(one);
+      free(a.data); free(b.data); free(still.data); free(single.data);
+      done(p);
+      done(q);
+   }
+   {  /* MULTI TRIG; 6xMONO, so output n is track n */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      CHECK(get(p, OWN + MULTI_CH) == 7, "MULTI TRIG's channel is %g", get(p, OWN + MULTI_CH));
+      render(p, 6, 60, 0);
+      CHECK(loud() == 0x3f, "ALL TRK: outputs %x", loud());
+      set(p, OWN + MULTI_MODE, 1);
+      p->reset(p);
+      render(p, 6, 59, 0);
+      CHECK(loud() == 0x07, "SPLIT KEY, below the key: outputs %x", loud());
+      p->reset(p);
+      render(p, 6, 60, 0);
+      CHECK(loud() == 0x38, "SPLIT KEY, from the key up: outputs %x", loud());
+      set(p, OWN + SPLIT_TRACK, 0);
+      set(p, OWN + SPLIT_KEY, 72);
+      p->reset(p);
+      render(p, 6, 71, 0);
+      CHECK(loud() == 0, "all tracks above a higher key: outputs %x", loud());
+      set(p, OWN + MULTI_CH, 0);
+      set(p, OWN + MULTI_MODE, 0);
+      p->reset(p);
+      render(p, 6, 60, 0);
+      CHECK(loud() == 0, "MULTI TRIG off: outputs %x", loud());
+      done(p);
+   }
+   {  /* MULTI ENV: over every track, and only notes on MULTI TRIG's channel move it */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      for (int t = 0; t < TRACKS; ++t) { set(p, T(t, AMP_DEC), 127); set(p, T(t, AMP_REL), 127); }
+      render(p, 6, 60, 0);
+      const double full = tail(0), full4 = tail(3);
+      CHECK(full > 1e-3 && full4 > 1e-3, "held notes on tracks 1 and 4: %g %g", full, full4);
+      note_off(p, 6, 60);
+      render(p, 0, -1, 0);
+      CHECK(tail(0) > 0.5 * full, "REL 127 on both envelopes holds: %g of %g", tail(0), full);
+      set(p, OWN + MENV_REL, 30);
+      p->reset(p);
+      render(p, 6, 60, 0);
+      note_off(p, 6, 60);
+      render(p, 0, -1, 0);
+      CHECK(tail(0) < 0.01 * full && tail(3) < 0.01 * full4, "MULTI ENV's release ends tracks 1 and 4: %g %g", tail(0), tail(3));
+      render(p, 6, 60, 0);
+      CHECK(tail(0) > 0.5 * full, "and a new note opens it again: %g", tail(0));
+      set(p, OWN + MENV_ATK, 110);
+      set(p, OWN + MENV_REL, 127);
+      p->reset(p);
+      render(p, 6, 60, 0);
+      note_off(p, 6, 60);
+      note_now(p, 6, 62, 1);
+      CHECK(rms(0) > 1e-4, "a first note finds it open: %g", rms(0));
+      set(p, OWN + MENV_REL, 0);
+      p->reset(p);
+      render(p, 6, 60, 0);
+      note_off(p, 6, 60);
+      render(p, 0, -1, 0);
+      render(p, 6, 62, 0);
+      CHECK(rms(0) < 0.2 * full, "after a release a slow attack rises from where it fell: %g of %g", rms(0), full);
+      set(p, OWN + MENV_REL, 30);
+      set(p, OWN + MENV_ATK, 0);
+      set(p, OWN + AUTO, 0);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      note_off(p, 0, 60);
+      render(p, 0, -1, 0);
+      CHECK(tail(0) > 0.5 * full, "a note on the track's own channel leaves MULTI ENV alone: %g", tail(0));
+      done(p);
+   }
+   {  /* TRIG POS: a track's notes go on to another, and on along the chain */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      for (int t = 0; t < TRACKS; ++t) { set(p, T(t, AMP_DEC), 127); set(p, T(t, AMP_REL), 0); }
+      set(p, OWN + TRIG_POS + 0, 3);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x05, "track 1 on to track 3: outputs %x", loud());
+      set(p, OWN + TRIG_POS + 2, 5);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x15 && tail(4) > 1e-3, "and on to track 5: outputs %x", loud());
+      note_off(p, 0, 60);
+      render(p, 0, -1, 0);
+      CHECK(tail(0) < 1e-5 && tail(2) < 1e-5 && tail(4) < 1e-5, "the note-off goes on too: %g %g %g", tail(0), tail(2), tail(4));
+      p->reset(p);
+      render(p, 2, 60, 0);
+      CHECK(loud() == 0x14, "track 3's own notes go on to track 5 alone: outputs %x", loud());
+      set(p, OWN + TRIG_POS + 0, 1);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x01, "a track that points at itself points nowhere: outputs %x", loud());
+      done(p);
+   }
+   {  /* KIT > TRIG: a track's held notes as the unit keeps them, LEGATO TRIG MODES, PORTAMENTO */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, T(0, AMP_DEC), 30);   /* a short note: its end is silent while the key is held */
+      render(p, 0, 60, 0);
+      const double one = head(0);
+      CHECK(one > 1e-3 && tail(0) < 0.02 * one, "a short note: %g, then %g", one, tail(0));
+      render(p, 0, 64, 0);
+      CHECK(head(0) > 0.5 * one, "a key over a held one trigs: %g of %g", head(0), one);
+      note_off(p, 0, 64);
+      render(p, 0, -1, 0);
+      CHECK(head(0) < 0.02 * one, "the key let go: the one under it sounds on with no trig: %g of %g", head(0), one);
+      set(p, OWN + LEGATO + 0, 0);
+      render(p, 0, 67, 0);
+      CHECK(head(0) < 0.02 * one, "LEGATO AMP off: a key over a held one does not trig: %g of %g", head(0), one);
+      set(p, OWN + LEGATO + 0, 1);
+      render(p, 0, 69, 0);
+      CHECK(head(0) > 0.5 * one, "LEGATO AMP on again: %g of %g", head(0), one);
+      set(p, OWN + LEGATO + 0, 0);
+      note_off(p, 0, 60); note_off(p, 0, 67); note_off(p, 0, 69);
+      render(p, 0, 60, 0);
+      CHECK(head(0) > 0.5 * one, "LEGATO AMP off: a key played alone trigs: %g of %g", head(0), one);
+      set(p, OWN + LEGATO + 0, 1);
+      set(p, OWN + LEGATO + TRACKS + 0, 0);   /* track 1's LEGATO FILT and LFO, track 2's LEGATO AMP: none is track 1's AMP */
+      set(p, OWN + LEGATO + 2 * TRACKS + 0, 0);
+      set(p, OWN + LEGATO + 1, 0);
+      render(p, 0, 62, 0);
+      CHECK(head(0) > 0.5 * one, "LEGATO FILT and LFO off, and track 2's AMP: track 1's key over a held one trigs: %g of %g", head(0), one);
+      note_off(p, 0, 60); note_off(p, 0, 62);
+      /* PORTAMENTO: a slow glide from a low note to a high one has few zero crossings at its start */
+      set(p, T(0, AMP_DEC), 127);
+      set(p, T(0, AMP_REL), 0);
+      set(p, T(0, AMP_PORT), 100);
+      render(p, 0, 36, 0);
+      note_off(p, 0, 36);
+      render(p, 0, 84, 0);
+      const int always = crossings(0);
+      note_off(p, 0, 84);
+      set(p, OWN + PORTA + 0, 0);
+      render(p, 0, 36, 0);
+      note_off(p, 0, 36);
+      render(p, 0, 84, 0);
+      const int alone = crossings(0);
+      CHECK(alone > 3 * always && alone > 100, "ONLY LEGATO: a note played alone does not glide: %d crossings, %d with ALWAYS", alone, always);
+      render(p, 0, 36, 0);   /* over the 84 still held: PORT is back by now */
+      const int over = crossings(0);
+      note_off(p, 0, 84); note_off(p, 0, 36);
+      render(p, 0, 36, 0);
+      CHECK(over > 3 * crossings(0), "ONLY LEGATO: a note over a held one glides: %d crossings, %d played alone", over, crossings(0));
+      done(p);
+   }
+   {  /* one pattern for all six */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + PAT_NUMBER, 5);
+      set(p, OWN + PAT_BANK, 2);
+      set(p, OWN + PAT_NOW, 1);
+      for (int t = 0; t < TRACKS; ++t)
+         CHECK(get(p, T(t, NUMBER)) == 5 && get(p, T(t, BANK)) == 2 && get(p, T(t, PAT_CHANGE)) == 1, "SUPER's pattern is track %d's: %g %g", t + 1, get(p, T(t, BANK)), get(p, T(t, NUMBER)));
+      set(p, T(3, NUMBER), 2);
+      CHECK(get(p, OWN + PAT_NUMBER) == 2, "a track's own pattern moved is SUPER's: %g", get(p, OWN + PAT_NUMBER));
+      for (int t = 0; t < TRACKS; ++t) CHECK(get(p, T(t, NUMBER)) == 2, "and track %d's: %g", t + 1, get(p, T(t, NUMBER)));
+      set(p, OWN + PAT_LINK, 0);
+      set(p, T(3, NUMBER), 7);
+      CHECK(get(p, T(3, NUMBER)) == 7 && get(p, T(0, NUMBER)) == 2 && get(p, OWN + PAT_NUMBER) == 2, "PER TRACK: each its own: %g %g", get(p, T(3, NUMBER)), get(p, T(0, NUMBER)));
+      set(p, OWN + PAT_LINK, 1);
+      for (int t = 0; t < TRACKS; ++t) CHECK(get(p, T(t, NUMBER)) == 2, "ALL TRACKS again: SUPER's, not track 4's, goes to track %d: %g", t + 1, get(p, T(t, NUMBER)));
+      set(p, OWN + PAT_LINK, 0);
+      set(p, OWN + PAT_NUMBER, 11);
+      CHECK(get(p, T(3, NUMBER)) == 2 && get(p, OWN + PAT_NUMBER) == 11, "PER TRACK: SUPER's moves no track: %g", get(p, T(3, NUMBER)));
+      set(p, OWN + PAT_LINK, 1);
+      for (int t = 0; t < TRACKS; ++t) CHECK(get(p, T(t, NUMBER)) == 11, "ALL TRACKS again: SUPER's goes to track %d: %g", t + 1, get(p, T(t, NUMBER)));
+      set(p, OWN + PAT_NUMBER, 0);
+      set(p, OWN + PAT_BANK, 0);
+      set(p, OWN + PAT_NOW, 0);
+      set(p, OWN + PAT_LINK, 0);
+      load_pattern(p, 12);
+      render(p, 0, -1, 0);
+      CHECK(length_of_track_2(p) == 16, "PER TRACK: track 2 keeps its pattern's length: %d", length_of_track_2(p));
+      set(p, OWN + PAT_LINK, 1);
+      render(p, 0, -1, 0);
+      CHECK(length_of_track_2(p) == 12, "ALL TRACKS: the pattern's length is track 1's on track 2: %d", length_of_track_2(p));
+      done(p);
+   }
+   {  /* TRANSPOSE */
+      const clap_plugin_t *p = create(44100), *q = create(44100);
+      static float plain[FRAMES], other[FRAMES];
+      for (int i = 0; i < 2; ++i) { const clap_plugin_t *x = i ? q : p; set(x, OWN + ROUTING, 2); set(x, OWN + AUTO, 0); set(x, T(0, AMP_DEC), 127); set(x, T(0, AMP_REL), 0); set(x, T(1, AMP_DEC), 127); }
+      render(p, 0, 60, 0);
+      memcpy(plain, out[0], sizeof plain);
+      note_off(p, 0, 60);
+      render(p, 1, 60, 0);
+      memcpy(other, out[1], sizeof other);
+      set(q, OWN + TR_TRACK + 0, 64 + 12);
+      render(q, 0, 48, 0);
+      CHECK(!memcmp(plain, out[0], sizeof plain), "track 1 at +12 plays C3 as C4");
+      set(q, OWN + TR_TRACK + 0, 64 - 2);
+      note_off(q, 0, 48);   /* the key goes as the note it began as, and only then the new transpose is taken */
+      render(q, 0, -1, 0);
+      CHECK(tail(0) < 1e-6, "a transpose changed under a held key leaves no note hanging: %g", tail(0));
+      q->reset(q);
+      set(q, OWN + TR, 64 + 5);
+      set(q, OWN + TR_SCALE + 0, 1);
+      set(q, OWN + TR_TRACK + 0, 64);
+      render(q, 0, 60, 0);
+      CHECK(!memcmp(plain, out[0], sizeof plain), "FIX: the pattern's transpose leaves track 1 alone");
+      note_off(q, 0, 60);
+      render(q, 1, 55, 0);
+      CHECK(!memcmp(other, out[1], sizeof other), "and moves track 2: G3 as C4");
+      q->reset(q);
+      set(q, OWN + TR, 64);
+      set(q, OWN + TR_SCALE + 0, 2);
+      set(q, OWN + TR_TRACK + 0, 64 + 1);
+      render(q, 0, 60, 0);
+      CHECK(!memcmp(plain, out[0], sizeof plain), "MAJ in C: C4 at +1 is C#4, off the scale, and plays as C4");
+      q->reset(q);
+      set(q, OWN + TR_KEY + 0, 1);
+      render(q, 0, 60, 0);
+      CHECK(memcmp(plain, out[0], sizeof plain), "MAJ in C#: C#4 is on the scale and stays");
+      q->reset(q);
+      set(q, OWN + TR_SCALE + 0, 3);
+      set(q, OWN + TR_KEY + 0, 9);
+      set(q, OWN + TR_TRACK + 0, 64 + 1);
+      render(q, 0, 60, 0);
+      CHECK(!memcmp(plain, out[0], sizeof plain), "MIN in A is C major's notes: C#4 plays as C4");
+      q->reset(q);
+      set(q, OWN + TR_SCALE + 0, 0);
+      set(q, OWN + TR_TRACK + 0, 64 + 63);
+      render(q, 0, 100, 0);
+      CHECK(rms(0) < 1e-9, "a note transposed past G9 is not played: %g", rms(0));
+      /* the settings are the pattern's */
+      set(q, OWN + PAT_NUMBER, 3);
+      CHECK(get(q, OWN + TR_TRACK + 0) == 64 && get(q, OWN + TR_KEY + 0) == 0, "another pattern has its own transposes: %g", get(q, OWN + TR_TRACK + 0));
+      set(q, OWN + TR_TRACK + 0, 64 + 12);
+      set(q, OWN + PAT_NUMBER, 0);
+      CHECK(get(q, OWN + TR_TRACK + 0) == 64 + 63 && get(q, OWN + TR_KEY + 0) == 9, "and the first one its own again: %g", get(q, OWN + TR_TRACK + 0));
+      set(q, OWN + PAT_NUMBER, 3);
+      q->reset(q);
+      render(q, 0, 48, 0);
+      CHECK(!memcmp(plain, out[0], sizeof plain), "pattern A04's +12 plays C3 as C4");
+      done(p);
+      done(q);
+      /* a step's pitch alone is transposed too */
+      p = create(44100);
+      q = create(44100);
+      for (int i = 0; i < 2; ++i) { const clap_plugin_t *x = i ? q : p; set(x, OWN + ROUTING, 2); set(x, T(0, AMP_DEC), 127); }
+      load_notes(p, 16, 60, 67);
+      load_notes(q, 16, 48, 55);
+      set(q, OWN + TR_TRACK + 0, 64 + 12);
+      playing = 1;
+      render(p, 0, -1, 0);
+      memcpy(plain, out[0], sizeof plain);
+      CHECK(crossings(0) > 0 && rms(0) > 1e-3, "the pattern sounds");
+      render(q, 0, -1, 0);
+      playing = 0;
+      CHECK(!memcmp(plain, out[0], sizeof plain), "C3 then G3 alone at +12 sound as C4 then G4 alone");
+      done(p);
+      done(q);
+      /* in POLY every voice takes the poly track's transpose */
+      p = create(44100);
+      q = create(44100);
+      static float six[6][FRAMES];
+      set(p, T(0, AMP_DEC), 127);   /* a note that hangs is heard */
+      set(q, T(0, AMP_DEC), 127);
+      set(p, OWN + POLY, 1);
+      set(q, OWN + POLY, 1);
+      set(q, OWN + TR_TRACK + 0, 64 + 12);
+      render(p, 0, 60, 0);
+      memcpy(six, out, sizeof six);
+      CHECK(loud(), "POLY sounds");
+      render(q, 0, 48, 0);
+      CHECK(!memcmp(six, out, sizeof six), "POLY: the voice plays C3 as C4 at the poly track's +12");
+      note_off(q, 0, 48);
+      note_off(p, 0, 60);
+      render(q, 0, -1, 0);
+      render(p, 0, -1, 0);
+      set(q, OWN + TR_TRACK + 0, 64);
+      render(p, 0, 72, 0);   /* a note neither has played: the allocator picks alike */
+      memcpy(six, out, sizeof six);
+      render(q, 0, 72, 0);
+      CHECK(!memcmp(six, out, sizeof six), "POLY: a transpose taken back is taken back on the next voice too");
+      note_off(q, 0, 72);
+      set(q, T(0, AMP_REL), 0);
+      render(q, 0, -1, 0);
+      render(q, 0, -1, 0);
+      CHECK(!loud(), "and its note-off finds the voice: outputs %x", loud());
+      done(p);
+      done(q);
+   }
+   {  /* KIT ASSIGN's joystick: the bend, controllers 1 and 2 */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, OWN + MULTI_CH, 8);
+      for (int t = 0; t < TRACKS; ++t) { set(p, T(t, AMP_DEC), 127); set(p, T(t, AMP_REL), 0); }
+      render(p, 0, 60, 0);
+      render(p, 0, -1, 0);
+      const int plain = periods(0);
+      const double level = rms(0);
+      midi_now(p, 0xe0, 127, 127);
+      render(p, 0, -1, 0);
+      CHECK(periods(0) > 1.10 * plain && periods(0) < 1.15 * plain, "the bend all the way right is a whole tone up: %d periods for %d", periods(0), plain);
+      midi_now(p, 0xe0, 0, 0);
+      render(p, 0, -1, 0);
+      CHECK(periods(0) < 0.91 * plain && periods(0) > 0.87 * plain, "all the way left, MIRR on, a whole tone down: %d periods for %d", periods(0), plain);
+      midi_now(p, 0xe0, 0, 64);
+      render(p, 0, -1, 0);
+      CHECK(abs(periods(0) - plain) <= 2, "and none at the centre: %d periods for %d", periods(0), plain);
+      set(p, T(0, BEND), 3);
+      CHECK(get(p, OWN + JOY + 1) == 3, "a track's BEND is JOY R's first DEST: %g", get(p, OWN + JOY + 1));
+      midi_now(p, 0xe0, 127, 127);
+      render(p, 0, -1, 0);
+      CHECK(periods(0) > 1.98 * plain && periods(0) < 2.04 * plain, "at 1OCT the bend is an octave: %d periods for %d", periods(0), plain);
+      set(p, OWN + JOY + 1, 1);
+      CHECK(get(p, T(0, BEND)) == 1, "and JOY R's first DEST is the track's BEND: %g", get(p, T(0, BEND)));
+      midi_now(p, 0xe0, 0, 64);
+      set(p, OWN + JOY + 18 + 2, 64);   /* JOY D's first row adds nothing: controller 1 is not the stick down */
+      midi_now(p, 0xb0, 1, 127);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 0.8 * level, "controller 1 is the stick up: it closes the filter's width: %g of %g", rms(0), level);
+      midi_now(p, 0xb0, 1, 0);
+      midi_now(p, 0xb0, 2, 127);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 0.9 * level, "controller 2 is the stick down, whose row adds nothing now: %g of %g", rms(0), level);
+      midi_now(p, 0xb0, 2, 0);
+      midi_now(p, 0xb0, 1, 0);
+      set(p, OWN + JOY + 12 + 0, 2);   /* JOY U's first row: AMP, VOL, down by 60 */
+      set(p, OWN + JOY + 12 + 1, 5);
+      set(p, OWN + JOY + 12 + 2, 64 - 60);
+      midi_now(p, 0xb0, 1, 127);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 0.3 * level, "JOY U aimed at VOL turns it down: %g of %g", rms(0), level);
+      midi_now(p, 0xb0, 1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 0.9 * level, "and back: %g of %g", rms(0), level);
+      note_off(p, 0, 60);
+      render(p, 2, 60, 0);
+      render(p, 2, -1, 0);
+      const int third = periods(2);
+      midi_now(p, 0xe0, 127, 127);
+      render(p, 2, -1, 0);
+      CHECK(abs(periods(2) - third) <= 2, "a bend on track 1's channel leaves track 3 alone: %d periods for %d", periods(2), third);
+      midi_now(p, 0xe7, 127, 127);
+      render(p, 2, -1, 0);
+      CHECK(periods(2) > 1.10 * third, "a bend on MULTI TRIG's channel bends every track: %d periods for %d", periods(2), third);
+      done(p);
+   }
+   {  /* SWING: every second step later by the pattern's amount */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      load_pattern(p, 16);
+      set(p, T(0, AMP_DEC), 20);
+      playing = 1;
+      render(p, 0, -1, 0);
+      const double there = energy(0, 5700, 8600), after = energy(0, 8950, 11000);   /* step 2 starts at frame 5512, 0.6 of a step later at 8820 */
+      set(p, OWN + SWING, 30);
+      p->reset(p);
+      render(p, 0, -1, 0);
+      CHECK(energy(0, 5700, 8600) < 0.5 * there, "at 80%% step 2 is not there on time: %g of %g", energy(0, 5700, 8600), there);
+      CHECK(energy(0, 8950, 11000) > 2 * after, "it comes 0.6 of a step later: %g for %g", energy(0, 8950, 11000), after);
+      CHECK(fabs(energy(0, 11200, 13000) - there * 1800 / 2900) < 0.5 * there, "step 3 is on time: %g", energy(0, 11200, 13000));
+      set(p, OWN + SWING, 0);
+      p->reset(p);
+      render(p, 0, -1, 0);
+      CHECK(fabs(energy(0, 5700, 8600) - there) < 1e-9 * there, "and at 50%% all is as it was: %g for %g", energy(0, 5700, 8600), there);
+      playing = 0;
+      done(p);
+   }
+   {  /* slide: a lock on a step of the slide track moves to the value the parameter is next locked to */
+      const clap_plugin_t *p = create(44100), *q = create(44100);
+      const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+      vol_locks = 1;
+      for (int i = 0; i < 2; ++i) {
+         const clap_plugin_t *x = i ? q : p;
+         set(x, OWN + ROUTING, 2);
+         set(x, T(0, AMP_DEC), 127);
+         load_notes(x, 16, 60, 61);   /* one note, held */
+      }
+      vol_locks = 0;
+      {  /* q: steps 1 and 2 of track 1 in pattern A01's slide track; VOL is locked on step 1, not on 2 */
+         Buffer a = {0};
+         clap_ostream_t os = {&a, buf_write};
+         clap_istream_t is = {&a, buf_read};
+         CHECK(state->save(q, &os), "save");
+         a.data[8 + 8 * OWNED + 2 + 20 + 8 * TRACKS] = 3;
+         CHECK(state->load(q, &is), "load a slide track");
+         free(a.data);
+      }
+      playing = 1;
+      render(p, 0, -1, 0);
+      const double low = energy(0, 6000, 16000), top = energy(0, 17500, 21500), second = energy(0, 6000, 9000);
+      render(q, 0, -1, 0);
+      playing = 0;
+      CHECK(top > 20 * low * 4000 / 10000, "without a slide VOL jumps at step 4: %g then %g", low, top);
+      CHECK(energy(0, 6000, 16000) > 5 * low, "with one it rises on the way there: %g for %g", energy(0, 6000, 16000), low);
+      CHECK(energy(0, 12000, 16000) > 2 * energy(0, 6000, 10000), "and keeps rising: %g then %g", energy(0, 6000, 10000), energy(0, 12000, 16000));
+      CHECK(energy(0, 6000, 9000) > 15 * second, "through step 2, which is in the slide track but does not lock VOL: %g for %g", energy(0, 6000, 9000), second);
+      CHECK(fabs(energy(0, 17500, 21500) - top) < 0.2 * top, "to the same value at step 4: %g for %g", energy(0, 17500, 21500), top);
+      done(p);
+      done(q);
+   }
+   {  /* the arpeggiators */
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, T(0, AMP_DEC), 127);
+      set(p, T(0, AMP_REL), 0);
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      const int held = periods(0);   /* the newest key, G4, for half a second: 196 periods */
+      CHECK(held > 185 && held < 205, "three keys held, no arpeggiator: the newest sounds: %d periods", held);
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67);
+      render(p, 0, -1, 0);
+      set(p, OWN + ARP + 0, 1);   /* KEY */
+      set(p, OWN + ARP + 2, 1);   /* UP */
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      CHECK(periods(0) > 135 && periods(0) < 175, "KEY, UP: C4, E4 and G4 in turn, a 16th each: %d periods", periods(0));
+      set(p, OWN + ARP + 4, 1);   /* two octaves */
+      render(p, 0, -1, 0);
+      const int two = periods(0);
+      CHECK(two > 180, "RNGE 2: the octave above in turn: %d periods", two);
+      set(p, OWN + ARP + 4, 0);
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-6, "KEY: the keys gone, it stops: %g", rms(0));
+      set(p, OWN + ARP + 0, 2);   /* SID */
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 1e-3 && periods(0) > 135 && periods(0) < 175, "SID: the keys gone, it plays on: %g, %d periods", rms(0), periods(0));
+      note_now(p, 0, 72, 1);
+      note_off(p, 0, 72);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-6, "SID: one key stops it: %g", rms(0));
+      set(p, OWN + ARP + 0, 1);
+      set(p, OWN + ARP + 6, 0);   /* TRIG AMP off: only the first note trigs */
+      set(p, T(0, AMP_DEC), 30);
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      CHECK(head(0) > 1e-3 && tail(0) < 0.02 * head(0), "TRIG AMP off: the notes after the first do not trig: %g then %g", head(0), tail(0));
+      const double untrigged = energy(0, 16537, 22050);   /* the fourth step */
+      set(p, OWN + ARP + 6, 1);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(energy(0, 16537, 22050) > 10 * untrigged, "TRIG AMP on: every note trigs: %g for %g", energy(0, 16537, 22050), untrigged);
+      CHECK(bursts(0) >= 3 && bursts(0) <= 5, "a note every 16th: four in half a second at 120: %d", bursts(0));
+      set(p, OWN + ARP + 6, 0);
+      set(p, T(0, AMP_DEC), 127);
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67);
+      render(p, 0, -1, 0);
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 1e-3 && periods(0) > 140 && periods(0) < 175, "TRIG AMP off: the one note's pitch goes through the chord: %d periods", periods(0));
+      set(p, OWN + ARP + 6, 1);
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67);
+      set(p, T(0, AMP_DEC), 127);
+      /* the settings are the pattern's */
+      set(p, OWN + PAT_NUMBER, 3);
+      CHECK(get(p, OWN + ARP + 0) == 0 && get(p, OWN + ARP + 2) == 0, "another pattern has its own arpeggiator: MODE %g", get(p, OWN + ARP + 0));
+      note_now(p, 0, 60, 1);
+      note_off(p, 0, 60);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-6, "there, with its arpeggiator off, a key is a key again and ends when let go: %g", rms(0));
+      set(p, OWN + ARP + 0, 2);   /* SID in pattern A04 */
+      set(p, OWN + PAT_NUMBER, 0);
+      CHECK(get(p, OWN + ARP + 0) == 1 && get(p, OWN + ARP + 2) == 1, "and the first its own again: MODE %g", get(p, OWN + ARP + 0));
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 1e-3, "the cycle plays: %g", rms(0));
+      set(p, OWN + PAT_NUMBER, 3);   /* another pattern: the cycle falls silent until a note takes that pattern's arpeggiator, as on the unit */
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-6, "a pattern change silences the cycle: %g", rms(0));
+      note_now(p, 0, 72, 1);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 1e-3, "and the next key starts the new pattern's: %g", rms(0));
+      note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67); note_off(p, 0, 72);
+      render(p, 0, -1, 0);
+      set(p, OWN + PAT_NUMBER, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-6, "all keys gone, silence: %g", rms(0));
+      {  /* the rhythm and offset track from a state: every step an octave up */
+         Buffer a = {0};
+         clap_ostream_t os = {&a, buf_write};
+         clap_istream_t is = {&a, buf_read};
+         CHECK(state->save(p, &os), "save");
+         memset(a.data + 8 + 8 * OWNED + 2 + SCENE - 16 * TRACKS, 64 + 12, 16);
+         CHECK(state->load(p, &is), "load a rhythm track");
+         free(a.data);
+      }
+      note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
+      render(p, 0, -1, 0);
+      CHECK(periods(0) > 270 && periods(0) < 400, "offsets of +12: the same an octave up: %d periods", periods(0));
+      done(p);
+   }
+   {  /* the mutes */
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, OWN + MULTI_CH, 8);
+      for (int t = 0; t < TRACKS; ++t) { set(p, T(t, AMP_DEC), 127); set(p, T(t, AMP_REL), 0); }
+      render(p, 0, 60, 0);
+      CHECK(tail(0) > 1e-3, "a held key sounds: %g", tail(0));
+      midi_now(p, 0xb0, 3, 127);
+      CHECK(get(p, OWN + MUTE + 0) == 1, "controller 3 on a track's channel mutes it: %g", get(p, OWN + MUTE + 0));
+      render(p, 0, -1, 0);
+      CHECK(tail(0) < 1e-5, "muting a track releases its envelope: %g", tail(0));
+      midi_now(p, 0xb0, 3, 0);
+      CHECK(get(p, OWN + MUTE + 0) == 0, "and at 0 opens it: %g", get(p, OWN + MUTE + 0));
+      set(p, OWN + MUTE + 0, 1);
+      render(p, 0, 62, 0);
+      CHECK(tail(0) > 1e-3, "a muted track still plays its own channel's notes: %g", tail(0));
+      note_off(p, 0, 60); note_off(p, 0, 62);
+      render(p, 0, -1, 0);
+      set(p, OWN + MUTE + 2, 1);
+      render(p, 7, 60, 0);
+      CHECK(loud() == 0x3a, "MULTI TRIG plays the tracks that are not muted: outputs %x", loud());
+      note_off(p, 7, 60);
+      set(p, OWN + MUTE + 0, 0);
+      set(p, OWN + MUTE + 2, 0);
+      render(p, 7, 60, 0);
+      CHECK(loud() == 0x3f, "and all six once they are open: outputs %x", loud());
+      note_off(p, 7, 60);
+      render(p, 0, -1, 0);
+      load_pattern(p, 16);
+      set(p, T(0, AMP_DEC), 40);
+      playing = 1;
+      render(p, 0, -1, 0);
+      const double plays = rms(0);
+      CHECK(plays > 1e-3 && loud() == 0x01, "track 1's pattern plays: %g, outputs %x", plays, loud());
+      set(p, OWN + MUTE + 0, 1);
+      render(p, 0, -1, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < 1e-3 * plays, "a muted track's pattern plays nothing: %g of %g", rms(0), plays);
+      set(p, OWN + MUTE + 0, 0);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) > 0.5 * plays, "and plays again once open: %g of %g", rms(0), plays);
+      playing = 0;
+      done(p);
+   }
+   {  /* POLY: the track shown plays on all six, a voice a track */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, OWN + EDIT, 1);
+      set(p, T(1, AMP_DEC), 127);
+      set(p, OWN + POLY, 1);
+      render(p, 1, 60, 0);
+      note_now(p, 1, 64, 1);
+      note_now(p, 1, 67, 1);
+      render(p, 1, -1, 0);
+      CHECK(loud() == 0x38, "three notes on track 2's channel are voices 6, 5 and 4: outputs %x", loud());
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0, "another track's channel plays nothing: outputs %x", loud());
+      set(p, OWN + EDIT, 0);
+      p->reset(p);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x20, "the poly track follows the track shown: outputs %x", loud());
+      set(p, OWN + POLY, 0);
+      render(p, 0, -1, 0);
+      render(p, 0, 60, 0);
+      CHECK(loud() == 0x01, "POLY off: track 1 alone again: outputs %x", loud());
+      render(p, 3, 60, 0);
+      CHECK(loud() & 0x08, "and track 4: outputs %x", loud());
+      done(p);
+   }
+   {  /* a machine change leaves the track running: an effect assigned passes the input at once, with no note */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      render(p, 0, 60, 0);
+      set(p, O(0, MACHINE), THRU);
+      render(p, 0, -1, 0);
+      CHECK(tail(0) < 1e-5, "THRU on track 1, no input: the instrument is gone: %g", tail(0));
+      render(p, 0, -1, 1);
+      CHECK((loud() & 1) && tail(0) > 1e-3, "and it passes the input: outputs %x, %g", loud(), tail(0));
+      set(p, O(0, MACHINE), SAW);
+      render(p, 0, -1, 1);
+      const double early = tail(0);
+      render(p, 0, -1, 1);
+      render(p, 0, -1, 1);
+      CHECK(tail(0) < 0.2 * early, "an instrument again: the input is gone, and the envelope that was open falls: %g then %g", early, tail(0));
+      render(p, 0, 60, 0);
+      CHECK(loud() & 1, "and it plays: outputs %x", loud());
+      done(p);
+   }
+   {  /* the kit memory and SysEx */
+      const clap_plugin_t *p = create(44100);
+      uint8_t k[MX_KIT_SIZE], got[MX_KIT_SIZE];
+      set(p, OWN + AUTO, 0);
+      kit_of(p, 9, k);
+      CHECK(k[0] == 0xff && k[0x0b] == 90 && k[0x1c1] == 1 && k[0x11 + 8 + 2] == 64 && k[0x2b8] == 60, "nothing in the memory yet: a new kit");
+      memcpy(k, "TEST", 5);
+      k[0x1c1] = 4; k[0x0b] = 55; k[0x11] = 77; k[0x11 + 32 + 1] = 100;                 /* track 1: SAW, level 55, UNIL 77, LFO1 DEST the raw 100 */
+      k[0x1c1 + 1] = 6; k[0x0b + 1] = 80; k[0x11 + 72] = 99; k[0x11 + 72 + 8 + 2] = 101;   /* track 2: DPRO WAVE */
+      k[0x1c1 + 2] = 13; k[0x1c7 + 2] = 2 | 0x08; k[0x1cf] = (uint8_t)(k[0x1cf] | 2 << 4);    /* track 3: REVERB on CD, reading BUS CD */
+      k[0x2aa] &= (uint8_t)~8; k[0x2ad + 4] = 2; k[0x2ac] &= (uint8_t)~32; k[0x2b3 + 1] &= (uint8_t)~1;
+      k[0x2b6] = 3; k[0x2b7] = 5; k[0x2b8] = 50; k[0x2b9] = 4;
+      for (int t = 0; t < TRACKS; ++t) k[0x11 + 72 * t + 64] = 20;
+      k[0x1d2 + 36 + 5] = 2; k[0x21a + 36 + 5] = 6; k[0x262 + 36 + 5] = (uint8_t)-30;   /* track 4's JOY U, second row */
+      k[0x1d2 + 36 + 8] = 4; k[0x21a + 36 + 8] = 1; k[0x262 + 36 + 8] = 12;             /* and its VEL, first row */
+      k[0x1d1] = 1 << 3;
+      kit_send(p, 9, k);
+      CHECK(get(p, T(0, 0)) != 77 && get(p, O(0, MACHINE)) == SAW - 0, "a kit received is in the memory, not played");
+      kit_of(p, 9, got);
+      CHECK(!memcmp(k, got, MX_KIT_SIZE), "and comes back byte for byte");
+      info_rescans = 0;
+      command(p, MX_LOAD_KIT, 9);
+      CHECK(info_rescans, "a kit loaded: the host reads the parameters again");
+      CHECK(get(p, O(0, MACHINE)) == SAW && get(p, T(0, LEVEL)) == 55 && get(p, T(0, 0)) == 77 && get(p, T(0, 33)) == 6, "track 1 of the kit: UNIL %g, LFO1 DEST %g", get(p, T(0, 0)), get(p, T(0, 33)));
+      CHECK(get(p, O(1, MACHINE)) == 0 && get(p, T(1, LEVEL)) == 0 && get(p, T(1, 0)) == 0 && get(p, T(1, 10)) == 101, "a DigiPRO track loads empty: machine %g, level %g, DEC %g", get(p, O(1, MACHINE)), get(p, T(1, LEVEL)), get(p, T(1, 10)));
+      CHECK(get(p, O(2, MACHINE)) == 9 && get(p, O(2, INPUT)) == 5 && get(p, O(2, OUT_AB)) == 0 && get(p, O(2, OUT_CD)) == 1, "track 3: REVERB on CD from BUS CD: input %g", get(p, O(2, INPUT)));
+      CHECK(get(p, T(3, 57)) == 0 && get(p, T(2, 57)) == 1 && get(p, OWN + TRIG_POS + 4) == 3 && get(p, OWN + PORTA + 5) == 0 && get(p, OWN + PORTA + 4) == 1
+            && get(p, OWN + LEGATO + TRACKS) == 0 && get(p, OWN + LEGATO) == 1, "LP KEY, TRIG POS, KIT > TRIG of the kit");
+      CHECK(get(p, OWN + MULTI_MODE) == 0 && get(p, OWN + SPLIT_KEY) == 50 && get(p, OWN + SPLIT_TRACK) == 4 && get(p, OWN + MENV_ATK) == 20, "MULTI TRIG of the kit (SEQ TRNSP is ALL TRK here): %g", get(p, OWN + MULTI_MODE));
+      CHECK(get(p, OWN + JOY + JOY_PER * 3 + 15) == 2 && get(p, OWN + JOY + JOY_PER * 3 + 16) == 6 && get(p, OWN + JOY + JOY_PER * 3 + 17) == 64 - 30
+            && get(p, T(3, 66)) == 4 && get(p, T(3, 67)) == 1 && get(p, T(3, 68)) == 64 + 12 && get(p, OWN + JOY + JOY_PER * 3 + 25) == 1 && get(p, OWN + JOY + JOY_PER * 2 + 25) == 0,
+            "KIT ASSIGN of the kit: %g %g %g", get(p, OWN + JOY + JOY_PER * 3 + 15), get(p, OWN + JOY + JOY_PER * 3 + 16), get(p, OWN + JOY + JOY_PER * 3 + 17));
+      p->reset(p);   /* a machine changed on a running track lets what the old one left in the filter through; not here */
+      render(p, 0, 60, 0);
+      CHECK(loud() == 3, "the kit plays: track 1 on AB, nothing on the bus track 3 reads: outputs %x", loud());
+      p->reset(p);
+      render(p, 1, 60, 0);
+      CHECK(loud() == 0, "track 2 is empty: outputs %x", loud());
+      command(p, MX_SAVE_KIT, 10);
+      kit_of(p, 10, got);
+      CHECK(!memcmp(k, got, MX_KIT_SIZE), "saved with nothing moved: the kit as it came, the DigiPRO machine, SEQ TRNSP and TIMING with it");
+      set(p, T(1, LEVEL), 100);   /* the empty track put to use: it is GND SIN in the kit now */
+      set(p, T(0, 33), 2);
+      set(p, OWN + MENV_ATK, 21);
+      set(p, O(2, INPUT), 1);
+      command(p, MX_SAVE_KIT, 10);
+      kit_of(p, 10, got);
+      CHECK(got[0x1c1 + 1] == 1 && got[0x0b + 1] == 100 && got[0x11 + 72] == 0 && got[0x11 + 32 + 1] == 32 && got[0x11 + 72 * 5 + 64] == 21 && got[0x1c7 + 2] == (2 | 0x50) && !(got[0x1cf] >> 4 & 3),
+            "what moved is written: machine %d, level %d, LFO1 DEST %d, input %x", got[0x1c1 + 1], got[0x0b + 1], got[0x11 + 32 + 1], got[0x1c7 + 2]);
+      got[0x1c1 + 1] = k[0x1c1 + 1]; got[0x0b + 1] = k[0x0b + 1]; got[0x11 + 72] = k[0x11 + 72]; got[0x11 + 32 + 1] = k[0x11 + 32 + 1]; got[0x1c7 + 2] = k[0x1c7 + 2]; got[0x1cf] = k[0x1cf];
+      for (int t = 0; t < TRACKS; ++t) got[0x11 + 72 * t + 64] = 20;
+      CHECK(!memcmp(k, got, MX_KIT_SIZE), "and nothing else");
+      /* refused: a wrong checksum, a wrong length, another version, a cut message, an empty place to load */
+      static uint8_t msg[MX_MESSAGE(MX_KIT_SIZE)], runs[2 * MX_KIT_SIZE];
+      memset(k + 0x0b, 1, 6);
+      const int n = mx_dump(MX_KIT, MX_KIT_VERSION, 9, k, MX_KIT_SIZE, msg, runs);
+      for (int bad = 0; bad < 4; ++bad) {
+         static uint8_t m[sizeof msg];
+         memcpy(m, msg, sizeof m);
+         if (bad == 0) m[n - 4] ^= 1;
+         if (bad == 1) m[n - 2] ^= 1;
+         if (bad == 2) m[7] = 3;
+         if (bad == 3) m[n - 9] = 0xf7;
+         sysex(p, m, bad == 3 ? n - 8 : n);
+         kit_of(p, 9, got);
+         CHECK(got[0x0b] == 55, "a bad dump %d taken", bad);
+      }
+      command(p, MX_LOAD_KIT, 77);
+      CHECK(get(p, T(0, LEVEL)) == 55, "an empty place loaded");
+      sysex(p, msg, n);
+      command(p, MX_LOAD_KIT, 9);
+      p->reset(p);   /* else the level gets there by the knobs' slew */
+      render(p, 0, 60, 0);
+      CHECK(get(p, T(0, LEVEL)) == 1 && rms(0) < 1e-4, "the same kit at level 1: track 1's level %g, output %g", get(p, T(0, LEVEL)), rms(0));
+      done(p);
+   }
+   {  /* a pattern's SysEx dump */
+      const clap_plugin_t *p = create(44100);
+      static uint8_t b[MX_PATTERN_SIZE], got[MX_PATTERN_SIZE], kit[MX_KIT_SIZE], msg[MX_MESSAGE(MX_PATTERN_SIZE)];
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      pat_of(p, 5, b);
+      CHECK(b[XP_LENGTH] == 16 && b[XP_PITCH] == 0xff && b[XP_LOCKS] == 0xff && b[XP_SWING + 7] == 0xaa && b[XP_ARP_SPEED] == 5 && b[XP_MIDI_SWING + 7] == 0xaa && !b[XP_AMP + 7],
+            "a pattern never touched is a cleared one");
+      for (int m = 0; m < 4; ++m) b[(m < 3 ? 0x30 * m : XP_NONE) + 6] = b[(m < 3 ? 0x30 * m : XP_NONE) + 7] = 0x55;   /* track 1: a note on every second step */
+      for (int i = 0; i < 16; i += 2) b[XP_PITCH + i] = 60;
+      b[XP_SLOTS + 1] = 1 << 5;        /* its VOL locked, slot 0: 0 on step 3, the render's second note */
+      b[XP_LOCKS + 2] = 0;
+      b[XP_KIT] = 9;
+      b[XP_TR_TRACK] = 12;
+      b[XP_AMOUNT + 3] = 20;
+      b[XP_ARP_STEPS + 3] = 70;
+      b[0xc0 + 3] = 0x77;              /* something on a MIDI track */
+      pat_send(p, 5, b);
+      pat_of(p, 5, got);
+      CHECK(!memcmp(b, got, MX_PATTERN_SIZE), "a pattern received comes back byte for byte");
+      command(p, MX_LOAD_PATTERN, 5);
+      CHECK(get(p, OWN + PAT_BANK) == 0 && get(p, OWN + PAT_NUMBER) == 5 && get(p, T(3, NUMBER)) == 5, "LOAD PATTERN: number %g", get(p, OWN + PAT_NUMBER));
+      set(p, OWN + SPLIT_KEY, 60);   /* a flush: the parameters show the pattern's settings */
+      CHECK(get(p, OWN + TR_TRACK) == 64 + 12 && get(p, OWN + SWING) == 20, "its TRANSPOSE and swing: %g %g", get(p, OWN + TR_TRACK), get(p, OWN + SWING));
+      set(p, T(0, AMP_DEC), 20);
+      playing = 1;
+      render(p, 0, -1, 0);
+      CHECK(loud() == 1 && energy(0, 0, 8000) > 100 * energy(0, 12000, 20000), "it plays on track 1, the first note and not the locked second: outputs %x, %g then %g", loud(), energy(0, 0, 8000), energy(0, 12000, 20000));
+      const double whole = rms(0);
+      b[XP_LOCKS] = 0;   /* VOL 0 on the first note too */
+      b[XP_TR_TRACK] = 5;
+      pat_send(p, 5, b);
+      set(p, OWN + SPLIT_KEY, 60);
+      CHECK(get(p, OWN + TR_TRACK) == 64 + 5, "a dump of the pattern playing: the parameters show its settings: %g", get(p, OWN + TR_TRACK));
+      p->reset(p);
+      render(p, 0, -1, 0);
+      CHECK(rms(0) < whole / 20, "with every note's VOL locked at 0 it is silent: %g of %g", rms(0), whole);
+      playing = 0;
+      /* its kit: nothing there yet, so the kit stayed; once kit 10 is in the memory, the pattern beginning brings it */
+      CHECK(get(p, T(0, LEVEL)) == 127, "no kit 10 yet: the kit stays");
+      kit_of(p, 9, kit);
+      kit[0x1c1] = 4; kit[0x0b] = 44;
+      kit_send(p, 9, kit);
+      command(p, MX_LOAD_PATTERN, 0);
+      command(p, MX_LOAD_PATTERN, 0);
+      CHECK(get(p, T(0, LEVEL)) == 127, "pattern A01 names no kit");
+      command(p, MX_LOAD_PATTERN, 5);
+      command(p, MX_LOAD_PATTERN, 5);
+      CHECK(get(p, T(0, LEVEL)) == 44, "the pattern brings its kit: track 1's level %g", get(p, T(0, LEVEL)));
+      set(p, T(0, LEVEL), 99);
+      command(p, MX_LOAD_PATTERN, 0);
+      command(p, MX_LOAD_PATTERN, 0);
+      CHECK(get(p, T(0, LEVEL)) == 99, "a pattern with no kit leaves the kit as it is played");
+      kit[0x0b] = 61;
+      kit_send(p, 12, kit);
+      b[XP_KIT] = 12;
+      pat_send(p, 0, b);   /* a dump of the pattern playing brings its kit at once, as on the unit */
+      command(p, MX_KIT_ASK, 0);
+      CHECK(get(p, T(0, LEVEL)) == 61, "a dump of the pattern playing brings its kit: %g", get(p, T(0, LEVEL)));
+      b[XP_KIT] = 9;
+      /* refused: a dump of another version, a wrong checksum */
+      b[XP_LENGTH] = 32;
+      sysex(p, msg, pat_make(5, 5, b, msg));
+      pat_of(p, 5, got);
+      CHECK(got[XP_LENGTH] == 16, "a pattern of version 5 taken");
+      int n = pat_make(5, MX_PATTERN_VERSION, b, msg);
+      msg[n - 4] ^= 1;
+      sysex(p, msg, n);
+      pat_of(p, 5, got);
+      CHECK(got[XP_LENGTH] == 16, "a pattern with a wrong checksum taken");
+      done(p);
+   }
+   {  /* VO-6 on a track: its knobs' names, and it speaks */
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+      clap_param_info_t pi;
+      char text[64];
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, O(1, MACHINE), VO6);
+      info(p, T(1, 4), &pi);
+      CHECK(!strcmp(pi.name, "2 CONS") && params->value_to_text(p, T(1, 4), 64, text, sizeof text) && !strcmp(text, "N"), "VO-6 on track 2: %s at 64 reads %s", pi.name, text);
+      CHECK(params->value_to_text(p, O(1, MACHINE), VO6, text, sizeof text) && !strcmp(text, "VO-6"), "its name in the list: %s", text);
+      set(p, T(1, AMP_DEC), 127);
+      render(p, 1, 48, 0);
+      CHECK(loud() == 2 && tail(1) > 1e-3, "it speaks on its own output: outputs %x, %g", loud(), tail(1));
+      done(p);
+   }
+   {  /* another rate */
+      const clap_plugin_t *p = create(48000);
+      const clap_plugin_latency_t *latency = p->get_extension(p, CLAP_EXT_LATENCY);
+      CHECK(latency->get(p) > 0 && latency->get(p) < 200, "latency at 48 kHz: %u", latency->get(p));
+      render(p, 2, 48, 0);
+      CHECK(loud() == 3, "48 kHz: outputs %x", loud());
+      done(p);
+   }
+   puts("PASS: the parameters, channels, outputs, NEIBOR, input, machines, MULTI TRIG, MULTI ENV, TRIG POS, KIT > TRIG, the pattern, TRANSPOSE, the joystick, swing, slide, the arpeggiators, the mutes, POLY, the kit memory, kit and pattern SysEx, state and rates");
+   return 0;
+}
