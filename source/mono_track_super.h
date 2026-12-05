@@ -466,6 +466,7 @@ static void su_pat_give(const Super *u, int k, uint8_t *b) {
    b[XP_TR] = (uint8_t)atomic_load_explicit(&u->scene[k][0], memory_order_relaxed);
    memset(b + XP_AMOUNT, 0, 3);
    b[XP_AMOUNT + 3] = (uint8_t)atomic_load_explicit(&u->scene[k][SU_SCENE_V10 - 1], memory_order_relaxed);
+   b[XP_LOCKS - 1] = (uint8_t)slot;   /* how many slots are taken (+0x556): the unit's lock routines count by it (Mono Extra, seen on the unit) */
    /* the unit's pattern always names a kit: one that names none here goes out with the kit being played, which leaves the kit alone when it comes back */
    b[XP_KIT] = atomic_load_explicit(&u->pat_kit[k], memory_order_relaxed) != SU_NO_KIT ? atomic_load_explicit(&u->pat_kit[k], memory_order_relaxed) : u->kit_at;
 }

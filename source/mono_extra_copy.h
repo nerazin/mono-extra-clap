@@ -162,8 +162,10 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
       const uint64_t page = 0xffffull << (16 * where);
       cc_seq_get(x, t, &q);
       for (int m = 0; m < UI_MASKS; ++m) q.mask[m] = (q.mask[m] & ~page) | (from->mask[m] & page);
+      q.swing = (q.swing & ~page) | (from->swing & page);   /* the page's swing and slide steps are part of it (0x236672) */
+      q.slide = (q.slide & ~page) | (from->slide & page);
       for (int s = 16 * where; s < 16 * where + 16; ++s) { q.pitch[s] = from->pitch[s]; memcpy(q.chord[s], from->chord[s], UI_CHORD); memcpy(q.lock[s], from->lock[s], MT_LOCKS); }
-      cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS);
+      cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS | CS_SWING | CS_SLIDE);
    } break;
    case XO_MELODY: cc_seq_put(x, t, (const XSeq *)(const void *)b, undo ? CS_ALL : CS_TRIGS | CS_NOTES); break;
    case XO_MACHINE: cc_machine_put(x, t, (const XMachine *)(const void *)b); break;
@@ -188,7 +190,7 @@ static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
    cc_seq_empty(&q);
    switch (o) {
    case XO_NOTE: memset(((XNote *)(void *)b)->lock, -1, MT_LOCKS); break;                 /* CLEAR NOTE LOCKS: the note and its trigs stay (0x234f9a) */
-   case XO_PAGE: memcpy(b, &q, sizeof q); break;
+   case XO_PAGE: q.swing = 0; memcpy(b, &q, sizeof q); break;   /* every mask's sixteen steps, the swing track's too (0x2363c8) */
    case XO_MELODY: {   /* CLEAR LOCKS (0x237192): the track's locks, slide, swing, transpose and arpeggiator */
       XSeq *m = (XSeq *)(void *)b;
       memcpy(m->lock, q.lock, sizeof q.lock);
@@ -289,10 +291,17 @@ static bool cc_key(Extra *x, int b, bool down) {
 static void super_draw(Extra *x, uint8_t *l) {
    static const char *const row[4] = {"MACHINE", "MELODY", "TRACK", "PATTERN"};
    static const char *const verb[3] = {"COPY", "CLEAR", "PASTE"};
-   xd_menu(l, 34, 12, 60, 42, verb[x->cc_act]);
+   char title[24];
+   snprintf(title, sizeof title, "%s %s", verb[x->cc_act], row[x->cc_scope]);
+   xd_window(l, 15, 4, 98, 54);
+   xd_mid(l, XLCD_W, 10, title, XF_FONT_WIDE, 1);
+   xf_frame(l, 40, 23, 47, 31, 1);
+   const char *label = x->cc_act == XA_COPY ? "SOURCE" : "DEST";
+   xf_fill(l, 43, 21, xd_tiny_w(label) + 2, 5, 0);
+   xd_tiny(l, 44, 21, label, 1);
    for (int i = 0; i < 4; ++i) {
-      if (i == x->cc_scope) xf_fill(l, 38, 23 + 7 * i, 52, 7, 1);
-      xd_tiny_mid(l, 128, 24 + 7 * i, row[i], i != x->cc_scope);
+      if (i == x->cc_scope) xf_fill(l, 42, 27 + 7 * i, 43, 7, 1);
+      xd_tiny(l, 44, 28 + 7 * i, row[i], i != x->cc_scope);
    }
 }
 static bool super_button(Extra *x, int b, bool down) {

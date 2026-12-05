@@ -134,10 +134,10 @@ static void tempo_tap(Extra *x) {
 }
 
 /* A message for a moment (0x2014d2), over whatever is open. */
-static void msg_draw(Extra *x, uint8_t *l) {
-   const int w = xd_tiny_w(x->msg) + 10;
-   xd_window(l, (XLCD_W - w) / 2, 25, w, 13);
-   xd_tiny_mid(l, XLCD_W, 29, x->msg, 1);
+static void msg_draw(Extra *x, uint8_t *l) {   /* the text's width and twenty, eighty at least; eighteen high */
+   const int t = xf_width(x->msg, XF_FONT_WIDE), w = (t < 80 ? 80 : t) + 20;
+   xd_window(l, (XLCD_W - w) / 2, 23, w, 16);
+   xd_mid(l, XLCD_W, 29, x->msg, XF_FONT_WIDE, 1);
 }
 static void mx_message(Extra *x, const char *text) {
    snprintf(x->msg, sizeof x->msg, "%s", text);
