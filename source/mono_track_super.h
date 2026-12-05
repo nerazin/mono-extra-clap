@@ -83,6 +83,7 @@ typedef struct {
    /* audio thread */
    bool active, direct;
    uint32_t latency, blocks;
+   bool halt;                         /* Mono Extra: the song ended in this block: the sequencers run no further */
    int pos;
    MonoSix six;
    MonoSixHost cpu;                   /* where a note goes */
@@ -1051,7 +1052,8 @@ static bool su_slide(void *super, const Plugin *s, int step, int *amount, uint64
    return atomic_load_explicit(&u->slide[k][t], memory_order_relaxed) >> step & 1;
 }
 static int su_seq_pitch(void *super, const Plugin *s, int note) { return m6_moved(&((Super *)super)->cpu, s->base / SU_STRIDE, note); }
-static bool su_muted(void *super, const Plugin *s) { return ((Super *)super)->cpu.mute[s->base / SU_STRIDE] != 0; }
+static bool mx_song_muted(const Super *u, int t);   /* Mono Extra: a song row's mutes (mono_extra_song.h) */
+static bool su_muted(void *super, const Plugin *s) { return ((Super *)super)->cpu.mute[s->base / SU_STRIDE] != 0 || mx_song_muted(super, s->base / SU_STRIDE); }
 
 /* A parameter event goes to its track with the track's own id; a note where the unit's handler sends it. */
 static void su_event(Super *u, const clap_event_header_t *h) {
@@ -1134,6 +1136,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
    double beat = 0, per_frame = 0;
    for (int t = 0; t < SU_TRACKS; ++t) playing = process_begin(u->track[t], pr, &beat, &per_frame);
    mx_clock(u, pr->frames_count, &playing, &beat, &per_frame);   /* Mono Extra: the unit's own transport, when the host's is not followed */
+   u->halt = false;
    const clap_input_events_t *ev = pr->in_events;
    const uint32_t count = ev && ev->size && ev->get ? ev->size(ev) : 0;
    uint32_t next = 0;
@@ -1142,7 +1145,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
        * give each track its own view of the events if that matters. */
       if (playing)
          for (int t = 0; t < SU_TRACKS; ++t)
-            if (!u->poly || t == u->poly_track) seq_advance(u->track[t], (beat + n * per_frame) * 24.0, per_frame * 24.0);   /* POLY: the poly track's alone (0x2313c4) */
+            if (!u->halt && (!u->poly || t == u->poly_track)) seq_advance(u->track[t], (beat + n * per_frame) * 24.0, per_frame * 24.0);   /* POLY: the poly track's alone (0x2313c4) */
       for (; next < count; ++next) {
          const clap_event_header_t *h = ev->get(ev, next);
          if (h && h->time > n) break;

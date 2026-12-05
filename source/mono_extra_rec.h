@@ -96,7 +96,7 @@ static void xr_key(Extra *x, int b) {
       else if (x->rec & XR_LIVE) xr_live(x, false);
       else mx_ask(x, x->down[XB_STOP] ? MXQ_RESTART : MXQ_PLAY, 0, 0, 0);
    } else {
-      mx_ask(x, MXQ_STOP, 0, 0, 0);
+      mx_ask(x, MXQ_STOP, 0, 0, mx_top(x) == W_SONG_TRN || mx_top(x) == W_SONG_XTRA);
       xr_live(x, false);
       if (x->down[XB_REC]) { xr_grid(x, false); xr_step(x, true); } else xr_step(x, false);
    }

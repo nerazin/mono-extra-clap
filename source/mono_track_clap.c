@@ -606,6 +606,10 @@ static void voice_release(Voice *v) {
 static int su_voice_on(void *super, const Plugin *s, const Voice *v, int *key);   /* in Mono Super: the unit's own list of a track's held notes */
 static int su_voice_off(void *super, const Plugin *s, const Voice *v, int key, int *back);
 static bool su_muted(void *super, const Plugin *s);
+/* Mono Extra's song (mono_extra_song.h): found by the host's place; moved on at a pattern's end; its row's steps. */
+static void mx_song_place(void *super, const Plugin *s, int64_t c);
+static bool mx_song_end(void *super, const Plugin *s, int64_t c);
+static void mx_song_range(void *super, Plugin *s, int64_t c, bool placed);
 static int su_seq_pitch(void *super, const Plugin *s, int note);
 static double su_swing(void *super, const Plugin *s, int step);   /* how late the step runs, in steps */
 /* A note-on also sets KIT ASSIGN's KEY and VEL (0x246060). trigs: MIDI TRIGS' for a host's note, all three for the sequencer's. */
@@ -857,15 +861,19 @@ static void seq_pattern(Plugin *s) {
 /* Runs clock c. placed: as at a start or a jump, which take the pattern asked for at once. */
 static void seq_run(Plugin *s, int64_t c, bool placed) {
    if (placed) {
+      if (s->super) mx_song_place(s->super, s, c);
       pat_play(s, pat_wanted(s));
       mt_seq_at(&s->seq, c, pat_length(pat_now(s)), pat_speed(pat_now(s)));
+      if (s->super) mx_song_range(s->super, s, c, true);
       s->seq_step = s->seq.step;
       s->seq_again = false;
       if (!s->seq.clock) rec_arrive(s);
    }
    s->seq_clock = c;
+   const bool row_ends = s->super && mx_song_end(s->super, s, c);
    const MtPattern *next = &s->ui.pat[s->seq.next];
    const int was = s->seq.pat, step = mt_seq_clock(&s->seq, pat_speed(pat_now(s)), pat_length(next), pat_speed(next));
+   if (row_ends) mx_song_range(s->super, s, c, false);
    if (s->seq.pat != was) pat_publish(s);
    if (placed) { s->swing_step = -1; memset(s->slide, 0, sizeof s->slide); }
    /* Swing (Mono Super): a step in the track's swing mask runs later by the pattern's amount, a fiftieth of a step for each

@@ -144,10 +144,12 @@ static bool kits_turn(Extra *x, int knob, int clicks) {
 /* The unit's characters (0x25100b), in its grid of ten a row; its three own signs between Z and the space are left out, so the third row is four short. */
 static const char name_set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ    0123456789+-=&/().!?";
 static int name_index(char c) { const char *p = strchr(name_set, c); return p && c ? (int)(p - name_set) : 29; }
+static void song_save(Extra *x, int n, const char *name);   /* in mono_extra_song.h */
+static int name_len(const Extra *x) { return mx_top(x) == W_SONG_NAME ? 15 : 10; }   /* a kit's name is ten letters, a song's fifteen */
 static void name_draw(Extra *x, uint8_t *l) {
    static const int help[3] = {XI_LEVEL, XI_ARROWS, XI_FUNCTION};
    char text[24];
-   xd_titled(l, 4, 10, 121, 45, "KIT NAME");
+   xd_titled(l, 4, 10, 121, 45, mx_top(x) == W_SONG_NAME ? "SONG NAME" : "KIT NAME");
    if (x->down[XB_FUNCTION]) {   /* every character, ten a line */
       xd_window(l, 26, 16, 81, 46);
       for (int i = 0; i < 50; ++i) {
@@ -173,7 +175,7 @@ static void name_turn_by(Extra *x, int by) {   /* the next or the last character
 static void name_function(Extra *x, bool down) {
    if (down) { x->grid_at = name_index(x->name[x->name_at]); return; }
    x->name[x->name_at] = name_set[x->grid_at];
-   if (x->name_at < 9) ++x->name_at;
+   if (x->name_at < name_len(x) - 1) ++x->name_at;
 }
 static bool name_button(Extra *x, int b, bool down) {
    if (b == XB_FUNCTION) { name_function(x, down); return true; }
@@ -181,17 +183,19 @@ static bool name_button(Extra *x, int b, bool down) {
    if (!down) return true;
    if (b == XB_NO) mx_win_close(x);
    else if (b == XB_YES) {
-      char name[12];
-      memcpy(name, x->name, 11);
-      for (int i = 9; i >= 0 && name[i] == ' '; --i) name[i] = 0;
-      kit_save(x, x->list_at, name);
+      char name[17];
+      const bool song = mx_top(x) == W_SONG_NAME;
+      memcpy(name, x->name, sizeof name);
+      name[name_len(x)] = 0;
+      for (int i = name_len(x) - 1; i >= 0 && name[i] == ' '; --i) name[i] = 0;
+      if (song) song_save(x, x->list_at, name); else kit_save(x, x->list_at, name);
       mx_win_shut(x);
    }
    else if (x->down[XB_FUNCTION]) {   /* round the row, round the column */
       const int r = x->grid_at / 10, c = x->grid_at % 10;
       x->grid_at = b == XB_LEFT ? 10 * r + (c + 9) % 10 : b == XB_RIGHT ? 10 * r + (c + 1) % 10 : b == XB_UP ? 10 * ((r + 4) % 5) + c : 10 * ((r + 1) % 5) + c;
    }
-   else if (b == XB_LEFT || b == XB_RIGHT) x->name_at = (int)clamp(x->name_at + (b == XB_RIGHT ? 1 : -1), 0, 9);
+   else if (b == XB_LEFT || b == XB_RIGHT) x->name_at = (int)clamp(x->name_at + (b == XB_RIGHT ? 1 : -1), 0, name_len(x) - 1);
    else name_turn_by(x, b == XB_UP ? 1 : -1);
    return true;
 }

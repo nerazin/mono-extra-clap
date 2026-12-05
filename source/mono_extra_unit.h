@@ -10,8 +10,8 @@
 #include "mono_extra_panel.h"
 #include "mono_extra_font.h"
 
-enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108 };
-enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START };   /* what the main thread asks of the audio thread */
+enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOTS = 24 };
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -59,7 +59,7 @@ typedef struct Extra {
    uint8_t midi_mute;                 /* the MIDI tracks' mutes */
    int page_was;                      /* the data page before a DATA PAGE key went down */
    int ed_track;                      /* EDIT KIT: the track its cursors were set for */
-   char name[12];                     /* the name being written, and its cursor */
+   char name[17];                     /* the name being written, and its cursor */
    int name_at, grid_at;              /* (grid_at: the character grid's cursor while FUNCTION is held) */
    uint8_t kit_undo[MX_KIT_SIZE];     /* the UNDO KIT (0x7002e2), where it came from, whether there is one */
    uint8_t kit_undo_at;
@@ -68,11 +68,19 @@ typedef struct Extra {
    uint8_t glob[8][MX_SLOT];        /* the eight slots as the unit keeps them */
    int slot, g_at, leaf;              /* the slot in use (0x71629c), the GLOBAL window's cursor, the settings page open */
    int gm_row, gm_sub, gm_col;        /* its menu: the row, the row's entry, which of the two has the focus */
+   /* SONG MODE (mono_extra_song.h) */
+   _Atomic uint8_t sng[SG_SIZE];      /* the song being edited and played (0x7e26e8) */
+   uint8_t songs[SG_SLOTS][SG_SIZE];  /* the memory's twenty-four (0x7e39b8) */
+   int song_at;                       /* the place it was last loaded from or saved to (0x7e26e4) */
+   int sw_at;                         /* the SONG window's picture in focus */
+   int se_row, se_top, se_col;        /* EDIT SONG: the row pointed at (0x26b954), the first row shown, the column */
+   int sm_row, sm_top, sg_seen, tr_at;   /* the main screen's row and its first row shown; the row last seen playing; SONG TRN's cell */
    /* COPY, CLEAR, PASTE and UNDO (mono_extra_copy.h) */
    uint8_t *clip[16], *undo[16];      /* each object's copy and what it was before the last clear or paste */
    bool clip_full[16], undo_full[16];
    int cc_last, cc_count, cc_pattern; /* the last of the three done (0x26a300), the OS's count since (0x2574ce), the pattern it was done to (0x257a54) */
    bool cc_armed;                     /* SUPER COPY waits for its key to be let go (0x26ba8c) */
+   int cc_where;                      /* the place the last of them was done to */
    int cc_key, cc_act, cc_scope;      /* which key, which of the three (0x257a5c), which of its four objects (0x26bacc) */
    double cc_since;
    char msg[24];                      /* a message shown for a moment (0x2014d2) */
@@ -94,6 +102,22 @@ typedef struct Extra {
    _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */
    _Atomic bool ext_pub;              /* it follows the host now */
    _Atomic double clock_pub;          /* MIDI clocks since the start */
+   _Atomic int sg_state;              /* the song: 0 stopped, 1 playing, 2 held (0x2bdbaa) */
+   _Atomic int sg_row, sg_jump;       /* the row playing (0x2bdb9e), the row asked for next, -1 none (0x2bdba2) */
+   _Atomic int sg_reps;               /* how often the row plays again (0x2bdbae) */
+   _Atomic int sg_pos;                /* the song's place in sixteenths, -1 unknown (0x2bdf3a) */
+   _Atomic bool sg_shown;             /* the pattern is a row's: the main screen writes it without the arrow (0x2bdba6) */
+   _Atomic int sg_midi;               /* the row's mutes of the MIDI tracks (0x2bdeee) */
+   /* audio thread: the song's player */
+   bool sg_mode;                      /* SONG MODE (0x2bfef6) */
+   bool sg_live, sg_kept;             /* a row's steps, mutes and transposes are on the tracks; they stay after SONG MODE was left (0x2bfefa) */
+   bool sg_mute[SU_TRACKS];           /* the row's mutes (0x2bded6) */
+   uint8_t sg_loop[200];              /* each LOOP's count left (0x2bdbb2) */
+   int sg_of, sg_last;                /* the row's first step and the one after its last (0x2bda42, 0x2bda46) */
+   int64_t sg_clock, sg_from;         /* the clock the song last moved on at; the clock the row's steps began at */
+   int sg_at[200];                    /* when each row begins, in sixteenths (0x2bdf3e) */
+   bool sg_peeked;                    /* the row's next pattern was asked for (two steps before its end) */
+   bool parked;                       /* paused, and the tracks begin anew when it goes on */
    /* audio thread: the transport */
    int run;
    double pos;                        /* MIDI clocks since the start */
@@ -202,10 +226,8 @@ static int mx_base(const Super *u) { return u->extra ? atomic_load_explicit(&u->
 static bool mx_midi(Super *u, const uint8_t *data) {
    Extra *x = u->extra;
    if (!x || (data[0] & 0xf0) != 0xc0 || (data[0] & 0x0f) != atomic_load_explicit(&x->prg_in, memory_order_relaxed)) return false;
-   atomic_store_explicit(&u->value[SU_PAT_NUMBER], to_bits(data[1] & 15), memory_order_relaxed);
-   su_set(u, SU_PAT_BANK, (data[1] & 0x7f) >> 4);
-   atomic_store(&u->stale, true);
-   if (u->host->request_callback) u->host->request_callback(u->host);
+   if (x->sg_kept) sg_free(x, u);
+   mx_pick(u, data[1] & 0x7f);
    return true;
 }
 
@@ -243,35 +265,58 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
       case MXQ_NOTE: su_cpu_sync(u); su_note(u, u->cpu.base + (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f), M6_SRC_AUTO); break;
       case MXQ_PLAY:
          if (host) { x->apart = false; break; }
-         if (x->run == 0) x->pos = 0;
+         if (x->sg_mode) {   /* a playing song pauses (0x23f0f4), else SONG PLAY */
+            if (x->run == 1) { atomic_store(&x->sg_state, 2); x->run = 2; } else sg_play(x, u);
+            break;
+         }
+         if (x->run == 0 || x->parked) x->pos = 0;
+         x->parked = false;
          x->run = x->run == 1 ? 2 : 1;
          break;
-      case MXQ_RESTART:   /* PLAY with STOP held: a playing pattern from its top (0x22556a) */
+      case MXQ_RESTART:   /* PLAY with STOP held: a playing pattern from its top, a playing song stops (0x22556a) */
          if (host) break;
-         if (x->run != 2) x->pos = 0;
+         if (x->sg_mode) { if (x->run == 1) sg_stop(x, u); else sg_play(x, u); break; }
+         if (x->run != 2 || x->parked) x->pos = 0;
+         x->parked = false;
          x->run = 1;
          break;
-      case MXQ_START: if (!host && x->run != 1) { x->pos = 0; x->run = 1; } break;   /* REC + PLAY: playing goes on, else from the top */
-      case MXQ_STOP:
-         if (host && !x->apart) { x->apart = true; x->run = 0; }
-         else if (x->run) { x->run = 0; x->pos = 0; }
-         else mx_all_off(u);
+      case MXQ_START:   /* REC + PLAY: playing goes on, else from the top */
+         if (host || x->run == 1) break;
+         if (x->sg_mode) sg_play(x, u); else { x->pos = 0; x->parked = false; x->run = 1; }
          break;
+      case MXQ_STOP:   /* q's low bits: SONG TRN or SONG XTRA is open, where STOP does not send a stopped song back to its first row (0x224e98) */
+         if (host && !x->apart) { x->apart = true; x->run = 0; x->parked = false; if (x->sg_mode) atomic_store(&x->sg_state, 0); }
+         else if (x->sg_mode) { if (x->run || !(q & 1)) sg_stop(x, u); }
+         else {
+            if (x->sg_kept) sg_free(x, u);
+            if (x->run) { x->run = 0; x->pos = 0; x->parked = false; } else mx_all_off(u);
+         }
+         break;
+      case MXQ_GOTO: if (x->sg_mode) sg_goto(x, u, (int)(q >> 16 & 0xff)); break;
+      case MXQ_SONG: sg_loaded(x, u); break;
+      case MXQ_MODE:   /* 0x24906c */
+         x->sg_mode = q >> 16 & 1;
+         x->sg_kept = !x->sg_mode;
+         if (x->sg_mode) for (int t = 0; t < SU_TRACKS; ++t) m6_transpose(&u->cpu, t);
+         break;
+      case MXQ_FREE: if (x->sg_kept) sg_free(x, u); break;   /* a pattern picked in pattern mode (0x23468c) */
       }
    }
    const bool was = x->follow;
    x->follow = host && !x->apart;
    if (x->follow) {
       x->run = 1;
+      x->parked = false;
       x->pos = (double)h->song_pos_beats / (double)CLAP_BEATTIME_FACTOR * 24.0;
+      if (x->sg_mode) atomic_store_explicit(&x->sg_pos, x->pos < 0 ? 0 : (int)(x->pos / 6), memory_order_relaxed);
       if ((h->flags & CLAP_TRANSPORT_HAS_TEMPO) && isfinite(h->tempo)) atomic_store_explicit(&x->tempo, tick_of(h->tempo), memory_order_relaxed);
       *tr = *h;
    } else {
-      if (was && x->run == 1) x->run = 2;   /* the host stopped: the unit waits where it is */
+      if (was && x->run == 1) { x->run = 2; if (atomic_load(&x->sg_state) == 1) atomic_store(&x->sg_state, 2); }   /* the host stopped: the unit waits where it is */
       memset(tr, 0, sizeof *tr);
       if (plays && sync && (h->flags & CLAP_TRANSPORT_HAS_TEMPO) && isfinite(h->tempo)) atomic_store_explicit(&x->tempo, tick_of(h->tempo), memory_order_relaxed);   /* its clock alone: its tempo */
       tr->tempo = atomic_load_explicit(&x->tempo, memory_order_relaxed) / 24.0;
-      tr->flags = CLAP_TRANSPORT_HAS_TEMPO | (x->run ? CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE : 0);
+      tr->flags = CLAP_TRANSPORT_HAS_TEMPO | (x->run == 1 || (x->run == 2 && !x->parked) ? CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE : 0);
       tr->song_pos_beats = (clap_beattime)llround(x->pos / 24.0 * CLAP_BEATTIME_FACTOR);
       if (h) { tr->tsig_num = h->tsig_num; tr->tsig_denom = h->tsig_denom; tr->flags |= h->flags & CLAP_TRANSPORT_HAS_TIME_SIGNATURE; }
    }
@@ -284,10 +329,15 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
 static void mx_clock(Super *u, uint32_t frames, bool *playing, double *beat, double *per_frame) {
    Extra *x = u->extra;
    if (!x || x->follow) return;
-   *playing = x->run != 0;
+   *playing = x->run == 1 || (x->run == 2 && !x->parked);
    *beat = x->pos / 24.0;
    if (x->run == 2) *per_frame = 0;
-   else if (x->run == 1) x->pos += frames * *per_frame * 24.0;
+   else if (x->run == 1) {
+      const double was = x->pos;
+      x->pos += frames * *per_frame * 24.0;
+      const int passed = (int)(floor(x->pos / 6.0) - floor(was / 6.0));   /* the song's place goes on a sixteenth every six clocks (0x23901e) */
+      if (passed > 0 && atomic_load_explicit(&x->sg_pos, memory_order_relaxed) >= 0) atomic_fetch_add_explicit(&x->sg_pos, passed, memory_order_relaxed);
+   }
 }
 
 /* Audio: the transport, the six tracks, then the outputs hard clipped at 0 dBFS and MASTER VOLUME after the clip on A/B. */
@@ -314,18 +364,21 @@ static clap_process_status mx_process(const clap_plugin_t *p, const clap_process
    return st;
 }
 
-/* ---- state: "MXTR", a version, the size of the front end's part, that part; then Super's state --------------------- */
+/* ---- state: "MXTR", a version, the size of the front end's part, that part; then Super's state. The part: a head, the
+ * eight GLOBAL slots, the active song, then for each place of the song memory a byte, 1 with the song after it ------------- */
 
-enum { MX_STATE = 1, MX_HEAD = 16, MX_PART = MX_HEAD + 8 * MX_SLOT };
+enum { MX_STATE = 1, MX_HEAD = 16, MX_PART = MX_HEAD + 8 * MX_SLOT + SG_SIZE + SG_SLOTS };
 static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32_t context) {
    const Extra *x = mx_of(p);
    const bool preset = context == CLAP_STATE_CONTEXT_FOR_PRESET;
    const int tempo = atomic_load(&x->tempo);
-   uint8_t *b = calloc(1, 8 + MX_PART);
+   uint32_t size = MX_PART;
+   for (int i = 0; i < SG_SLOTS; ++i) if (x->songs[i][0] != 0xff) size += SG_SIZE;
+   uint8_t *b = calloc(1, 8 + size);
    if (!b) return false;
    memcpy(b, "MXTR", 4);
    b[4] = MX_STATE;
-   b[5] = (uint8_t)(MX_PART >> 16); b[6] = (uint8_t)(MX_PART >> 8); b[7] = (uint8_t)MX_PART;   /* the part's size, big-endian over three bytes */
+   b[5] = (uint8_t)(size >> 16); b[6] = (uint8_t)(size >> 8); b[7] = (uint8_t)size;   /* the part's size, big-endian over three bytes */
    uint8_t *d = b + 8;
    d[0] = (uint8_t)atomic_load(&x->master);
    d[1] = (uint8_t)(preset ? 0 : x->gui_w >> 8);   /* the editor's width is the project's */
@@ -340,8 +393,16 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    d[10] = (uint8_t)x->song;
    d[11] = (uint8_t)x->slot;
    d[12] = x->midi_mute;
+   d[13] = (uint8_t)x->song_at;
    memcpy(d + MX_HEAD, x->glob, 8 * MX_SLOT);
-   const bool ok = put(st, b, 8 + MX_PART) && su_save_for(p, st, context);
+   uint8_t *w = d + MX_HEAD + 8 * MX_SLOT;
+   sg_out(x, w);
+   w += SG_SIZE;
+   for (int i = 0; i < SG_SLOTS; ++i) {
+      *w++ = x->songs[i][0] != 0xff;
+      if (w[-1]) { memcpy(w, x->songs[i], SG_SIZE); w += SG_SIZE; }
+   }
+   const bool ok = put(st, b, 8 + size) && su_save_for(p, st, context);
    free(b);
    return ok;
 }
@@ -361,8 +422,14 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    uint8_t *d = malloc(size + 1);
    if (!d || size < MX_PART || !mx_take(st, d, size)) { free(d); return false; }
    const int word = d[3] << 8 | d[4];
+   uint32_t at = MX_HEAD + 8 * MX_SLOT + SG_SIZE;   /* the song memory's part must be whole */
+   bool whole = true;
+   for (int i = 0; i < SG_SLOTS && whole; ++i) {
+      const uint8_t has = at < size ? d[at++] : 2;
+      if (has > 1 || (has && at + SG_SIZE > size)) whole = false; else if (has) at += SG_SIZE;
+   }
    if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 6 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 7 || d[12] > 0x3f
-       || !su_load_for(p, st, context)) { free(d); return false; }
+       || d[13] >= SG_SLOTS || !whole || !su_load_for(p, st, context)) { free(d); return false; }
    atomic_store(&x->master, d[0]);
 #ifndef MT_CHECK
    const uint32_t w = (uint32_t)d[1] << 8 | d[2];
@@ -380,6 +447,22 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    x->midi_mute = d[12];
    memcpy(x->glob, d + MX_HEAD, 8 * MX_SLOT);
    gl_apply(x);
+   {
+      const uint8_t *r = d + MX_HEAD + 8 * MX_SLOT;
+      uint8_t empty[SG_SIZE];
+      sg_empty(empty, false);
+      sg_in(x, r);
+      r += SG_SIZE;
+      for (int i = 0; i < SG_SLOTS; ++i) {
+         const bool has = *r++;
+         memcpy(x->songs[i], has ? r : empty, SG_SIZE);
+         if (has) r += SG_SIZE;
+      }
+   }
+   x->song_at = d[13];
+   x->se_row = x->se_top = x->sm_row = x->sm_top = 0;
+   mx_ask(x, MXQ_MODE, x->song, 0, 0);
+   mx_ask(x, MXQ_SONG, 0, 0, 0);
    mx_win_shut(x);
    gr_let_go(x);
    xr_live(x, false);
@@ -413,6 +496,18 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       else if (a >= 0x70059c && a < 0x70059c + SU_KITS * MX_KIT_SIZE) { const uint32_t k = (a - 0x70059c) / MX_KIT_SIZE; if (u->kit_has[k]) out[i] = u->kit[k][(a - 0x70059c) % MX_KIT_SIZE]; }
       else if (a >= 0x71629c && a < 0x7162a0) out[i] = (int16_t)(a == 0x71629f ? x->slot : 0);
       else if (a >= 0x7162a0 && a < 0x7162a0 + 8 * MX_SLOT) out[i] = x->glob[(a - 0x7162a0) / MX_SLOT][(a - 0x7162a0) % MX_SLOT];
+#define MX_LONG(base, v) else if (a >= (base) && a < (base) + 4) out[i] = (int16_t)((uint32_t)(v) >> (8 * (3 - (a - (base)))) & 0xff)
+      MX_LONG(0x2bdb9e, atomic_load(&x->sg_row));   /* the transport's and the song player's state, which is not the unit's memory but is compared too */
+      MX_LONG(0x2bdba2, atomic_load(&x->sg_jump));
+      MX_LONG(0x2bdbaa, atomic_load(&x->sg_state));
+      MX_LONG(0x2bdbae, atomic_load(&x->sg_reps));
+      MX_LONG(0x2bfef6, x->song);
+      MX_LONG(0x2bc2a0, atomic_load(&x->run_pub));
+      MX_LONG(0x2bda2e, mx_pattern_now(x));
+      MX_LONG(0x7e26e4, x->song_at);
+#undef MX_LONG
+      else if (a >= 0x7e26e8 && a < 0x7e26e8 + SG_SIZE) out[i] = atomic_load(&x->sng[a - 0x7e26e8]);
+      else if (a >= 0x7e39b8 && a < 0x7e39b8 + SG_SLOTS * SG_SIZE) out[i] = x->songs[(a - 0x7e39b8) / SG_SIZE][(a - 0x7e39b8) % SG_SIZE];
       else if (a >= 0x716ae4 && a < 0x716ae4 + UI_PATTERNS * MX_PATTERN_SIZE) {
          const int k = (int)((a - 0x716ae4) / MX_PATTERN_SIZE);
          if (have != k) { su_pat_image(u, k, image); have = k; }
@@ -454,6 +549,17 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    atomic_init(&x->tempo, 2893);   /* as the unit's EMPTY RESET leaves it: 120.5 */
    memset(x->auto_to, -1, sizeof x->auto_to);
    for (int i = 0; i < 8; ++i) gl_default(x->glob[i]);
+   {   /* the song memory after the unit's EMPTY RESET (0x23d80c): every place unused, the active one a NEW SONG */
+      uint8_t b[SG_SIZE];
+      sg_empty(b, false);
+      for (int i = 0; i < SG_SLOTS; ++i) memcpy(x->songs[i], b, SG_SIZE);
+      sg_empty(b, true);
+      sg_in(x, b);
+   }
+   atomic_init(&x->sg_jump, -1);
+   atomic_init(&x->sg_pos, 0);
+   x->sg_clock = -1;
+   for (int i = 0; i < 200; ++i) x->sg_at[i] = -1;
    x->octave = 5;
    x->trigsel = 3;
    atomic_init(&x->trigsel_pub, 3);

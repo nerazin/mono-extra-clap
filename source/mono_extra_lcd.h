@@ -21,6 +21,17 @@ static void xd_label(uint8_t *l, int x, int y, const char *s, int ink) {
 }
 static void xd_tiny_mid(uint8_t *l, int mid2, int y, const char *s, int ink) { xd_tiny(l, (mid2 - xd_tiny_w(s) + 1) / 2, y, s, ink); }   /* mid2: twice the middle's x */
 static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink) { xf_text(l, (mid2 - xf_width(s, font) + 2) / 2, y, s, font, ink); }
+/* Tiny text a pixel wider, its middle column twice: the numbers of the main screen in SONG MODE. mid2: twice the middle's x. */
+static void xd_fat_mid(uint8_t *l, int mid2, int y, const char *s) {
+   uint8_t one[XLCD_W * XLCD_H];
+   int x = (mid2 - ((int)strlen(s) * 5 - 1) + 1) / 2;
+   for (; *s; ++s, x += 5) {
+      const char c[2] = {*s, 0};
+      memset(one, 0, 8 * XLCD_W);
+      xf_text(one, 0, 0, c, XF_FONT_TINY, 1);
+      for (int r = 0; r < 5; ++r) for (int i = 0; i < 4; ++i) if (one[r * XLCD_W + (i < 2 ? i : i - 1)]) xf_pixel(l, x + i, y + r, 1);
+   }
+}
 static void xd_dots_h(uint8_t *l, int x0, int x1, int y) { for (int x = x0 | 1; x <= x1; x += 2) xf_pixel(l, x, y, 1); }
 static void xd_dots_v(uint8_t *l, int x, int y0, int y1) { for (int y = (y0 + 1) & ~1; y <= y1; y += 2) xf_pixel(l, x, y, 1); }
 

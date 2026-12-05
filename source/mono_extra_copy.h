@@ -7,9 +7,12 @@
  * Each object is kept as bytes of the plug-in's own; a pattern as the unit's image, which is what the unit copies.
  * SPDX-License-Identifier: GPL-3.0-only */
 
-enum { XO_NOTE, XO_PAGE, XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN, XO_ARP, XO_TRANSPOSE, XO_SWING, XO_SLIDE, XO_COUNT };
+enum { XO_NOTE, XO_PAGE, XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN, XO_ARP, XO_TRANSPOSE, XO_SWING, XO_SLIDE,
+       XO_KIT, XO_ASSIGN, XO_GLOBAL, XO_SONG_ROW, XO_SONG, XO_COUNT };
+_Static_assert(XO_COUNT <= 16, "Extra.clip and Extra.undo hold sixteen objects");
 enum { XA_COPY, XA_CLEAR, XA_PASTE };
-static const char *const xo_name[XO_COUNT] = {"NOTE", "PAGE", "MACHINE", "MELODY", "TRACK", "PATTERN", "ARPEGGIO", "TRANSPOSE", "SWING TRACK", "SLIDE TRACK"};
+static const char *const xo_name[XO_COUNT] = {"NOTE", "PAGE", "MACHINE", "MELODY", "TRACK", "PATTERN", "ARPEGGIO", "TRANSPOSE", "SWING TRACK", "SLIDE TRACK",
+                                              "KIT", "ASSIGN", "GLOBAL", "SONG ROW", "SONG"};
 
 /* A track's steps in a pattern, with what the pattern keeps for that track beside them. */
 typedef struct {
@@ -22,7 +25,8 @@ typedef struct {
 typedef struct { uint8_t machine, page[P_LEVEL], assign[12], joy[SU_JOY_PER], trig[5]; } XMachine;
 typedef struct { uint64_t mask[UI_MASKS]; uint8_t pitch, chord[UI_CHORD]; int8_t lock[MT_LOCKS]; } XNote;
 typedef struct { XSeq seq; XMachine machine; } XTrack;
-static const size_t xo_size[XO_COUNT] = {sizeof(XNote), sizeof(XSeq), sizeof(XMachine), sizeof(XSeq), sizeof(XTrack), MX_PATTERN_SIZE, SU_ARP_PER + 16, 3, 8, 8};
+static const size_t xo_size[XO_COUNT] = {sizeof(XNote), sizeof(XSeq), sizeof(XMachine), sizeof(XSeq), sizeof(XTrack), MX_PATTERN_SIZE, SU_ARP_PER + 16, 3, 8, 8,
+                                         MX_KIT_SIZE + 1, 12 + SU_JOY_PER, MX_SLOT, SG_ROW, SG_SIZE};
 
 static void cc_scene_set(Extra *x, int k, int i, int v) {   /* a pattern's setting, shown by the parameters when it plays */
    Super *u = mx_su(x);
@@ -132,12 +136,18 @@ static void cc_note_put(Extra *x, int s, const XNote *n) {
    for (int i = 0; i < MT_LOCKS; ++i) atomic_store_explicit(&p->lock[s][i], n->lock[i], memory_order_relaxed);
 }
 
-/* An object as it is now, into b; where: the step (NOTE) or the track page (PAGE). */
+/* An object as it is now, into b; where: the step (NOTE), the track page (PAGE), the place in the memory (KIT, GLOBAL, SONG) or the row (SONG ROW). */
 static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    Super *u = mx_su(x);
    const int t = x->track, k = mx_pattern_now(x);
    XSeq q;
+   XMachine m;
    switch (o) {
+   case XO_KIT: b[0] = u->kit_has[where]; memcpy(b + 1, u->kit[where], MX_KIT_SIZE); break;
+   case XO_ASSIGN: cc_machine_get(x, t, &m); memcpy(b, m.assign, 12); memcpy(b + 12, m.joy, SU_JOY_PER); break;
+   case XO_GLOBAL: memcpy(b, x->glob[where], MX_SLOT); break;
+   case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) b[f] = (uint8_t)sg_b(x, where, f); break;
+   case XO_SONG: if (where < 0) sg_out(x, b); else memcpy(b, x->songs[where], SG_SIZE); break;   /* -1: the active song */
    case XO_NOTE: cc_note_get(x, where, (XNote *)(void *)b); break;
    case XO_PAGE: case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
    case XO_MACHINE: cc_machine_get(x, t, (XMachine *)(void *)b); break;
@@ -155,7 +165,15 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
    Super *u = mx_su(x);
    const int t = x->track, k = mx_pattern_now(x);
    XSeq q;
+   XMachine m;
    switch (o) {
+   case XO_KIT: u->kit_has[where] = b[0]; memcpy(u->kit[where], b + 1, MX_KIT_SIZE); break;
+   case XO_ASSIGN: cc_machine_get(x, t, &m); memcpy(m.assign, b, 12); memcpy(m.joy, b + 12, SU_JOY_PER); cc_machine_put(x, t, &m); break;
+   case XO_GLOBAL: memcpy(x->glob[where], b, MX_SLOT); if (where == x->slot) gl_apply(x); break;
+   case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) sg_w(x, where, f, b[f]); break;
+   case XO_SONG:   /* the active song only while it is stopped (0x249f06) */
+      if (where >= 0) memcpy(x->songs[where], b, SG_SIZE); else if (sg_stopped(x)) sg_in(x, b);
+      break;
    case XO_NOTE: cc_note_put(x, where, (const XNote *)(const void *)b); break;
    case XO_PAGE: {
       const XSeq *from = (const XSeq *)(const void *)b;
@@ -187,8 +205,24 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
 /* An object cleared: its bytes as they are made empty, then put. */
 static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
    XSeq q;
+   XMachine m;
    cc_seq_empty(&q);
    switch (o) {
+   case XO_KIT: b[0] = 0; break;
+   case XO_ASSIGN: cc_machine_empty(x, &m); memcpy(b, m.assign, 12); memcpy(b + 12, m.joy, SU_JOY_PER); break;
+   case XO_GLOBAL: gl_default(b); break;
+   case XO_SONG_ROW:   /* 0x23e7d4: the pattern and the tracks' transposes stay; a LOOP becomes a HALT */
+      if (b[R_PAT] == SG_LOOP) b[R_TO] = (uint8_t)where;
+      else { b[R_TO] = b[R_MUTE] = b[R_MIDI] = b[R_OF] = b[R_TRN] = 0; b[R_END] = (uint8_t)se_len(x, mx_pattern_now(x)); }
+      b[1] = b[R_REP] = 0;
+      b[R_BPM] = b[R_BPM + 1] = 0xff;
+      break;
+   case XO_SONG: {   /* a place of the memory keeps its name's letters after the first (0x23d6b4) */
+      uint8_t name[SG_NAME];
+      memcpy(name, b, SG_NAME);
+      sg_empty(b, where < 0);
+      if (where >= 0) memcpy(b + 1, name + 1, SG_NAME - 1);
+   } break;
    case XO_NOTE: memset(((XNote *)(void *)b)->lock, -1, MT_LOCKS); break;                 /* CLEAR NOTE LOCKS: the note and its trigs stay (0x234f9a) */
    case XO_PAGE: q.swing = 0; memcpy(b, &q, sizeof q); break;   /* every mask's sixteen steps, the swing track's too (0x2363c8) */
    case XO_MELODY: {   /* CLEAR LOCKS (0x237192): the track's locks, slide, swing, transpose and arpeggiator */
@@ -214,11 +248,14 @@ static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
 static uint8_t *cc_room(uint8_t **p, int o) { if (!*p) *p = calloc(1, xo_size[o]); return *p; }
 static void cc_say(Extra *x, const char *verb, int o) {
    char text[24];
-   snprintf(text, sizeof text, "%s %s", verb, xo_name[o]);
+   if (o == XO_SONG && x->cc_where < 0) snprintf(text, sizeof text, "%s ACTIVE SONG", verb);
+   else if (o == XO_GLOBAL) snprintf(text, sizeof text, "%s GLOBAL #%d", !strcmp(verb, "PASTE") ? "PASTE TO" : verb, x->cc_where + 1);
+   else snprintf(text, sizeof text, "%s %s", verb, xo_name[o]);
    mx_message(x, o == XO_NOTE && !strcmp(verb, "CLEAR") ? "CLEAR NOTE LOCKS" : o == XO_MELODY && !strcmp(verb, "CLEAR") ? "CLEAR LOCKS" : text);
 }
 /* One of the three done to an object, or undone. */
 static void cc_do(Extra *x, int act, int o, int where, bool undo) {
+   x->cc_where = where;
    uint8_t *clip = cc_room(&x->clip[o], o), *old = cc_room(&x->undo[o], o), *now = malloc(xo_size[o]);
    if (!clip || !old || !now) { free(now); return; }
    if (undo) {
@@ -269,7 +306,9 @@ static bool cc_key(Extra *x, int b, bool down) {
       cc_super(x, x->cc_act, scope[x->cc_scope], 0);
       return true;
    }
-   const int w = mx_top(x), obj = w == W_ARP ? XO_ARP : w == W_TRANSPOSE ? XO_TRANSPOSE : w == W_SWING ? XO_SWING : w == W_SLIDE ? XO_SLIDE : -1;
+   const int w = mx_top(x), obj = w == W_ARP ? XO_ARP : w == W_TRANSPOSE ? XO_TRANSPOSE : w == W_SWING ? XO_SWING : w == W_SLIDE ? XO_SLIDE : w == W_ASSIGN ? XO_ASSIGN
+      : w == W_KIT_LOAD || w == W_KIT_SAVE ? XO_KIT : w == W_GLOBAL ? XO_GLOBAL : w == W_SONG_EDIT ? XO_SONG_ROW : w == W_SONG || w == W_SONG_LOAD || w == W_SONG_SAVE ? XO_SONG : -1;
+   const int at = obj == XO_KIT ? x->list_at - (w == W_KIT_LOAD) : obj == XO_GLOBAL ? x->g_at : obj == XO_SONG_ROW ? x->se_row : obj == XO_SONG ? (w == W_SONG ? -1 : x->list_at) : 0;
    if (x->held_step >= 0) { x->drop = 0; cc_window(x, act, XO_NOTE, x->held_step); return true; }
    if (x->down[XB_SCALE]) {
       if (!(x->rec & (XR_GRID | XR_LIVE))) return true;
@@ -278,7 +317,7 @@ static bool cc_key(Extra *x, int b, bool down) {
       return true;
    }
    if (!x->down[XB_FUNCTION]) return false;
-   if (obj >= 0) { cc_window(x, act, obj, 0); return true; }
+   if (obj >= 0) { if (at >= 0 || obj == XO_SONG) cc_window(x, act, obj, at); return true; }   /* (the list's UNDO KIT is no place of the memory) */
    x->cc_scope = w == W_EDIT ? 0 : x->rec & (XR_GRID | XR_LIVE) ? 2 : 3;
    x->cc_act = act;
    x->cc_key = b;

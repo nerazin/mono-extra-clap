@@ -1263,7 +1263,7 @@ int main(int argc, char **argv) {
       CHECK(get(p, O(2, MACHINE)) == 9 && get(p, O(2, INPUT)) == 5 && get(p, O(2, OUT_AB)) == 0 && get(p, O(2, OUT_CD)) == 1, "track 3: REVERB on CD from BUS CD: input %g", get(p, O(2, INPUT)));
       CHECK(get(p, T(3, 57)) == 0 && get(p, T(2, 57)) == 1 && get(p, OWN + TRIG_POS + 4) == 3 && get(p, OWN + PORTA + 5) == 0 && get(p, OWN + PORTA + 4) == 1
             && get(p, OWN + LEGATO + TRACKS) == 0 && get(p, OWN + LEGATO) == 1, "LP KEY, TRIG POS, KIT > TRIG of the kit");
-      CHECK(get(p, OWN + MULTI_MODE) == 0 && get(p, OWN + SPLIT_KEY) == 50 && get(p, OWN + SPLIT_TRACK) == 4 && get(p, OWN + MENV_ATK) == 20, "MULTI TRIG of the kit (SEQ TRNSP is ALL TRK here): %g", get(p, OWN + MULTI_MODE));
+      CHECK(get(p, OWN + MULTI_MODE) == 3 && get(p, OWN + SPLIT_KEY) == 50 && get(p, OWN + SPLIT_TRACK) == 4 && get(p, OWN + MENV_ATK) == 20, "MULTI TRIG of the kit (SEQ TRNSP): %g", get(p, OWN + MULTI_MODE));
       CHECK(get(p, OWN + JOY + JOY_PER * 3 + 15) == 2 && get(p, OWN + JOY + JOY_PER * 3 + 16) == 6 && get(p, OWN + JOY + JOY_PER * 3 + 17) == 64 - 30
             && get(p, T(3, 66)) == 4 && get(p, T(3, 67)) == 1 && get(p, T(3, 68)) == 64 + 12 && get(p, OWN + JOY + JOY_PER * 3 + 25) == 1 && get(p, OWN + JOY + JOY_PER * 2 + 25) == 0,
             "KIT ASSIGN of the kit: %g %g %g", get(p, OWN + JOY + JOY_PER * 3 + 15), get(p, OWN + JOY + JOY_PER * 3 + 16), get(p, OWN + JOY + JOY_PER * 3 + 17));

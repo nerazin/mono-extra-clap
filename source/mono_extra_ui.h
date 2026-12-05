@@ -31,6 +31,7 @@ static void mx_pattern(Extra *x, int k) {
    Super *u = mx_su(x);
    if (mx_own(x, SU_PAT_BANK) != k / 16 && mx_own(x, SU_PAT_NUMBER) != k % 16) atomic_store_explicit(&u->value[SU_PAT_NUMBER], to_bits(k % 16), memory_order_relaxed);
    mx_set(x, mx_own(x, SU_PAT_BANK) != k / 16 ? SU_PAT_BANK : SU_PAT_NUMBER, mx_own(x, SU_PAT_BANK) != k / 16 ? k / 16 : k % 16);
+   if (!x->song) mx_ask(x, MXQ_FREE, 0, 0, 0);   /* what a song left on the tracks goes (0x23468c) */
 }
 static void mx_focus(Extra *x, int t) {   /* the track in focus is the one the auto channel plays (0x224800) */
    Super *u = mx_su(x);
@@ -53,7 +54,8 @@ static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 
 /* ---- windows ------------------------------------------------------------------------------------------------------- */
 
 enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT,
-       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_MUTE, W_SCALE, W_MENV, W_GLOBAL, W_GMENU, W_GLEAF, W_COUNT };
+       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_MUTE, W_SCALE, W_MENV, W_GLOBAL, W_GMENU, W_GLEAF,
+       W_SONG, W_SONG_LOAD, W_SONG_SAVE, W_SONG_NAME, W_SONG_EDIT, W_SONG_XTRA, W_SONG_TRN, W_SONG_SURE, W_COUNT };
 typedef struct {
    void (*draw)(Extra *x, uint8_t *lcd);
    bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
@@ -147,11 +149,12 @@ static void mx_message(Extra *x, const char *text) {
 
 #include "mono_extra_grid.h"
 #include "mono_extra_rec.h"
-#include "mono_extra_copy.h"
 #include "mono_extra_kitwin.h"
 #include "mono_extra_kit.h"
 #include "mono_extra_fn.h"
 #include "mono_extra_global.h"
+#include "mono_extra_song.h"
+#include "mono_extra_copy.h"
 
 static const XWin mx_win[W_COUNT] = {
    [W_OCTAVE] = {octave_draw, octave_button, NULL},
@@ -176,6 +179,14 @@ static const XWin mx_win[W_COUNT] = {
    [W_GLOBAL] = {global_draw, global_button, NULL},
    [W_GMENU] = {gmenu_draw, gmenu_button, NULL},
    [W_GLEAF] = {gleaf_draw, gleaf_button, gleaf_turn},
+   [W_SONG] = {song_draw, song_button, NULL},
+   [W_SONG_LOAD] = {songs_draw, songs_button, songs_turn},
+   [W_SONG_SAVE] = {songs_draw, songs_button, songs_turn},
+   [W_SONG_NAME] = {name_draw, name_button, name_turn},
+   [W_SONG_EDIT] = {sedit_draw, sedit_button, sedit_turn},
+   [W_SONG_XTRA] = {xtra_draw, xtra_button, xtra_turn},
+   [W_SONG_TRN] = {strn_draw, strn_button, strn_turn},
+   [W_SONG_SURE] = {sure_draw, sure_button, NULL},
 };
 /* One of the FUNCTION windows in place of whatever is open. */
 static void fn_open(Extra *x, int w) {
@@ -214,7 +225,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
       return;
    }
    if ((b == XB_REC || b == XB_PLAY || b == XB_STOP) && cc_key(x, b, down)) return;   /* COPY, CLEAR, PASTE */
-   if (gr_button(x, b, down) || st_button(x, b, down)) return;
+   if (gr_button(x, b, down) || st_button(x, b, down) || song_main_button(x, b, down)) return;
    if (b == XB_SCALE) {   /* alone, its release turns the track page the TRIG keys edit (0x21f31c) */
       if (down && fn) { fn_open(x, W_SCALE); return; }
       if (down) x->scale_alone = !fn;
@@ -245,7 +256,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_KIT) { mx_win_shut(x); if (fn) { x->g_at = x->slot; mx_win_open(x, W_GLOBAL); } else { x->kit_at = 0; mx_win_open(x, W_KIT); } }
    else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
    else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
-   else if (b == XB_PATTERN && fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY));
+   else if (b == XB_PATTERN) { if (fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY)); else song_mode(x, !x->song); }
 }
 static void mx_main_turn(Extra *x, int knob, int clicks) {
    const int t = x->track;
@@ -299,7 +310,7 @@ static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t
 }
 static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const Plugin *s = mx_tr(x, x->track);
-   const int id = mx_param(x->page, k), x0 = 47 + 20 * (k & 3), cx = x0 + 10, top = k < 4 ? 2 : 34, cy = k < 4 ? 22 : 53;
+   const int id = mx_param(x->page, k), x0 = 47 + 20 * (k & 3), cx = x0 + 10, top = x->song ? (k < 4 ? 2 : 18) : k < 4 ? 2 : 34, cy = k < 4 ? 22 : 53;
    if (hidden(s->machine, id)) return;
    char name[24], text[24];
    param_name(s->machine, id, name, sizeof name);
@@ -309,6 +320,11 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const double v = lock >= 0 ? lock : value(s, id);
    const int field = list_field(id);
    mx_value_text(s, id, v, text, sizeof text);
+   if (x->song) {   /* SONG MODE: the value as a number, the song's panel taking the dials' room */
+      xd_fat_mid(l, 2 * cx, k < 4 ? 9 : 25, text);
+      if (lock >= 0) xf_invert(l, cx - 8, (k < 4 ? 9 : 25) - 1, 17, 7);
+      return;
+   }
    if (field >= 0 && field != L_SPD && field != L_INTL && field != L_DPTH) {   /* a list: its picture, and the entry under it */
       const int n = (int)lrint(v);
       if (field == L_PAGE || field == L_DEST) xd_sheet(l, cx - 5, cy - 8, field == L_DEST);
@@ -367,7 +383,12 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    for (int i = (int)strlen(text) - 1; i >= 0 && text[i] == ' '; --i) text[i] = 0;
    xd_tiny_mid(l, 47, 40, text, 0);
    const int now = mx_pattern_now(x), next = mx_pattern_next(x);
-   if (next != now) {
+   if (x->song && atomic_load(&x->sg_shown)) {   /* a song's row: no arrow, and while it plays how often the row plays again */
+      snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
+      xf_text(l, 3, 48, text, XF_FONT_WIDE, 1);
+      snprintf(text, sizeof text, "%02d'", atomic_load(&x->sg_reps));
+      if (atomic_load(&x->sg_state) == 1) xd_tiny(l, 29, 48, text, 1);
+   } else if (next != now && !x->song) {
       snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
       xf_text(l, 2, 48, text, XF_FONT_WIDE, 1);
       for (int i = 0; i < 5; ++i) xf_hline(l, 23 - (i < 3 ? i : 4 - i), 48 + i, (i < 3 ? i : 4 - i) + 1, 1);
@@ -382,11 +403,10 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    mx_machine_text(s->machine, text, sizeof text);
    xd_tiny(l, 2, 57, text, 0);
    /* the data page: eight knobs */
-   xd_dots_h(l, 47, 127, 10);
-   xd_dots_h(l, 47, 127, 32);
-   xd_dots_h(l, 47, 127, 41);
-   for (int i = 1; i < 4; ++i) xd_dots_v(l, 47 + 20 * i, 2, 62);
+   if (x->song) xd_dots_h(l, 47, 127, 16); else { xd_dots_h(l, 47, 127, 10); xd_dots_h(l, 47, 127, 32); xd_dots_h(l, 47, 127, 41); }
+   for (int i = 1; i < 4; ++i) xd_dots_v(l, 47 + 20 * i, 2, x->song ? 30 : 62);
    for (int k = 0; k < 8; ++k) mx_draw_cell(x, l, k);
+   if (x->song) song_panel(x, l);
    if (x->held_step >= 0) gr_draw(x, l);
 }
 
@@ -398,6 +418,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
    if (x->held && now - x->held_since >= 0.6) x->drop = 0;   /* held long: the trigs stay */
    xr_tick(x);
+   if (x->song) song_follow(x);
    cc_tick(x);
    memset(out, 0, sizeof *out);
    mx_draw_main(x, out->lcd);
