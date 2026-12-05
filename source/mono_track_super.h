@@ -142,7 +142,7 @@ static double su_value(const Super *u, int k) { return bits_to(atomic_load_expli
 static double su_hi(int k) {
    const int j = su_joy(k);
    if (k == SU_SWING) return 30;   /* 50% to 80% */
-   if (k >= SU_ARP) { static const unsigned char hi[SU_ARP_PER] = {3, 95, 4, 7, 8, 15, 1, 1, 1}; return hi[su_arp(k)]; }
+   if (k >= SU_ARP) { static const unsigned char hi[SU_ARP_PER] = {3, 95, 4, 15 /* OJMP's four bits (seen on the unit, Mono Extra) */, 8, 15, 1, 1, 1}; return hi[su_arp(k)]; }
    if (j >= 0) return j >= SU_JOY_MIRR ? 1 : j % 3 == 0 ? 8 : j % 3 == 1 ? 7 : 127;
    return k >= SU_ROUTING ? su_own_hi[k - SU_ROUTING] : k % SU_PER == SU_MACHINE ? MT_MACHINES - 1 : k % SU_PER == SU_INPUT ? 6 : 1;
 }
@@ -834,6 +834,7 @@ static void su_block(Super *u) {
       memcpy(w[t], v->cpu.block, sizeof w[t]);
       w[t][W_ROUTE] = (int32_t)(((uint32_t)w[t][W_ROUTE] & (MT_LP_KEY | MT_HP_KEY)) | su_route(u, track));
       for (int k = 0; k < 4; ++k) w[t][W_MATK + k] = (int32_t)lrint(su_value(u, SU_MENV + k)) << 16;
+      w[t][W_MPORT] = (int32_t)u->kit_now[XK_PAGES + 64 + 4] << 16;   /* Mono Extra: MULTI ENV's PORT, the glide of a sequence's transpose (the kit's page 8) */
       w[t][W_MCMD] = t < MK_TRACKS ? env : env_a;
       memcpy(v->track.ext, u->ext, sizeof u->ext);
       (t < MK_TRACKS ? u->six.b.track : u->six.a.track)[t % MK_TRACKS] = &v->track;

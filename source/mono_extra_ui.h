@@ -53,7 +53,7 @@ static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 
 /* ---- windows ------------------------------------------------------------------------------------------------------- */
 
 enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT,
-       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_COUNT };
+       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_MUTE, W_SCALE, W_MENV, W_COUNT };
 typedef struct {
    void (*draw)(Extra *x, uint8_t *lcd);
    bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
@@ -150,6 +150,7 @@ static void mx_message(Extra *x, const char *text) {
 #include "mono_extra_copy.h"
 #include "mono_extra_kitwin.h"
 #include "mono_extra_kit.h"
+#include "mono_extra_fn.h"
 
 static const XWin mx_win[W_COUNT] = {
    [W_OCTAVE] = {octave_draw, octave_button, NULL},
@@ -164,7 +165,23 @@ static const XWin mx_win[W_COUNT] = {
    [W_EDIT] = {edit_draw, edit_button, NULL},
    [W_ASSIGN] = {assign_draw, assign_button, assign_turn},
    [W_TRIG] = {trig_draw, trig_button, NULL},
+   [W_ARP] = {arp_draw, arp_button, arp_turn},
+   [W_TRANSPOSE] = {transpose_draw, transpose_button, transpose_turn},
+   [W_SWING] = {swing_draw, mask_button, swing_turn},
+   [W_SLIDE] = {slide_draw, mask_button, NULL},
+   [W_MUTE] = {mute_draw, mute_button, mute_turn},
+   [W_SCALE] = {scale_draw, scale_button, scale_turn},
+   [W_MENV] = {menv_draw, menv_button, menv_turn},
 };
+/* One of the FUNCTION windows in place of whatever is open. */
+static void fn_open(Extra *x, int w) {
+   mx_win_shut(x);
+   memset(x->acc, 0, sizeof x->acc);
+   x->col = 0;
+   x->arp_held = -1;
+   x->mute_small = false;
+   mx_win_open(x, w);
+}
 
 /* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
 
@@ -195,6 +212,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    if ((b == XB_REC || b == XB_PLAY || b == XB_STOP) && cc_key(x, b, down)) return;   /* COPY, CLEAR, PASTE */
    if (gr_button(x, b, down) || st_button(x, b, down)) return;
    if (b == XB_SCALE) {   /* alone, its release turns the track page the TRIG keys edit (0x21f31c) */
+      if (down && fn) { fn_open(x, W_SCALE); return; }
       if (down) x->scale_alone = !fn;
       else if (x->scale_alone && (x->rec & (XR_GRID | XR_STEP))) x->spage = x->spage + 1 > (pat_length(gr_pat(x)) - 1) / 16 ? 0 : x->spage + 1;
       return;
@@ -211,9 +229,12 @@ static void mx_main_button(Extra *x, int b, bool down) {
       if (fn) mx_set(x, SU_MUTE + t, !mx_own(x, SU_MUTE + t)); else mx_focus(x, t);
    }
    else if (b >= XB_PAGE_SYN && b <= XB_PAGE_LFO3) x->page = b - XB_PAGE_SYN;
-   else if (b == XB_PAGE_NEXT) x->page = fn ? 6 : (x->page + 1) % 7;
-   else if (b == XB_PAGE_PREV) x->page = fn ? 0 : (x->page + 6) % 7;
-   else if (b == XB_BANKGROUP && !fn) x->group ^= 1;
+   else if (b == XB_PAGE_NEXT || b == XB_PAGE_PREV) {
+      if (x->down[XB_PAGE_NEXT] && x->down[XB_PAGE_PREV]) { x->page = x->page_was; fn_open(x, W_MENV); }   /* both: MULTI ENV, the page as it was */
+      else { x->page_was = x->page; x->page = b == XB_PAGE_NEXT ? (fn ? 6 : (x->page + 1) % 7) : fn ? 0 : (x->page + 6) % 7; }
+   }
+   else if (b == XB_BANKGROUP) { if (fn) fn_open(x, W_MUTE); else x->group ^= 1; }
+   else if (b >= XB_BANK_A && b <= XB_BANK_D && fn) fn_open(x, W_ARP + b - XB_BANK_A);
    else if (b == XB_UP) octave_move(x, 1);
    else if (b == XB_DOWN) octave_move(x, -1);
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
@@ -394,7 +415,11 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    /* the track pages (0x21eaac): the ones the pattern has, or in recording the one the TRIG keys edit; the one playing flashes */
    for (int i = 0; i < 4; ++i) out->led[XL_SCALE1 + i] = x->rec & (XR_GRID | XR_STEP) ? i == x->spage : i < (length + 15) / 16;
    if (run == 1 && step >= 0) out->led[XL_SCALE1 + step / 16] = beat;
-   if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
+   const int top = mx_top(x);
+   if (top == W_ARP) { arp_leds(x, out->led); memset(out->led + XL_SCALE1, 0, 4); }   /* no track pages in this window */
+   else if (top == W_SWING || top == W_SLIDE) mask_leds(x, out->led);
+   else if (top == W_MUTE) mute_leds(x, out->led);
+   else if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
    else if (x->rec & XR_GRID) gr_leds(x, out->led);
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
    out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;

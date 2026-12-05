@@ -51,6 +51,13 @@ typedef struct Extra {
    int kit_at;                        /* the KIT menu's picture in focus, 0-5 */
    int list_at, list_top;             /* a list's cursor and its first line shown */
    int col, row[2];                   /* a window's column in focus and its cursors */
+   int acc[XN_COUNT];                 /* an encoder's clicks not yet a step (the FUNCTION windows count four a step) */
+   int arp_held;                      /* ARPEGGIATOR: the rhythm track's step a TRIG key holds, -1 none; whether its offset was moved */
+   bool arp_moved;
+   bool mute_small;                   /* MUTE: the window shrunk after a knob was turned */
+   unsigned mute_wait;                /* mutes to switch when FUNCTION is let go: bits 0-5 the tracks, 8-13 the MIDI tracks */
+   uint8_t midi_mute;                 /* the MIDI tracks' mutes */
+   int page_was;                      /* the data page before a DATA PAGE key went down */
    int ed_track;                      /* EDIT KIT: the track its cursors were set for */
    char name[12];                     /* the name being written, and its cursor */
    int name_at, grid_at;              /* (grid_at: the character grid's cursor while FUNCTION is held) */
@@ -410,7 +417,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    x->live_step = x->erase_from = x->cc_last = x->cc_pattern = -1;
    memset(x->live_key, -1, sizeof x->live_key);
    x->note_oct = 4;
-   x->held_step = -1;
+   x->held_step = x->arp_held = -1;
    memset(x->trig_key, -1, sizeof x->trig_key);
    memset(x->key_step, -1, sizeof x->key_step);
    /* The unit after its EMPTY RESET: a new kit (six GND SIN tracks at level 90), and in every pattern the swing track
