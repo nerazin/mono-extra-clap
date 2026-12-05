@@ -611,6 +611,7 @@ static void mx_song_place(void *super, const Plugin *s, int64_t c);
 static bool mx_song_end(void *super, const Plugin *s, int64_t c);
 static void mx_song_range(void *super, Plugin *s, int64_t c, bool placed);
 static void mx_pattern_began(void *super, const Plugin *s, int64_t c);   /* its pattern chain */
+static bool mx_restart(void *super, const Plugin *s, int64_t c);   /* a sequence started by a note (mono_extra_start.h) */
 static int su_seq_pitch(void *super, const Plugin *s, int note);
 static double su_swing(void *super, const Plugin *s, int step);   /* how late the step runs, in steps */
 /* A note-on also sets KIT ASSIGN's KEY and VEL (0x246060). trigs: MIDI TRIGS' for a host's note, all three for the sequencer's. */
@@ -861,6 +862,7 @@ static void seq_pattern(Plugin *s) {
 }
 /* Runs clock c. placed: as at a start or a jump, which take the pattern asked for at once. */
 static void seq_run(Plugin *s, int64_t c, bool placed) {
+   if (s->super && mx_restart(s->super, s, c)) placed = true;
    if (placed) {
       if (s->super) mx_song_place(s->super, s, c);
       pat_play(s, pat_wanted(s));
@@ -923,12 +925,7 @@ static void seq_note(Plugin *s) {
    atomic_fetch_add_explicit(&s->ui.notes[step], 1, memory_order_relaxed);
    if (value(s, P_LOCK_END) >= 0.5) seq_apply(s, step, true, true);
 }
-/* Stop (0x2358e6): every locked parameter returns to the kit. */
-static void seq_stop(Plugin *s) {
-   while (s->seq_nheld) {   /* the sequencer's notes end */
-      const int key = s->seq_held[--s->seq_nheld];
-      if (s->super) su_seq_note(s->super, s, key, 0); else note_off(s, key);
-   }
+static void seq_unlock(Plugin *s) {   /* 0x2358e6: every locked parameter returns to the kit */
    for (int id = 0; id < MT_LOCKS; ++id)
       if (s->lock_on[id >> 3] >> (id & 7) & 1) {
          s->queue[id] = QUEUE_KIT;
@@ -936,6 +933,13 @@ static void seq_stop(Plugin *s) {
          atomic_store_explicit(&s->ui.active[id], -1, memory_order_relaxed);
       }
    memset(s->lock_on, 0, sizeof s->lock_on);
+}
+static void seq_stop(Plugin *s) {
+   while (s->seq_nheld) {   /* the sequencer's notes end */
+      const int key = s->seq_held[--s->seq_nheld];
+      if (s->super) su_seq_note(s->super, s, key, 0); else note_off(s, key);
+   }
+   seq_unlock(s);
    s->swing_step = -1;
    memset(s->slide, 0, sizeof s->slide);
    s->seq_clock = SEQ_STOPPED;

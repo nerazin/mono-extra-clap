@@ -126,6 +126,13 @@ typedef struct Extra {
    int64_t sg_clock, sg_from;         /* the clock the song last moved on at; the clock the row's steps began at */
    int sg_at[200];                    /* when each row begins, in sixteenths (0x2bdf3e) */
    bool sg_peeked;                    /* the row's next pattern was asked for (two steps before its end) */
+   /* audio thread: the sequencer played by notes (mono_extra_start.h) */
+   uint8_t ss_held[64], mm_held[64];  /* the keys held on MULTI TRIG's channel in its SEQ modes (0x2c0126), on MULTI MAP's (0x2c016a) */
+   int ss_n, mm_n;
+   bool ss_wait, ss_start;            /* a countdown runs (0x2bd9f6); the sequencer is to start at the next clock (0x2bc2a0 = -1) */
+   int64_t ss_fire, ss_origin, ss_again;   /* the clock the countdown ends at; the clock of the last start (0x2bc298 counts from it); the clock a sequence began anew at */
+   int ss_tr[SU_TRACKS];              /* the transposes that wait (0x2bda12) */
+   int ss_pat, ss_of, ss_end, ss_at;  /* the pattern that waits (0x2bda2a, -1 none), its steps (end 0: the whole), where to begin anew (0x2bda4a, -1 play on) */
    bool parked;                       /* paused, and the tracks begin anew when it goes on */
    /* audio thread: the transport */
    int run;
@@ -142,6 +149,7 @@ static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->
 
 #include "mono_extra_lcd.h"
 #include "mono_extra_ui.h"
+#include "mono_extra_start.h"
 
 /* ---- the editor ------------------------------------------------------------------------------------------------ */
 
@@ -282,6 +290,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          if (x->run == 0 || x->parked) x->pos = 0;
          x->parked = false;
          x->run = x->run == 1 ? 2 : 1;
+         if (x->run == 1) ss_plain(x, u);
          break;
       case MXQ_RESTART:   /* PLAY with STOP held: a playing pattern from its top, a playing song stops (0x22556a) */
          if (host) break;
@@ -289,10 +298,11 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          if (x->run != 2 || x->parked) x->pos = 0;
          x->parked = false;
          x->run = 1;
+         ss_plain(x, u);
          break;
       case MXQ_START:   /* REC + PLAY: playing goes on, else from the top */
          if (host || x->run == 1) break;
-         if (x->sg_mode) sg_play(x, u); else { x->pos = 0; x->parked = false; x->run = 1; }
+         if (x->sg_mode) sg_play(x, u); else { x->pos = 0; x->parked = false; x->run = 1; ss_plain(x, u); }
          break;
       case MXQ_STOP:   /* q's low bits: SONG TRN or SONG XTRA is open, where STOP does not send a stopped song back to its first row (0x224e98) */
          if (host && !x->apart) { x->apart = true; x->run = 0; x->parked = false; if (x->sg_mode) atomic_store(&x->sg_state, 0); }
@@ -313,7 +323,10 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          if (x->sg_mode) { x->ch_on = false; x->ch_wait = 0; }
          if (x->sg_mode) for (int t = 0; t < SU_TRACKS; ++t) m6_transpose(&u->cpu, t);
          break;
-      case MXQ_FREE: if (x->sg_kept) sg_free(x, u); break;   /* a pattern picked in pattern mode (0x23468c) */
+      case MXQ_FREE:   /* a pattern picked in pattern mode (0x23468c): the whole of it */
+         if (x->sg_kept) sg_free(x, u);
+         if (!x->sg_mode) x->sg_live = false;
+         break;
       case MXQ_UNCHAIN: x->ch_on = false; x->ch_n = x->ch_at = x->ch_wait = 0; break;   /* 0x22ef42 */
       case MXQ_CHAIN: ch_add(x, u, (int)(q >> 16 & 0x7f)); break;
       }
@@ -524,6 +537,11 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       MX_LONG(0x2bc2a0, atomic_load(&x->run_pub));
       MX_LONG(0x2bda2e, mx_pattern_now(x));
       MX_LONG(0x7e26e4, x->song_at);
+      MX_LONG(0x2bc284, atomic_load(&mx_tr(x, 0)->ui.step));
+      MX_LONG(0x2bd9fa, u->cpu.seq_tr[0]);   /* a played sequence's transpose of track 1, and the one that waits */
+      MX_LONG(0x2bda12, x->ss_tr[0]);
+      MX_LONG(0x2c0166, x->ss_n);
+      MX_LONG(0x2c01aa, x->mm_n);
       MX_LONG(0x2bc2c4, atomic_load(&x->ch_pub) >= 0);
       MX_LONG(0x2bda32, atomic_load(&x->ch_pub) >= 0 ? atomic_load(&x->ch_pub) : mx_pattern_next(x));
 #undef MX_LONG
@@ -579,6 +597,8 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    }
    atomic_init(&x->sg_jump, -1);
    atomic_init(&x->ch_pub, -1);
+   x->ss_again = SS_NONE;
+   x->ss_pat = x->ss_at = -1;
    x->first_trig = -1;
    atomic_init(&x->sg_pos, 0);
    x->sg_clock = -1;

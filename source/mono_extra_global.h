@@ -248,7 +248,7 @@ static void gmap_edit(Extra *x, int by) {
    case 1: { const int v = (g[G_MAP_PAT + r] == 0xff ? -1 : g[G_MAP_PAT + r]) + by; g[G_MAP_PAT + r] = (uint8_t)(v < 0 ? 0xff : v > 127 ? 127 : v); } break;   /* CUR, A01.. */
    case 2: {
       const int v = (g[G_MAP_OFS + r] == 0xff ? -1 : g[G_MAP_OFS + r]) + by;
-      if (g[G_MAP_OFS + r] == 0xff && v >= 0) g[G_MAP_LEN + r] = 64;   /* a start set for the first time: the length to the end */
+      if (g[G_MAP_OFS + r] == 0xff && v >= 0) g[G_MAP_LEN + r] = (uint8_t)(g[G_MAP_PAT + r] == 0xff ? 64 : pat_length(&mx_tr(x, 0)->ui.pat[g[G_MAP_PAT + r] & 127]));   /* a start set for the first time: the length is the pattern's (64 for CUR), as seen on the unit */
       g[G_MAP_OFS + r] = (uint8_t)(v < 0 ? 0xff : v > 62 ? 62 : v);
       if (v >= 0 && g[G_MAP_LEN + r] > 64 - v) g[G_MAP_LEN + r] = (uint8_t)(64 - (v > 62 ? 62 : v));
    } break;

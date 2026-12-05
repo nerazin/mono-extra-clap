@@ -257,7 +257,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_UP) octave_move(x, 1);
    else if (b == XB_DOWN) octave_move(x, -1);
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
-   else if (b == XB_KIT) { mx_win_shut(x); if (fn) { x->g_at = x->slot; mx_win_open(x, W_GLOBAL); } else { x->kit_at = 0; mx_win_open(x, W_KIT); } }
+   else if (b == XB_KIT) { mx_win_shut(x); if (fn) { x->g_at = x->slot; mx_win_open(x, W_GLOBAL); } else mx_win_open(x, W_KIT); }   /* the menu opens where it was left (seen on the unit) */
    else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
    else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
    else if (b == XB_PATTERN) { if (fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY)); else song_mode(x, !x->song); }

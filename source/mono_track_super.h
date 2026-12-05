@@ -838,6 +838,7 @@ static void su_block(Super *u) {
       w[t][W_ROUTE] = (int32_t)(((uint32_t)w[t][W_ROUTE] & (MT_LP_KEY | MT_HP_KEY)) | su_route(u, track));
       for (int k = 0; k < 4; ++k) w[t][W_MATK + k] = (int32_t)lrint(su_value(u, SU_MENV + k)) << 16;
       w[t][W_MPORT] = (int32_t)u->kit_now[XK_PAGES + 64 + 4] << 16;   /* Mono Extra: MULTI ENV's PORT, the glide of a sequence's transpose (the kit's page 8) */
+      w[t][W_TRN] = u->cpu.trn[track];   /* Mono Extra: a played sequence's transpose (mono_extra_start.h) */
       w[t][W_MCMD] = t < MK_TRACKS ? env : env_a;
       memcpy(v->track.ext, u->ext, sizeof u->ext);
       (t < MK_TRACKS ? u->six.b.track : u->six.a.track)[t % MK_TRACKS] = &v->track;

@@ -35,6 +35,7 @@ static void sg_in(Extra *x, const uint8_t *b) { for (int i = 0; i < SG_SIZE; ++i
 /* ---- the player, on the audio thread -------------------------------------------------------------------------------- */
 
 static void mx_all_off(Super *u);   /* in mono_extra_unit.h */
+static void ss_plain(Extra *x, Super *u);   /* in mono_extra_start.h */
 
 /* Pattern k is asked for: at once while stopped, else at the end of the one playing (0x233cf8). */
 static void mx_pick(Super *u, int k) {
@@ -209,6 +210,7 @@ static void sg_play(Extra *x, Super *u) {
    if (x->run != 2 || x->parked) { x->pos = 0; x->sg_from = 0; x->sg_clock = -1; }
    x->parked = false;
    x->run = 1;
+   ss_plain(x, u);
    atomic_store(&x->sg_state, 1);
 }
 /* A song loaded or cleared (0x23f60a): from its first row that is no HALT, stopped. */
@@ -322,7 +324,8 @@ static void mx_song_range(void *super, Plugin *s, int64_t c, bool placed) {
    Extra *x = u->extra;
    if (!x || !x->sg_live) return;
    x->sg_peeked = false;
-   const int of = x->sg_of < MT_STEPS - 1 ? x->sg_of : MT_STEPS - 2, end = x->sg_last > of + 1 ? (x->sg_last < MT_STEPS ? x->sg_last : MT_STEPS) : of + 2;
+   const int of = x->sg_of < MT_STEPS - 1 ? x->sg_of : MT_STEPS - 2, last = x->sg_last ? x->sg_last : pat_length(pat_now(s));   /* 0: the pattern's whole length */
+   const int end = last > of + 1 ? (last < MT_STEPS ? last : MT_STEPS) : of + 2;
    if (placed) {
       mt_seq_at(&s->seq, c - x->sg_from, end - of, pat_speed(pat_now(s)));
       s->seq.step += of;

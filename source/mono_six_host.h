@@ -104,6 +104,8 @@ typedef struct {
    int8_t tr_pat, tr_track[M6_TRACKS], tr_scale[M6_TRACKS], tr_key[M6_TRACKS];
    int tr_song, tr_song_track[M6_TRACKS];   /* 0x2bdf06, 0x2bdf0a */
    int tr[M6_TRACKS], scale[M6_TRACKS];     /* 0x2c0d12, 0x2c0d2a: what moves a track's notes; scale -1 none, -2 FIX, else 12 or 21 less the key */
+   int seq_tr[M6_TRACKS];                   /* 0x2bd9fa: a played sequence's transpose, which the sequencer's notes give word 34 */
+   int32_t trn[M6_TRACKS];                  /* word 34: the second glide's target */
    int tr_wait[M6_TRACKS];                  /* 0x2c0d72: a change waits for the track's last key to go */
    /* the arpeggiators */
    int pattern;                             /* the pattern playing (0x2bda2e), 0..127 */
@@ -486,6 +488,7 @@ static int m6_track(MonoSixHost *c, int t, int key, int vel, int src, M6Msg *out
       return m6_arp_off(c, t, key, out, n);
    }
    if (vel && outside) n = m6_seq_off(c, t, out, n);
+   if (vel) c->trn[t] = src & 1 ? c->seq_tr[t] * 2048 / 12 : 0;   /* a note of the sequencer keeps the sequence's transpose; any other ends it */
    const int note = m6_moved(c, t, key);   /* TRIG POS passed the note on as it came; from here on it is the track's */
    if (note < 0) return n;
    int *held = &c->held[t][note];
