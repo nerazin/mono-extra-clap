@@ -257,8 +257,8 @@ static void mx_main_button(Extra *x, int b, bool down) {
       return;
    }
    if (b == XB_LEFT || b == XB_RIGHT) {   /* the tempo a hundredth slower or faster while held */
-      /* shortcut: one step of 1%, where the unit ramps on towards 10% while the key stays down (0x2016f2): port the ramp when asked */
-      if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); mx_tempo(x, x->nudge_from * (b == XB_LEFT ? 990 : 1010) / 1000); }
+      /* shortcut: 1% at once and 1% more each tenth of a second to 10%, where the unit has a ramp of its own (0x2016f2, not measured) */
+      if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); x->nudge_at = x->now; x->nudge_by = b == XB_LEFT ? -1 : 1; mx_tempo(x, x->nudge_from * (1000 + 10 * x->nudge_by) / 1000); }
       else if (!down && x->nudge_from && !x->down[XB_LEFT] && !x->down[XB_RIGHT]) { mx_tempo(x, x->nudge_from); x->nudge_from = 0; }
       return;
    }
@@ -468,6 +468,11 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    if (x->held && now - x->held_since >= 0.6) x->drop = 0;   /* held long: the trigs stay */
    xr_tick(x);
    if (x->song) song_follow(x);
+   if (x->nudge_from && (x->down[XB_LEFT] || x->down[XB_RIGHT]) && abs(x->nudge_by) < 10 && now - x->nudge_at >= 0.1) {   /* a held nudge goes on */
+      x->nudge_at = now;
+      x->nudge_by += x->nudge_by < 0 ? -1 : 1;
+      mx_tempo(x, x->nudge_from * (1000 + 10 * x->nudge_by) / 1000);
+   }
    cc_tick(x);
    memset(out, 0, sizeof *out);
    mx_draw_main(x, out->lcd);
@@ -485,7 +490,9 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    if (x->midi) for (int i = 0; i < 4; ++i) out->led[XL_PAGE_SYN + i] = 1;   /* MIDI SEQ mode: the four upper ones, and an LFO's when its page shows */
    if (x->page != MS_PAGE) out->led[XL_PAGE_SYN + x->page] = 1;
    out->led[x->group ? XL_BANK_EH : XL_BANK_AD] = 1;
+   const bool poly = su_value(u, SU_POLY) >= 0.5;
    out->led[x->song ? XL_SONG : XL_PATTERN] = 1;
+   if (poly) { out->led[XL_SONG] = out->led[XL_PATTERN] = 1; for (int t = 0; t < SU_TRACKS; ++t) if (t != x->track) out->led[XL_TRACK1 + t] = 0; }   /* POLY: both lit, and only the poly track's LED */
    for (int i = 0; i < 3; ++i) out->led[XL_TRIGSEL_AMP + i] = !x->midi && (x->trigsel == 3 || x->trigsel == i);
    const bool beat = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 12.0;
    /* the track pages (0x21eaac): the ones the pattern has, or in recording the one the TRIG keys edit; the one playing flashes */

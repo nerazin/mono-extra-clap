@@ -8,11 +8,14 @@
  * SPDX-License-Identifier: GPL-3.0-only */
 
 enum { XO_NOTE, XO_PAGE, XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN, XO_ARP, XO_TRANSPOSE, XO_SWING, XO_SLIDE,
-       XO_KIT, XO_ASSIGN, XO_GLOBAL, XO_SONG_ROW, XO_SONG, XO_COUNT };
+       XO_KIT, XO_ASSIGN, XO_GLOBAL, XO_SONG_ROW, XO_SONG, XO_MTRACK, XO_COUNT };
 _Static_assert(XO_COUNT <= 16, "Extra.clip and Extra.undo hold sixteen objects");
 enum { XA_COPY, XA_CLEAR, XA_PASTE };
+enum { XO_MTRACK_SIZE = 8 * (UI_MASKS + 2) + MS_SET + MT_STEPS * (1 + UI_CHORD + MS_PARAMS) };   /* a MIDI track of a pattern (ms_track_get) */
+static void ms_track_get(const Extra *x, int k, int m, uint8_t *w);   /* in mono_extra_mseq.h */
+static void ms_track_put(Extra *x, int k, int m, const uint8_t *r);
 static const char *const xo_name[XO_COUNT] = {"NOTE", "PAGE", "MACHINE", "MELODY", "TRACK", "PATTERN", "ARPEGGIO", "TRANSPOSE", "SWING TRACK", "SLIDE TRACK",
-                                              "KIT", "ASSIGN", "GLOBAL", "SONG ROW", "SONG"};
+                                              "KIT", "ASSIGN", "GLOBAL", "SONG ROW", "SONG", "MIDI TRACK"};
 
 /* A track's steps in a pattern, with what the pattern keeps for that track beside them. */
 typedef struct {
@@ -26,7 +29,7 @@ typedef struct { uint8_t machine, page[P_LEVEL], assign[12], joy[SU_JOY_PER], tr
 typedef struct { uint64_t mask[UI_MASKS]; uint8_t pitch, chord[UI_CHORD]; int8_t lock[MT_LOCKS]; } XNote;
 typedef struct { XSeq seq; XMachine machine; } XTrack;
 static const size_t xo_size[XO_COUNT] = {sizeof(XNote), sizeof(XSeq), sizeof(XMachine), sizeof(XSeq), sizeof(XTrack), MX_PATTERN_SIZE, SU_ARP_PER + 16, 3, 8, 8,
-                                         MX_KIT_SIZE + 1, 12 + SU_JOY_PER, MX_SLOT, SG_ROW, SG_SIZE};
+                                         MX_KIT_SIZE + 1, 12 + SU_JOY_PER, MX_SLOT, SG_ROW, SG_SIZE, XO_MTRACK_SIZE};
 
 static void cc_scene_set(Extra *x, int k, int i, int v) {   /* a pattern's setting, shown by the parameters when it plays */
    Super *u = mx_su(x);
@@ -150,6 +153,7 @@ static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    case XO_GLOBAL: memcpy(b, x->glob[where], MX_SLOT); break;
    case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) b[f] = (uint8_t)sg_b(x, where, f); break;
    case XO_SONG: if (where < 0) sg_out(x, b); else memcpy(b, x->songs[where], SG_SIZE); break;   /* -1: the active song */
+   case XO_MTRACK: ms_track_get(x, k, t, b); break;
    case XO_NOTE: cc_note_get(x, where, (XNote *)(void *)b); break;
    case XO_PAGE: case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
    case XO_MACHINE: cc_machine_get(x, t, (XMachine *)(void *)b); break;
@@ -173,6 +177,7 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
    case XO_ASSIGN: cc_machine_get(x, t, &m); memcpy(m.assign, b, 12); memcpy(m.joy, b + 12, SU_JOY_PER); cc_machine_put(x, t, &m); break;
    case XO_GLOBAL: memcpy(x->glob[where], b, MX_SLOT); if (where == x->slot) gl_apply(x); break;
    case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) sg_w(x, where, f, b[f]); break;
+   case XO_MTRACK: ms_track_put(x, k, t, b); break;
    case XO_SONG:   /* the active song only while it is stopped (0x249f06) */
       if (where >= 0) memcpy(x->songs[where], b, SG_SIZE); else if (sg_stopped(x)) sg_in(x, b);
       break;
@@ -220,6 +225,7 @@ static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
       b[1] = b[R_REP] = 0;
       b[R_BPM] = b[R_BPM + 1] = 0xff;
       break;
+   case XO_MTRACK: ms_track_put(x, mx_pattern_now(x), x->track, NULL); ms_track_get(x, mx_pattern_now(x), x->track, b); return;
    case XO_SONG: {   /* a place of the memory keeps its name's letters after the first (0x23d6b4) */
       uint8_t name[SG_NAME];
       memcpy(name, b, SG_NAME);
@@ -313,6 +319,8 @@ static bool cc_key(Extra *x, int b, bool down) {
       : w == W_KIT_LOAD || w == W_KIT_SAVE ? XO_KIT : w == W_GLOBAL ? XO_GLOBAL : w == W_SONG_EDIT ? XO_SONG_ROW : w == W_SONG || w == W_SONG_LOAD || w == W_SONG_SAVE ? XO_SONG : -1;
    const int at = obj == XO_KIT ? x->list_at - (w == W_KIT_LOAD) : obj == XO_GLOBAL ? x->g_at : obj == XO_SONG_ROW ? x->se_row : obj == XO_SONG ? (w == W_SONG ? -1 : x->list_at) : 0;
    if (x->held_step >= 0) { x->drop = 0; cc_window(x, act, XO_NOTE, x->held_step); return true; }
+   if (x->midi && x->down[XB_SCALE]) return true;   /* shortcut: no page copy of a MIDI track; its whole track is copied below */
+   if (x->midi && x->down[XB_FUNCTION] && obj < XO_KIT) { cc_window(x, act, XO_MTRACK, 0); return true; }   /* MIDI SEQ mode: COPY, CLEAR, PASTE MIDI TRACK */
    if (x->down[XB_SCALE]) {
       if (!(x->rec & (XR_GRID | XR_LIVE))) return true;
       x->scale_alone = false;

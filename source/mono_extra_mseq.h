@@ -9,8 +9,8 @@
  * with VEL (its lowest bit set) and ends them LEN + 1 clocks later (127: never), a NOTE OFF step ends them at once; the
  * other parameters go out when they change: PB as a bend, PCHG - 1 as a program change, each CC as its controller or as
  * channel pressure. A lock holds from its step to the next step with a trig that does not lock the parameter.
- * shortcut: the MIDI tracks' arpeggiators, their slides and the LFOs' MIDI page are not built; a step has six notes
- * at most (the unit's list holds 400 for the pattern).
+ * shortcut: the LFOs' MIDI page (an LFO moving PB or a CC) is not built; a step has six notes at most (the unit's list
+ * holds 400 for the pattern); LIVE and STEP RECORDING take no MIDI track's notes.
  * SPDX-License-Identifier: GPL-3.0-only */
 
 static int ms_kit(const Super *u, int m, int i) { return u->kit_now[XK_PAGES + XK_PER * m + 56 + i] & 127; }
@@ -138,6 +138,14 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
       t->len = (int8_t)(len + 1);   /* a count of clocks; LEN 127 gives -128, which never ends */
    } else if (bits & MT_TRIG_OFF) ms_notes_off(x, u, m);
    for (int i = MS_PB; i < MS_PARAMS; ++i) if (moved[i] || i == MS_PCHG) ms_param(x, u, m, i);   /* PCHG is looked at each time; the others go out only with a lock */
+   if (atomic_load_explicit(&x->mslide[k][m], memory_order_relaxed) >> step & 1)   /* a step of the slide track: its locks move on to their next values, as a track's (mt_slide_set) */
+      for (int i = 0; i < MS_PARAMS; ++i) {
+         int8_t column[MT_STEPS];
+         if (atomic_load_explicit(&q->lock[step][i], memory_order_relaxed) < 0) continue;
+         for (int s = 0; s < MT_STEPS; ++s) column[s] = atomic_load_explicit(&q->lock[s][i], memory_order_relaxed);
+         mt_slide_set(&t->slide[i], column, step, pat_length(&u->track[0]->ui.pat[k]), mt_clocks[ss_lead(u)->seq.speed],
+                      atomic_load_explicit(&u->scene[k][SU_SCENE_V10 - 1], memory_order_relaxed), atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed));
+      }
 }
 /* The sequencer stops or pauses: the notes end. A lock in force stays so until the track's next trig (seen on the unit). */
 static void ms_stop(Extra *x, Super *u) {
@@ -145,6 +153,7 @@ static void ms_stop(Extra *x, Super *u) {
    for (int m = 0; m < SU_TRACKS; ++m) {
       ms_notes_off(x, u, m);
       x->ms[m].late = -1;
+      memset(x->ms[m].slide, 0, sizeof x->ms[m].slide);
       ms_deliver(x, u, msg, m6_arp_quiet(x->mcpu, m, msg, 0));   /* the arpeggiator as a stop leaves it (0x22fa14) */
       m6_arp_reset(x->mcpu, m);
    }
@@ -171,6 +180,13 @@ static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step) {
    for (int m = 0; m < SU_TRACKS; ++m) {
       MsTrack *t = &x->ms[m];
       if (t->len && --t->len == 0) ms_notes_off(x, u, m);
+      for (int i = 0; i < MS_PARAMS; ++i) {   /* the slides move a clock */
+         const int v = mt_slide_clock(&t->slide[i]);
+         if (v < 0) continue;
+         t->cur[i] = (uint8_t)(v & 127);
+         t->state[i] = -2;
+         ms_param(x, u, m, i);
+      }
       if (step < 0) continue;
       if (t->late >= 0) { const int was = t->late; t->late = -1; ms_step(x, u, m, k, was); }
       if (amount && (atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed) >> step & 1)) { t->late = step; t->late_at = (double)c + amount / 50.0 * mt_clocks[s->seq.speed]; }
@@ -309,23 +325,48 @@ static uint32_t ms_state_size(const Extra *x) {
    for (int k = 0; k < UI_PATTERNS; ++k) for (int m = 0; m < SU_TRACKS; ++m) if (ms_has(x, k, m)) n += MS_RECORD;
    return n;
 }
+/* A MIDI track of a pattern as MS_RECORD - 2 bytes, and back; with no bytes: as a cleared pattern has it. */
+static void ms_track_get(const Extra *x, int k, int m, uint8_t *w) {
+   const MtPattern *q = &x->mpat[m][k];
+   for (int i = 0; i < UI_MASKS; ++i, w += 8) mx_put_mask(w, pat_mask(q, i));
+   mx_put_mask(w, atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed));
+   mx_put_mask(w + 8, atomic_load_explicit(&x->mslide[k][m], memory_order_relaxed));
+   w += 16;
+   for (int i = 0; i < MS_SET; ++i) *w++ = (uint8_t)atomic_load_explicit(&x->mset[k][m][i], memory_order_relaxed);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      *w++ = atomic_load_explicit(&q->pitch[s], memory_order_relaxed);
+      for (int c = 0; c < UI_CHORD; ++c) *w++ = atomic_load_explicit(&q->chord[s][c], memory_order_relaxed);
+      for (int i = 0; i < MS_PARAMS; ++i) *w++ = (uint8_t)atomic_load_explicit(&q->lock[s][i], memory_order_relaxed);
+   }
+}
+static void ms_track_put(Extra *x, int k, int m, const uint8_t *r) {
+   MtPattern *q = &x->mpat[m][k];
+   if (!r) {
+      pat_clear(q);
+      atomic_store(&x->mswing[k][m], 0xaaaaaaaaull);
+      atomic_store(&x->mslide[k][m], 0);
+      for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], ms_def[i]);
+      return;
+   }
+   for (int i = 0; i < UI_MASKS; ++i, r += 8) atomic_store(&q->mask[i], mx_mask(r));
+   atomic_store(&x->mswing[k][m], mx_mask(r));
+   atomic_store(&x->mslide[k][m], mx_mask(r + 8));
+   r += 16;
+   for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], (int8_t)*r++);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      atomic_store(&q->pitch[s], *r++);
+      for (int c = 0; c < UI_CHORD; ++c) atomic_store(&q->chord[s][c], *r++);
+      for (int i = 0; i < MS_PARAMS; ++i) { const int8_t v = (int8_t)*r++; atomic_store(&q->lock[s][i], (int8_t)(v < 0 ? -1 : v)); }
+   }
+}
 static uint8_t *ms_state_put(const Extra *x, uint8_t *w) {
    for (int k = 0; k < UI_PATTERNS; ++k)
       for (int m = 0; m < SU_TRACKS; ++m) {
-         const MtPattern *q = &x->mpat[m][k];
          if (!ms_has(x, k, m)) continue;
          *w++ = (uint8_t)k;
          *w++ = (uint8_t)m;
-         for (int i = 0; i < UI_MASKS; ++i, w += 8) mx_put_mask(w, pat_mask(q, i));
-         mx_put_mask(w, atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed));
-         mx_put_mask(w + 8, atomic_load_explicit(&x->mslide[k][m], memory_order_relaxed));
-         w += 16;
-         for (int i = 0; i < MS_SET; ++i) *w++ = (uint8_t)atomic_load_explicit(&x->mset[k][m][i], memory_order_relaxed);
-         for (int s = 0; s < MT_STEPS; ++s) {
-            *w++ = atomic_load_explicit(&q->pitch[s], memory_order_relaxed);
-            for (int c = 0; c < UI_CHORD; ++c) *w++ = atomic_load_explicit(&q->chord[s][c], memory_order_relaxed);
-            for (int i = 0; i < MS_PARAMS; ++i) *w++ = (uint8_t)atomic_load_explicit(&q->lock[s][i], memory_order_relaxed);
-         }
+         ms_track_get(x, k, m, w);
+         w += MS_RECORD - 2;
       }
    *w++ = 0xff;
    return w;
@@ -340,28 +381,8 @@ static bool ms_state_whole(const uint8_t *r, uint32_t n) {
    return at < n;
 }
 static void ms_state_take(Extra *x, const uint8_t *r) {
-   for (int k = 0; k < UI_PATTERNS; ++k)
-      for (int m = 0; m < SU_TRACKS; ++m) {
-         pat_clear(&x->mpat[m][k]);
-         atomic_store(&x->mswing[k][m], 0xaaaaaaaaull);
-         atomic_store(&x->mslide[k][m], 0);
-         for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], ms_def[i]);
-      }
-   for (; *r != 0xff; ) {
-      const int k = r[0], m = r[1];
-      MtPattern *q = &x->mpat[m][k];
-      r += 2;
-      for (int i = 0; i < UI_MASKS; ++i, r += 8) atomic_store(&q->mask[i], mx_mask(r));
-      atomic_store(&x->mswing[k][m], mx_mask(r));
-      atomic_store(&x->mslide[k][m], mx_mask(r + 8));
-      r += 16;
-      for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], (int8_t)*r++);
-      for (int s = 0; s < MT_STEPS; ++s) {
-         atomic_store(&q->pitch[s], *r++);
-         for (int c = 0; c < UI_CHORD; ++c) atomic_store(&q->chord[s][c], *r++);
-         for (int i = 0; i < MS_PARAMS; ++i) { const int8_t v = (int8_t)*r++; atomic_store(&q->lock[s][i], (int8_t)(v < 0 ? -1 : v)); }
-      }
-   }
+   for (int k = 0; k < UI_PATTERNS; ++k) for (int m = 0; m < SU_TRACKS; ++m) ms_track_put(x, k, m, NULL);
+   for (; *r != 0xff; r += MS_RECORD) ms_track_put(x, r[0], r[1], r + 2);
 }
 
 /* The reverse: a pattern's MIDI tracks out of its image (a pattern pasted or put back). A step keeps six notes. */

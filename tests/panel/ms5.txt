@@ -1,0 +1,31 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+tap TRIG6
+tap REC
+press FUNCTION
+tap REC
+release FUNCTION
+tap TRACK2
+press FUNCTION
+tap STOP
+release FUNCTION
+echo pasted to MIDI track 2
+ram 716ba4 16
+ram 717036 2
+ram 717fbc 10
+press FUNCTION
+tap STOP
+release FUNCTION
+echo undone
+ram 716ba4 16
+ram 717036 2
+tap TRACK1
+press FUNCTION
+tap PLAY
+release FUNCTION
+echo track 1 cleared
+ram 716ba4 16
+ram 717036 2

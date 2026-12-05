@@ -21,6 +21,7 @@ typedef struct {
    int16_t sent[MS_PARAMS];   /* what was last sent, -1 nothing yet (0x259236) */
    uint8_t on[128];           /* the notes sounding: 1 on MIDI out, 2 in the arpeggiator's list */
    int len;                   /* clocks until they end, 0 none (0x26d058) */
+   MtSlide slide[MS_PARAMS];  /* locks sliding to their next value (0x2bca96) */
    int late;                  /* a step that waits for its swing, -1 none */
    double late_at;
 } MsTrack;
@@ -106,6 +107,8 @@ typedef struct Extra {
    char msg[24];                      /* a message shown for a moment (0x2014d2) */
    double msg_until;
    int first_trig;                    /* the TRIG key that picked a pattern and is still down: more of them chain (0x2579ec), -1 none */
+   double nudge_at;                   /* when LEFT or RIGHT last moved the tempo, and by how many hundredths so far */
+   int nudge_by;
    int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
    int taps;                          /* tap tempo: taps so far, when the last came, the intervals */
    double tap_at, tap[15];

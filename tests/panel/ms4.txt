@@ -1,0 +1,23 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+press TRIG1
+run 30000
+enc E 10
+release TRIG1
+press TRIG9
+run 30000
+enc E 60
+release TRIG9
+tap REC
+press FUNCTION
+tap BANKD
+release FUNCTION
+tap TRIG1
+tap NO
+tap PLAY
+run 88200
+echo slide
+midiout
+tap STOP
