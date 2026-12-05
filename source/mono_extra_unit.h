@@ -47,6 +47,16 @@ typedef struct Extra {
    int st_keys, st_trigs;             /* keys down while a step is entered (0x2bff0a), TRIG keys held (0x2bff0e) */
    int in_down[SU_TRACKS];            /* keys down from outside, a track */
    int erase_from;                    /* LIVE RECORDING with EXIT/NO held: the last step emptied, -1 none */
+   /* the KIT menu (mono_extra_kit.h) */
+   int kit_at;                        /* the KIT menu's picture in focus, 0-5 */
+   int list_at, list_top;             /* a list's cursor and its first line shown */
+   int col, row[2];                   /* a window's column in focus and its cursors */
+   int ed_track;                      /* EDIT KIT: the track its cursors were set for */
+   char name[12];                     /* the name being written, and its cursor */
+   int name_at, grid_at;              /* (grid_at: the character grid's cursor while FUNCTION is held) */
+   uint8_t kit_undo[MX_KIT_SIZE];     /* the UNDO KIT (0x7002e2), where it came from, whether there is one */
+   uint8_t kit_undo_at;
+   bool kit_undo_full;
    /* COPY, CLEAR, PASTE and UNDO (mono_extra_copy.h) */
    uint8_t *clip[16], *undo[16];      /* each object's copy and what it was before the last clear or paste */
    bool clip_full[16], undo_full[16];
@@ -63,6 +73,7 @@ typedef struct Extra {
    _Atomic uint32_t q[MX_QUEUE], q_head, q_tail;   /* main to audio: notes and transport keys */
    _Atomic uint32_t in[MX_QUEUE], in_head, in_tail;   /* audio to main: the notes that came from outside, track << 16 | key << 8 | velocity */
    _Atomic int trigsel_pub;           /* TRIG SELECT for the audio thread's recording */
+   _Atomic int timing;                /* MULTI TRIG's TIMING (the kit's byte 0x2b7): 0 DIRECT, else 1/16 << (n - 1) */
    _Atomic int tempo;                 /* the unit's tempo, BPM x 24 (0x2bda82) */
    _Atomic bool sync;                 /* GLOBAL > CONTROL IN: the host's transport and tempo are followed while it plays */
    _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */

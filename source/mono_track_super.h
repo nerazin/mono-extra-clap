@@ -46,7 +46,7 @@ static const char *const su_own[SU_JOY - SU_ROUTING] = {"ROUTING", "EDIT TRACK",
    "1 MUTE", "2 MUTE", "3 MUTE", "4 MUTE", "5 MUTE", "6 MUTE", "PATTERN BANK", "PATTERN NUMBER", "PATTERN CHANGE", "PATTERNS",
    "PATTERN TRANSPOSE", "1 TRANSPOSE", "2 TRANSPOSE", "3 TRANSPOSE", "4 TRANSPOSE", "5 TRANSPOSE", "6 TRANSPOSE",
    "1 SCALE", "2 SCALE", "3 SCALE", "4 SCALE", "5 SCALE", "6 SCALE", "1 KEY", "2 KEY", "3 KEY", "4 KEY", "5 KEY", "6 KEY"};
-static const unsigned char su_own_hi[SU_JOY - SU_ROUTING] = {2, SU_TRACKS - 1, 16, 16, 1, 127, SU_TRACKS - 1, 127, 127, 127, 127, 1, 6, 6, 6, 6, 6, 6,
+static const unsigned char su_own_hi[SU_JOY - SU_ROUTING] = {2, SU_TRACKS - 1, 16, 16, 3 /* Mono Extra: SEQ START and SEQ TRNSP too */, 127, SU_TRACKS - 1, 127, 127, 127, 127, 1, 6, 6, 6, 6, 6, 6,
    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 7, 15, 1, 1,
    127, 127, 127, 127, 127, 127, 127, 3, 3, 3, 3, 3, 3, 11, 11, 11, 11, 11, 11};
 static const unsigned char su_own_def[SU_JOY - SU_ROUTING] = {0, 0, 1, 7, 0, 60, 3, 0, 0, 127, 127, 0, 0, 0, 0, 0, 0, 0,   /* the unit's kit and channels, but AUTO TRACK CH */
@@ -299,7 +299,7 @@ static void su_kit_walk(Super *u, uint8_t *b, bool load) {
       for (int i = 0; i < 3; ++i) kit_bit(&k, -1, SU_LEGATO + SU_TRACKS * i + t, XK_LEGATO + i, t);
       if (kit_par(&k, -1, SU_TRIG_POS + t, b[XK_TRIG_POS + t] < SU_TRACKS ? b[XK_TRIG_POS + t] + 1 : 0, &x)) b[XK_TRIG_POS + t] = (uint8_t)(x - 1);   /* 0xff: none; a MIDI track: none here */
    }
-   if (kit_par(&k, -1, SU_MULTI_MODE, b[XK_MODE] == 1, &x)) b[XK_MODE] = (uint8_t)x;   /* SEQ START and SEQ TRNSP are not built: ALL TRK */
+   if (kit_par(&k, -1, SU_MULTI_MODE, b[XK_MODE] <= 3 ? b[XK_MODE] : 0, &x)) b[XK_MODE] = (uint8_t)x;   /* ALL TRK, SPLIT KEY, SEQ START, SEQ TRNSP (the last two play in Mono Extra, which has the unit's transport) */
    kit_byte(&k, -1, SU_SPLIT_KEY, XK_SPLIT_KEY);
    kit_byte(&k, -1, SU_SPLIT_TRACK, XK_SPLIT_TRACK);
    for (int i = 0; i < 4; ++i) {   /* MULTI ENV: each track has one in the kit and the DSPs use tracks 1 and 4's */
@@ -1279,7 +1279,7 @@ static const char *su_name(int k, int v) {
    if (k >= SU_PORTA) return v ? "ALWAYS" : "ONLY LEGATO";
    if (k == SU_AUTO || k == SU_MULTI_CH || k >= SU_TRIG_POS) return number[v];
    if (k == SU_EDIT || k == SU_SPLIT_TRACK) return number[v + 1];
-   if (k == SU_MULTI_MODE) return v ? "SPLIT KEY" : "ALL TRK";
+   if (k == SU_MULTI_MODE) return v == 1 ? "SPLIT KEY" : v == 2 ? "SEQ START" : v == 3 ? "SEQ TRNSP" : "ALL TRK";
    if (k == SU_POLY) return v ? "ON" : "OFF";
    return k % SU_PER == SU_MACHINE ? machines[v].name + strlen("Mono Track ") : k % SU_PER == SU_INPUT ? su_input[v] : v ? "ON" : "OFF";
 }

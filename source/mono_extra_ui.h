@@ -52,7 +52,8 @@ static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 
 
 /* ---- windows ------------------------------------------------------------------------------------------------------- */
 
-enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT, W_COUNT };
+enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT,
+       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_COUNT };
 typedef struct {
    void (*draw)(Extra *x, uint8_t *lcd);
    bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
@@ -60,7 +61,7 @@ typedef struct {
 } XWin;
 static const XWin mx_win[W_COUNT];
 static int mx_top(const Extra *x) { return x->nwin ? x->win[x->nwin - 1] : W_NONE; }
-static void mx_win_open(Extra *x, int w) { if (x->nwin < MX_WINDOWS && mx_top(x) != w) x->win[x->nwin++] = w; }
+static void mx_win_open(Extra *x, int w) { if (x->nwin < MX_WINDOWS && mx_top(x) != w && mx_win[w].draw) x->win[x->nwin++] = w; }
 static void mx_win_close(Extra *x) { if (x->nwin) --x->nwin; }
 static void mx_win_shut(Extra *x) { x->nwin = 0; }
 static void mx_win_shut_one(Extra *x, int w) {
@@ -141,18 +142,28 @@ static void msg_draw(Extra *x, uint8_t *l) {   /* the text's width and twenty, e
 }
 static void mx_message(Extra *x, const char *text) {
    snprintf(x->msg, sizeof x->msg, "%s", text);
-   x->msg_until = x->now + 1.2;
+   x->msg_until = x->now + 0.93;   /* forty of the OS's ticks of 1024 samples (measured on the unit) */
 }
 
 #include "mono_extra_grid.h"
 #include "mono_extra_rec.h"
 #include "mono_extra_copy.h"
+#include "mono_extra_kitwin.h"
+#include "mono_extra_kit.h"
 
 static const XWin mx_win[W_COUNT] = {
    [W_OCTAVE] = {octave_draw, octave_button, NULL},
    [W_TEMPO] = {tempo_draw, tempo_button, tempo_turn},
    [W_MSG] = {msg_draw, NULL, NULL},
    [W_SUPER] = {super_draw, super_button, NULL},
+   [W_KIT] = {kit_draw, kit_button, NULL},
+   [W_KIT_LOAD] = {kits_draw, kits_button, kits_turn},
+   [W_KIT_SAVE] = {kits_draw, kits_button, kits_turn},
+   [W_KIT_NAME] = {name_draw, name_button, name_turn},
+   [W_MULTI] = {multi_draw, multi_button, NULL},
+   [W_EDIT] = {edit_draw, edit_button, NULL},
+   [W_ASSIGN] = {assign_draw, assign_button, assign_turn},
+   [W_TRIG] = {trig_draw, trig_button, NULL},
 };
 
 /* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
@@ -206,6 +217,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_UP) octave_move(x, 1);
    else if (b == XB_DOWN) octave_move(x, -1);
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
+   else if (b == XB_KIT && !fn) { x->kit_at = 0; mx_win_open(x, W_KIT); }
    else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
    else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
    else if (b == XB_PATTERN && fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY));
@@ -364,7 +376,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    cc_tick(x);
    memset(out, 0, sizeof *out);
    mx_draw_main(x, out->lcd);
-   for (int i = 0; i < x->nwin; ++i) mx_win[x->win[i]].draw(x, out->lcd);
+   if (x->nwin) mx_win[mx_top(x)].draw(x, out->lcd);   /* the one on top: the unit shows no window under another */
    if (now < x->msg_until) msg_draw(x, out->lcd);
    /* the LEDs */
    const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);

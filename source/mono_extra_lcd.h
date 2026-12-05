@@ -14,6 +14,11 @@ static int xd_tiny(uint8_t *l, int x, int y, const char *s, int ink) {
    }
    return x;
 }
+/* Tiny letters a pixel further apart: the unit's menu labels are of a font four wide. */
+static int xd_label_w(const char *s) { return (int)strlen(s) * 5 - 2; }
+static void xd_label(uint8_t *l, int x, int y, const char *s, int ink) {
+   for (; *s; ++s, x += 5) { const char one[2] = {*s, 0}; xf_text(l, x, y, one, XF_FONT_TINY, ink); }
+}
 static void xd_tiny_mid(uint8_t *l, int mid2, int y, const char *s, int ink) { xd_tiny(l, (mid2 - xd_tiny_w(s) + 1) / 2, y, s, ink); }   /* mid2: twice the middle's x */
 static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink) { xf_text(l, (mid2 - xf_width(s, font) + 2) / 2, y, s, font, ink); }
 static void xd_dots_h(uint8_t *l, int x0, int x1, int y) { for (int x = x0 | 1; x <= x1; x += 2) xf_pixel(l, x, y, 1); }
@@ -35,9 +40,9 @@ static void xd_dial(uint8_t *l, int cx, int cy, double value) {
    xf_fill(l, cx + (int)lround(sin(a) * 2.5 - 0.5), cy + (int)lround(-cos(a) * 2.5 - 0.5), 2, 2, 1);
 }
 
-/* A window over the screen: a frame, a clear inside, and a shadow two pixels wide to the right and below. */
+/* A window over the screen: a frame, a clear inside, and a shadow a pixel wide to the right and below. */
 static void xd_window(uint8_t *l, int x, int y, int w, int h) {
-   xf_fill(l, x + 2, y + 2, w, h, 1);
+   xf_fill(l, x + 1, y + 1, w, h, 1);
    xf_fill(l, x, y, w, h, 0);
    xf_frame(l, x, y, w, h, 1);
 }
@@ -116,3 +121,19 @@ static void xd_ball(uint8_t *l, int cx, int cy, int pattern) {
          if (on) xf_pixel(l, cx + dx, cy + dy, 1);
       }
 }
+
+/* A menu's window: a bar in ink with its title, a tab over the bar, the body under it. y: the bar's top. */
+static void xd_titled(uint8_t *l, int x, int y, int w, int h, const char *title) {
+   const int tab = xd_tiny_w(title) + 12;
+   xd_window(l, x, y, w, h);
+   xf_fill(l, x, y, w, 7, 1);
+   xf_fill(l, x + (w - tab) / 2, y - 2, tab, 2, 1);
+   xd_tiny_mid(l, 2 * x + w, y, title, 0);
+}
+/* A list's row: text, with the bar in ink where the cursor is on the entry in use, a hollow box where it is elsewhere. */
+static void xd_row(uint8_t *l, int x, int y, int w, const char *text, bool current, bool cursor) {
+   if (current) xf_fill(l, x, y - 1, w, 7, 1);
+   xd_tiny(l, x + 2, y, text, !current);
+   if (cursor && !current) xf_frame(l, x, y - 1, w, 7, 1);
+}
+

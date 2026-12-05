@@ -287,7 +287,7 @@ static bool cc_key(Extra *x, int b, bool down) {
    cc_say(x, act != XA_COPY && (x->cc_last == act ? x->cc_count : x->cc_count + 1) == 0 && mx_pattern_now(x) == x->cc_pattern ? "UNDO" : act == XA_COPY ? "COPY" : act == XA_CLEAR ? "CLEAR" : "PASTE", scope[x->cc_scope]);
    return true;
 }
-/* SUPER COPY's box, which opens when the key is held 1.2 s: UP and DOWN choose, EXIT/NO calls it off. */
+/* SUPER COPY's box, which opens when the key is held 0.6 s (26 ticks): UP and DOWN choose, EXIT/NO calls it off. */
 static void super_draw(Extra *x, uint8_t *l) {
    static const char *const row[4] = {"MACHINE", "MELODY", "TRACK", "PATTERN"};
    static const char *const verb[3] = {"COPY", "CLEAR", "PASTE"};
@@ -312,6 +312,6 @@ static bool super_button(Extra *x, int b, bool down) {
    return true;
 }
 static void cc_tick(Extra *x) {
-   if (x->cc_armed && mx_top(x) != W_SUPER && x->now - x->cc_since >= 1.2) { x->msg_until = 0; mx_win_open(x, W_SUPER); }
+   if (x->cc_armed && mx_top(x) != W_SUPER && x->now - x->cc_since >= 0.6) { x->msg_until = 0; mx_win_open(x, W_SUPER); }
 }
 static void cc_free(Extra *x) { for (int o = 0; o < XO_COUNT; ++o) { free(x->clip[o]); free(x->undo[o]); } }
