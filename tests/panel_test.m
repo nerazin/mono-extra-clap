@@ -339,7 +339,7 @@ int main(int argc, char **argv) {
 
    /* ---- what is drawn ---- */
    for (int b = 0; b < XB_COUNT; ++b) {
-      const NSRect r = NSInsetRect(capOf(b), -2, -2);
+      const NSRect r = capOf(b);
       const uint64_t up = hashRect(r);
       const NSPoint c = mid(capOf(b));
       mouse(NSEventTypeLeftMouseDown, c.x, c.y);
@@ -362,18 +362,22 @@ int main(int argc, char **argv) {
       const int on = lumAt(rep, L.origin.x + (lit % XLCD_W + 0.5) * s, L.origin.y + (lit / XLCD_W + 0.5) * s);
       const int no = lumAt(rep, L.origin.x + (off % XLCD_W + 0.5) * s, L.origin.y + (off / XLCD_W + 0.5) * s);
       CHECK(on > no + 300, "a lit LCD pixel (%d) is not brighter than an unlit one (%d)", on, no);
-      /* the LEDs: TRIG 1 lights while held, and TRACK 1 turns from green to red */
-      const NSPoint lc = mid(ledOf(XL_TRIG1)), tc = mid(ledOf(XL_TRACK1));
-      int a[3], a2[3], t0[3], t1[3];
-      rgbAt(rep, lc.x, lc.y, a);
-      rgbAt(rep, tc.x, tc.y, t0);
-      kd(XK_1); kd(XK_F1);
-      NSBitmapImageRep *rep2 = render(all);
-      rgbAt(rep2, lc.x, lc.y, a2);
-      rgbAt(rep2, tc.x, tc.y, t1);
-      CHECK(abs(a2[0] + a2[1] + a2[2] - a[0] - a[1] - a[2]) > 150, "TRIG 1's LED does not change: %d,%d,%d -> %d,%d,%d", a[0], a[1], a[2], a2[0], a2[1], a2[2]);
-      CHECK(t0[1] > t0[0] + 50 && t1[0] > t1[1] + 50, "TRACK 1's LED: %d,%d,%d -> %d,%d,%d", t0[0], t0[1], t0[2], t1[0], t1[1], t1[2]);
-      ku(XK_1); ku(XK_F1);
+      /* the LEDs: each one's pixel agrees with what the panel says (the front end blinks them, so read what the view drew from) */
+      NSBitmapImageRep *lr = render(all);
+      const unsigned char *states = [[V valueForKey:@"ledStates"] bytes];
+      int nlit = 0, ndark = 0;
+      for (int l = 0; l < XL_COUNT; ++l) {
+         int c[3];
+         const NSPoint m = mid(ledOf(l));
+         rgbAt(lr, m.x, m.y, c);
+         const int sum = c[0] + c[1] + c[2];
+         if (states[l]) { ++nlit; CHECK(sum > 280, "LED %d is %d but looks unnlit (%d)", l, states[l], sum); }
+         else { ++ndark; CHECK(sum < 200, "LED %d is unnlit but looks nlit (%d)", l, sum); }
+         const BOOL two = l <= XL_TRACK6 || (l >= XL_TRIG1 && l <= XL_TRIG16);
+         if (two && states[l] == 1) CHECK(c[1] > c[0] + 50, "LED %d should be green", l);
+         if (two && states[l] == 2) CHECK(c[0] > c[1] + 50, "LED %d should be red", l);
+      }
+      CHECK(nlit && ndark, "the LEDs are all %s", nlit ? "nlit" : "unnlit");
       /* a knob's pointer: the master's, which always shows, moves with the knob */
       const uint64_t k0 = hashRect(dialOf(XN_MASTER));
       drag(mid(dialOf(XN_MASTER)).x, mid(dialOf(XN_MASTER)).y, -60);

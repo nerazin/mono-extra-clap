@@ -165,35 +165,35 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    [self ledL:XL_TEMPO x:104 y:159 w:8 h:8];
    [self key:XB_FUNCTION x:28 y:236 w:92 h:34 above:"FUNCTION" below:NULL];
    /* LCD, then LEVEL and DATA ENTRY */
-   _bezel = NSMakeRect(170, 76, 272, 144);
-   _lcd = NSMakeRect(178, 84, 256, 128);
-   [self leg:"LEVEL" x:480 y:56 size:9 align:L_MID alpha:1];
-   [self knobN:XN_LEVEL cx:480 cy:100];
-   [self leg:"DATA ENTRY" x:690 y:56 size:9 align:L_MID alpha:1];
+   _bezel = NSMakeRect(166, 44, 400, 208);
+   _lcd = NSMakeRect(174, 52, 384, 192);   /* 3 points a pixel */
+   [self leg:"LEVEL" x:604 y:104 size:9 align:L_MID alpha:1];
+   [self knobN:XN_LEVEL cx:604 cy:148];
+   [self leg:"DATA ENTRY" x:763 y:30 size:9 align:L_MID alpha:1];
    for (int k = 0; k < 8; ++k) {
-      const CGFloat cx = 570 + 80 * (k % 4), cy = 100 + 100 * (k / 4);
+      const CGFloat cx = 670 + 62 * (k % 4), cy = 84 + 112 * (k / 4);
       [self knobN:XN_DATA_A + k cx:cx cy:cy];
       char c[2] = {(char)('A' + k), 0};
       [self leg:c x:cx y:cy + kDial + 4 size:9 align:L_MID alpha:0.8];
    }
    /* data pages */
-   [self leg:"EDIT" x:946 y:22 size:9 align:L_MID alpha:0.8];
+   [self leg:"EDIT" x:962 y:14 size:9 align:L_MID alpha:0.8];
    for (int i = 0; i < 7; ++i) {
-      [self capB:XB_PAGE_SYN + i x:906 y:46 + 24 * i w:96 h:18];
-      [self ledL:XL_PAGE_SYN + i x:892 y:51 + 24 * i w:8 h:8];
+      [self capB:XB_PAGE_SYN + i x:916 y:36 + 24 * i w:94 h:18];
+      [self ledL:XL_PAGE_SYN + i x:900 y:41 + 24 * i w:8 h:8];
    }
-   [self leg:"DATA PAGE" x:946 y:228 size:9 align:L_MID alpha:0.8];
-   [self capB:XB_PAGE_PREV x:896 y:246 w:52 h:26];
-   [self capB:XB_PAGE_NEXT x:950 y:246 w:52 h:26];
+   [self leg:"DATA PAGE" x:956 y:224 size:9 align:L_MID alpha:0.8];
+   [self capB:XB_PAGE_PREV x:902 y:242 w:52 h:26];
+   [self capB:XB_PAGE_NEXT x:958 y:242 w:52 h:26];
    /* tracks */
    for (int t = 0; t < 6; ++t) {
       const CGFloat y = 14 + 46 * t;
       char s[12];
       snprintf(s, sizeof s, "TRACK %d", t + 1);
-      [self ledL:XL_TRACK1 + t x:1022 y:y + 9 w:10 h:10];
-      [self leg:s x:1040 y:y + 8 size:9 align:L_LEFT alpha:1];
-      [self capB:XB_TRACK1 + t x:1108 y:y w:42 h:28];
-      [self leg:"MUTE" x:1154 y:y + 9 size:8 align:L_LEFT alpha:0.7];
+      [self ledL:XL_TRACK1 + t x:1026 y:y + 9 w:10 h:10];
+      [self leg:s x:1042 y:y + 8 size:9 align:L_LEFT alpha:1];
+      [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:28];
+      [self leg:"MUTE" x:1146 y:y + 9 size:8 align:L_LEFT alpha:0.7];
    }
    /* lower band, first row */
    [self key:XB_KIT x:20 y:308 w:56 h:26 above:"KIT/SONG" below:"GLOBAL"];
@@ -216,7 +216,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    static const char *const bank[4] = {"A/E", "B/F", "C/G", "D/H"}, *const alt[4] = {"ARP", "TRANSP", "SWING", "SLIDE"};
    for (int i = 0; i < 4; ++i) [self key:XB_BANK_A + i x:544 + 62 * i y:308 w:54 h:26 above:bank[i] below:alt[i]];
    [self key:XB_REC x:812 y:308 w:56 h:26 above:"REC" below:"COPY"];
-   [self ledL:XL_REC x:858 y:298 w:8 h:8];
+   [self ledL:XL_REC x:858 y:294 w:8 h:8];
    [self key:XB_PLAY x:880 y:308 w:56 h:26 above:"PLAY" below:"CLEAR"];
    [self key:XB_STOP x:948 y:308 w:56 h:26 above:"STOP" below:"PASTE"];
    [self ledL:XL_TRIGSEL_AMP x:1022 y:300 w:8 h:8];
@@ -226,21 +226,22 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    [self ledL:XL_TRIGSEL_LFO x:1022 y:336 w:8 h:8];
    [self leg:"LFO" x:1034 y:333 size:8 align:L_LEFT alpha:0.8];
    [self key:XB_TRIGSEL x:1108 y:308 w:56 h:26 above:"TRIG SELECT" below:"MIDI SEQ"];
-   /* lower band, the trigs and SCALE */
+   /* lower band, the trigs */
    for (int i = 0; i < 16; ++i) {
-      const CGFloat x = 28 + 60 * i;
+      const CGFloat x = 16 + 72 * i;
       char s[4];
       snprintf(s, sizeof s, "%d", i + 1);
-      [self ledL:XL_TRIG1 + i x:x + 15 y:422 w:22 h:8];
-      [self capB:XB_TRIG1 + i x:x y:436 w:52 h:30];
-      [self leg:s x:x + 26 y:470 size:9 align:L_MID alpha:0.9];
+      [self ledL:XL_TRIG1 + i x:x + 17 y:422 w:22 h:8];
+      [self capB:XB_TRIG1 + i x:x y:436 w:56 h:30];
+      [self leg:s x:x + 28 y:470 size:9 align:L_MID alpha:0.9];
    }
-   [self key:XB_SCALE x:1020 y:436 w:56 h:30 above:"SCALE" below:"SCALE SETUP"];
+   /* SCALE with its page LEDs, under REC and PLAY */
+   [self key:XB_SCALE x:812 y:362 w:56 h:26 above:"SCALE" below:"SCALE SETUP"];
    static const char *const pg[4] = {"1:4", "2:4", "3:4", "4:4"};
    for (int i = 0; i < 4; ++i) {
-      const CGFloat x = 1096 + 42 * (i % 2), y = 432 + 20 * (i / 2);
-      [self ledL:XL_SCALE1 + i x:x y:y + 3 w:8 h:8];
-      [self leg:pg[i] x:x + 11 y:y size:8 align:L_LEFT alpha:0.8];
+      const CGFloat x = 890 + 56 * (i % 2), y = 362 + 14 * (i / 2);
+      [self ledL:XL_SCALE1 + i x:x y:y + 2 w:8 h:8];
+      [self leg:pg[i] x:x + 12 y:y size:8 align:L_LEFT alpha:0.8];
    }
 }
 
@@ -253,6 +254,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (NSArray *)caps { return [self rects:_cap count:XB_COUNT]; }
 - (NSArray *)dials { return [self rects:_dial count:XN_COUNT + 1]; }
 - (NSArray *)ledRects { return [self rects:_led count:XL_COUNT]; }
+- (NSData *)ledStates { return [NSData dataWithBytes:_panel.led length:sizeof _panel.led]; }
 - (NSValue *)lcdRect { return [NSValue valueWithRect:_lcd]; }
 - (NSArray *)legends {
    NSMutableArray *a = [NSMutableArray new];
@@ -295,11 +297,11 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    NSRectFill(self.bounds);
    fillRound(NSMakeRect(4, 4, 1172, 492), 6, C(PANEL, 1));
    strokeRound(NSMakeRect(4, 4, 1172, 492), 6, 1, C(LINE, 1));
-   fillRound(NSMakeRect(164, 8, 718, 280), 4, C(DARK, 1));
+   fillRound(NSMakeRect(162, 36, 408, 224), 4, C(DARK, 1));
    [C(LINE, 1) setFill];
    NSRectFill(NSMakeRect(5, 292, 1170, 1));
    NSRectFill(NSMakeRect(5, 413, 1170, 1));
-   for (int i = 0; i < 3; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 884, 1010}[i], 8, 1, 280));
+   for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 572, 890, 1014}[i], 8, 1, 280));
    for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 446, 797, 1010}[i], 296, 1, 112));
    for (int i = 0; i < _nleg; ++i)
       if ([self wants:_leg[i].r]) drawText(_leg[i].t, _leg[i].r, _leg[i].size, NSFontWeightMedium, C(_leg[i].color, _leg[i].alpha), NSTextAlignmentCenter);

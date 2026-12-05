@@ -2,7 +2,7 @@
  * script's language is the one the lab's whole-unit harness takes, so one script can run on both.
  * usage: panel_script "build/Mono Extra.clap" script|-
  *   boot                    (nothing here)
- *   press NAME / release NAME / tap NAME    NAME: TRIG1..16 TRACK1..6 TEMPO FUNCTION KIT PATTERN YES NO UP DOWN LEFT RIGHT
+ *   press NAME / release NAME / tap NAME    (2048 frames pass after a press or a release) NAME: TRIG1..16 TRACK1..6 TEMPO FUNCTION KIT PATTERN YES NO UP DOWN LEFT RIGHT
  *                           BANKGROUP BANKA..D REC PLAY STOP PAGENEXT PAGEPREV SCALE TRIGSEL PAGE1..7 (tap: 2048 frames down, 6400 up)
  *   enc NAME DELTA          A..H LEVEL MASTER, an encoder's clicks
  *   run N                   N frames of audio (the panel's clock moves with them)
@@ -137,14 +137,14 @@ int main(int argc, char **argv) {
       const char *rest = strstr(line, a) + strlen(a);
       sscanf(rest, "%511s", b);
       if (!strcmp(a, "boot")) continue;
-      else if (!strcmp(a, "press")) { px->button(p, button(b), true); run(64); }
-      else if (!strcmp(a, "release")) { px->button(p, button(b), false); run(64); }
+      else if (!strcmp(a, "press")) { px->button(p, button(b), true); run(2048); }   /* the frames the lab's harness lets pass, so a script keeps time on both */
+      else if (!strcmp(a, "release")) { px->button(p, button(b), false); run(2048); }
       else if (!strcmp(a, "tap")) { px->button(p, button(b), true); run(2048); px->button(p, button(b), false); run(6400); }
       else if (!strcmp(a, "enc") && sscanf(rest, "%511s %d", b, &v) == 2) {
          const int k = !strcmp(b, "LEVEL") ? XN_LEVEL : !strcmp(b, "MASTER") ? XN_MASTER : b[0] >= 'A' && b[0] <= 'H' && !b[1] ? XN_DATA_A + b[0] - 'A' : -1;
          if (k < 0) DIE("no encoder %s", b);
-         px->turn(p, k, v);
-         run(64);
+         for (int i = 0; i < abs(v); ++i) { px->turn(p, k, v < 0 ? -1 : 1); run(256); }
+         run(2048);
       }
       else if (!strcmp(a, "run") && sscanf(rest, "%d", &n) == 1) run((uint32_t)n);
       else if (!strcmp(a, "lcd")) {
@@ -166,8 +166,8 @@ int main(int argc, char **argv) {
       else if (!strcmp(a, "midi")) {
          unsigned m[3] = {0, 0, 0};
          if (sscanf(rest, "%x %x %x", &m[0], &m[1], &m[2]) < 2) DIE("midi B0 B1 [B2]");
+         if (in_n == 64) run(64);
          in_ev[in_n++].m = (clap_event_midi_t){{sizeof(clap_event_midi_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {(uint8_t)m[0], (uint8_t)m[1], (uint8_t)m[2]}};
-         run(64);
       }
       else if (!strcmp(a, "midiout")) { for (int i = 0; i < midi_n; ++i) printf("%02x %02x %02x\n", midi_out[i][0], midi_out[i][1], midi_out[i][2]); midi_n = 0; }
       else if (!strcmp(a, "host")) { host_playing = !strcmp(b, "play"); if (host_playing) host_beat = 0; if (sscanf(rest, "%*s %lf", &x) == 1) host_bpm = x; run(64); }

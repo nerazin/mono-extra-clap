@@ -11,7 +11,7 @@
 #include "mono_extra_font.h"
 
 enum { MX_QUEUE = 64, MX_WINDOWS = 4 };
-enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART };   /* what the main thread asks of the audio thread */
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -27,7 +27,7 @@ typedef struct Extra {
    int track, page, group;            /* the track in focus, the data page 0-6, the bank group (0 A-D, 1 E-H) */
    int octave;                        /* TRIG OCTAVE (0x70001b), 1-9 */
    int trigsel;                       /* TRIG SELECT: 0 AMP, 1 FILT, 2 LFO, 3 all (0x2579e8) */
-   int rec;                           /* 0, 1 GRID, 2 LIVE, 3 STEP RECORDING */
+   int rec;                           /* XR_GRID | XR_LIVE | XR_STEP: the recording modes on (0x26bbb0, 0x2bfefe, 0x2bff02) */
    bool song;                         /* song mode */
    int win[MX_WINDOWS], nwin;         /* the windows open over the main screen, the last on top */
    double popup_until;                /* when a window that only shows something goes */
@@ -42,8 +42,11 @@ typedef struct Extra {
    int chord_at;                      /* the chord list's cursor (0x26b7dc): 0 the step's own note */
    int spage;                         /* the track page the TRIG keys edit (0x26b870) */
    bool scale_alone;                  /* SCALE went down by itself (0x26b87c): its release turns the page */
-   uint32_t keys_seen;                /* the host's notes looked at so far, and of which track */
-   int keys_track;
+   /* STEP and LIVE RECORDING (mono_extra_rec.h) */
+   int cursor;                        /* STEP RECORDING's step (0x2bff06) */
+   int st_keys, st_trigs;             /* keys down while a step is entered (0x2bff0a), TRIG keys held (0x2bff0e) */
+   int in_down[SU_TRACKS];            /* keys down from outside, a track */
+   int erase_from;                    /* LIVE RECORDING with EXIT/NO held: the last step emptied, -1 none */
    char msg[24];                      /* a message shown for a moment (0x2014d2) */
    double msg_until;
    int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
@@ -51,6 +54,8 @@ typedef struct Extra {
    double tap_at, tap[15];
    /* between the threads */
    _Atomic uint32_t q[MX_QUEUE], q_head, q_tail;   /* main to audio: notes and transport keys */
+   _Atomic uint32_t in[MX_QUEUE], in_head, in_tail;   /* audio to main: the notes that came from outside, track << 16 | key << 8 | velocity */
+   _Atomic int trigsel_pub;           /* TRIG SELECT for the audio thread's recording */
    _Atomic int tempo;                 /* the unit's tempo, BPM x 24 (0x2bda82) */
    _Atomic bool sync;                 /* GLOBAL > CONTROL IN: the host's transport and tempo are followed while it plays */
    _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */
@@ -60,6 +65,9 @@ typedef struct Extra {
    int run;
    double pos;                        /* MIDI clocks since the start */
    bool follow, apart;                /* following the host; STOP was pressed while it played: stopped until it starts anew or PLAY */
+   int live_step;                     /* LIVE RECORDING: the step last recorded on, */
+   bool live_fresh;                   /* nothing on it yet (0x2bc28c), */
+   int8_t live_key[SU_TRACKS];        /* and each track's last key (0x29cd5c) */
 } Extra;
 
 static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->extra; }
@@ -183,7 +191,12 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          if (x->run == 0) x->pos = 0;
          x->run = x->run == 1 ? 2 : 1;
          break;
-      case MXQ_RESTART: if (!host) { x->pos = 0; x->run = 1; } break;
+      case MXQ_RESTART:   /* PLAY with STOP held: a playing pattern from its top (0x22556a) */
+         if (host) break;
+         if (x->run != 2) x->pos = 0;
+         x->run = 1;
+         break;
+      case MXQ_START: if (!host && x->run != 1) { x->pos = 0; x->run = 1; } break;   /* REC + PLAY: playing goes on, else from the top */
       case MXQ_STOP:
          if (host && !x->apart) { x->apart = true; x->run = 0; }
          else if (x->run) { x->run = 0; x->pos = 0; }
@@ -299,10 +312,12 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    x->group = d[7];
    x->octave = d[8];
    x->trigsel = d[9];
+   atomic_store(&x->trigsel_pub, d[9]);
    x->song = d[10];
    atomic_store(&x->sync, d[11]);
    mx_win_shut(x);
    gr_let_go(x);
+   xr_live(x, false);
    x->rec = 0;
    x->spage = 0;
    free(d);
@@ -372,6 +387,9 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    atomic_init(&x->sync, true);
    x->octave = 5;
    x->trigsel = 3;
+   atomic_init(&x->trigsel_pub, 3);
+   x->live_step = x->erase_from = -1;
+   memset(x->live_key, -1, sizeof x->live_key);
    x->note_oct = 4;
    x->held_step = -1;
    memset(x->trig_key, -1, sizeof x->trig_key);

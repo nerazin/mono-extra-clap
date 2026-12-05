@@ -1002,8 +1002,10 @@ static void su_deliver(Super *u, const M6Msg *m, int n) {
    }
    u->msg = NULL;
 }
+static bool mx_note_in(Super *u, int channel, int key, int vel, int src);   /* in mono_extra_rec.h */
 static void su_note(Super *u, int channel, int key, int vel, int src) {
    M6Msg m[M6_OUT];
+   if (mx_note_in(u, channel, key, vel, src)) return;   /* Mono Extra: LIVE RECORDING takes a note from outside */
    su_deliver(u, m, m6_note(&u->cpu, channel, key, vel, src, m, 0));
 }
 static void su_seq_note(void *super, Plugin *s, int key, int vel) {

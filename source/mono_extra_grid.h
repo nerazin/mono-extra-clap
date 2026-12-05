@@ -205,10 +205,10 @@ static bool gr_button(Extra *x, int b, bool down) {
    return true;
 }
 /* A DATA ENTRY knob with a trig held (0x2103be): the held step's lock; a step with no trig becomes a trigless one. */
-static void gr_turn(Extra *x, int k, int clicks) {
+static void gr_turn(Extra *x, int k, int clicks, int s) {
    MtPattern *q = gr_pat(x);
    const Plugin *p = mx_tr(x, x->track);
-   const int id = mx_param(x->page, k), s = x->held_step;
+   const int id = mx_param(x->page, k);
    if (hidden(p->machine, id)) return;
    const int was = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed);
    const int v = (int)clamp((was >= 0 ? was : lrint(value(p, id))) + clicks, lo_of(id), hi_of(id));
@@ -218,23 +218,6 @@ static void gr_turn(Extra *x, int k, int clicks) {
    x->shown_until[k] = x->now + 3.0;
    gr_changed(x, "Lock");
 }
-/* A note from the host while a trig is held is the step's (0x24c3fa): the first key replaces its notes, keys held
- * with it add to its chord. */
-static void gr_keys(Extra *x) {
-   const Plugin *p = mx_tr(x, x->track);
-   const uint32_t n = atomic_load_explicit(&p->ui.keys_count, memory_order_relaxed);
-   if (x->rec != 1 || x->held_step < 0 || x->keys_track != x->track) { x->keys_seen = n; x->keys_track = x->track; return; }
-   if (n - x->keys_seen > 8) x->keys_seen = n - 8;
-   for (; x->keys_seen != n; ++x->keys_seen) {
-      const uint32_t e = atomic_load_explicit(&p->ui.keys_in[x->keys_seen & 7], memory_order_relaxed);
-      MtPattern *q = gr_pat(x);
-      if (!(e >> 8)) gr_no_notes(q, x->held_step);
-      if (!gr_append(q, x->held_step, (int)(e & 0x7f))) mx_message(x, "NOTE MEMORY FULL");
-      x->drop = 0;
-      gr_changed(x, "Note");
-   }
-}
-
 /* The TRIG LEDs in GRID RECORDING (0x21a8c4): green for any trig, yellow for a NOTE OFF, red where the trigs TRIG
  * SELECT shows are all there. A step with locks flashes fast. */
 static void gr_leds(const Extra *x, uint8_t *led) {

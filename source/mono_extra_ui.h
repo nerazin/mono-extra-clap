@@ -148,6 +148,7 @@ static const XWin mx_win[W_COUNT] = {
 };
 
 #include "mono_extra_grid.h"
+#include "mono_extra_rec.h"
 
 /* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
 
@@ -170,14 +171,15 @@ static void mx_main_button(Extra *x, int b, bool down) {
       int bank = -1;
       for (int k = 3; k >= 0; --k) if (x->down[XB_BANK_A + k]) bank = k;
       if (down && bank >= 0) mx_pattern(x, 16 * (4 * x->group + bank) + i);   /* a BANK key held: the pattern */
-      else if (x->rec == 1 || (!down && x->key_step[i] >= 0)) gr_trig(x, i, down);
+      else if ((x->rec & XR_GRID) || (!down && x->key_step[i] >= 0)) gr_trig(x, i, down);
+      else if ((x->rec & XR_STEP) && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
       else mx_trig_play(x, i, down);
       return;
    }
-   if (gr_button(x, b, down)) return;
+   if (gr_button(x, b, down) || st_button(x, b, down)) return;
    if (b == XB_SCALE) {   /* alone, its release turns the track page the TRIG keys edit (0x21f31c) */
       if (down) x->scale_alone = !fn;
-      else if (x->scale_alone && x->rec) x->spage = x->spage + 1 > (pat_length(gr_pat(x)) - 1) / 16 ? 0 : x->spage + 1;
+      else if (x->scale_alone && (x->rec & (XR_GRID | XR_STEP))) x->spage = x->spage + 1 > (pat_length(gr_pat(x)) - 1) / 16 ? 0 : x->spage + 1;
       return;
    }
    if (b == XB_LEFT || b == XB_RIGHT) {   /* the tempo a hundredth slower or faster while held */
@@ -198,23 +200,19 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_UP) octave_move(x, 1);
    else if (b == XB_DOWN) octave_move(x, -1);
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
-   else if (b == XB_PLAY && !fn) mx_ask(x, x->down[XB_STOP] ? MXQ_RESTART : MXQ_PLAY, 0, 0, 0);
-   else if (b == XB_STOP && !fn) mx_ask(x, MXQ_STOP, 0, 0, 0);
-   else if (b == XB_TRIGSEL && !fn) x->trigsel = (x->trigsel + 1) & 3;
-   else if (b == XB_REC && !fn) {   /* GRID RECORDING on and off (0x2251b4) */
-      x->rec = x->rec == 1 ? 0 : 1;
-      if (!x->rec) gr_let_go(x);
-      if (x->spage > (pat_length(gr_pat(x)) - 1) / 16) x->spage = 0;
-   }
+   else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
+   else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
    else if (b == XB_PATTERN && fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY));
 }
 static void mx_main_turn(Extra *x, int knob, int clicks) {
    const int t = x->track;
    if (knob == XN_LEVEL) { mx_put(x, t, P_LEVEL, clamp(lrint(mx_get(x, t, P_LEVEL)) + clicks, 0, 127)); return; }
    const int k = knob - XN_DATA_A, id = mx_param(x->page, k);
-   if (x->held_step >= 0) { gr_turn(x, k, clicks); return; }
+   const int at = x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
+   if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
    mx_put(x, t, id, clamp(lrint(mx_get(x, t, id)) + clicks, lo_of(id), hi_of(id)));
+   if ((x->rec & XR_LIVE) && atomic_load(&x->run_pub) == 1 && id < MT_LOCKS) mt_ui_rec_turn(&mx_tr(x, t)->plugin, id, mx_get(x, t, id));   /* and a lock on the step passed (0x23136e) */
    x->shown_until[k] = x->now + 3.0;
 }
 
@@ -354,7 +352,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    x->now = now;
    if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
    if (x->held && now - x->held_since >= 0.6) x->drop = 0;   /* held long: the trigs stay */
-   gr_keys(x);
+   xr_tick(x);
    memset(out, 0, sizeof *out);
    mx_draw_main(x, out->lcd);
    for (int i = 0; i < x->nwin; ++i) mx_win[x->win[i]].draw(x, out->lcd);
@@ -373,12 +371,14 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    for (int i = 0; i < 3; ++i) out->led[XL_TRIGSEL_AMP + i] = x->trigsel == 3 || x->trigsel == i;
    const bool beat = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 12.0;
    /* the track pages (0x21eaac): the ones the pattern has, or in recording the one the TRIG keys edit; the one playing flashes */
-   for (int i = 0; i < 4; ++i) out->led[XL_SCALE1 + i] = x->rec == 1 ? i == x->spage : i < (length + 15) / 16;
+   for (int i = 0; i < 4; ++i) out->led[XL_SCALE1 + i] = x->rec & (XR_GRID | XR_STEP) ? i == x->spage : i < (length + 15) / 16;
    if (run == 1 && step >= 0) out->led[XL_SCALE1 + step / 16] = beat;
-   if (x->rec == 1) gr_leds(x, out->led);
+   if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
+   else if (x->rec & XR_GRID) gr_leds(x, out->led);
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
    out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;
-   out->led[XL_REC] = x->rec != 0;
+   /* REC (0x224e62): steady in GRID RECORDING, a flash a beat in LIVE, a double flash in STEP */
+   out->led[XL_REC] = x->rec & XR_STEP ? fmod(now, 1.0) < 0.1 || (fmod(now, 1.0) >= 0.2 && fmod(now, 1.0) < 0.3) : x->rec & XR_LIVE ? beat : x->rec & XR_GRID ? 1 : 0;
    /* where the knobs stand */
    out->knob[XN_LEVEL] = (int8_t)lrint(value(s, P_LEVEL));
    for (int k = 0; k < 8; ++k) {
