@@ -399,6 +399,7 @@ static void su_pat_take(Super *u, int k, const uint8_t *b) {
    atomic_store(&u->scale_fresh, true);   /* the tracks' lengths are the ones to keep; the parameters show the pattern's settings */
    atomic_store(&u->scene_fresh, true);
 }
+static int mx_ms_lock(const Super *u, int k, int m, int i, int step);   /* Mono Extra: a MIDI track's lock, -1 none (mono_extra_mseq.h) */
 /* The reverse, into an image that holds what the pattern was received as, or a cleared pattern. A lock's byte stays as
  * it was while it still says the lock's value (an LFO's list keeps the raw value the unit had); the MIDI tracks' locks
  * keep their slots. The unit has 62 slots for all six tracks: of more locked parameters the last are left out. The
@@ -429,14 +430,16 @@ static void su_pat_give(const Super *u, int k, uint8_t *b) {
       mx_put_mask(b + XP_SLIDE + 8 * t, atomic_load_explicit(&u->slide[k][t], memory_order_relaxed));
       for (int id = 0; id < 64; ++id) {
          const int old = at[64 * t + id];
-         bool has = id >= UI_LOCKS && old >= 0;   /* the MIDI page's: as it was */
+         const bool midi = id >= UI_LOCKS && u->extra;   /* Mono Extra: the MIDI page's locks are its MIDI track's (mono_extra_mseq.h) */
+         bool has = id >= UI_LOCKS && !midi && old >= 0;   /* the MIDI page's: as it was */
          for (int i = 0; i < UI_STEPS && id < UI_LOCKS; ++i) has |= atomic_load_explicit(&q->lock[i][id], memory_order_relaxed) >= 0;
+         for (int i = 0; i < UI_STEPS && midi; ++i) has |= mx_ms_lock(u, k, t, id - UI_LOCKS, i) >= 0;
          if (!has || slot >= XP_LOCK_SLOTS) continue;
          b[XP_SLOTS + 8 * t + id / 8] |= (uint8_t)(1 << id % 8);
          for (int i = 0; i < UI_STEPS; ++i) {
-            const int v = id < UI_LOCKS ? atomic_load_explicit(&q->lock[i][id], memory_order_relaxed) : -1, n = id >= P_LFO && id < UI_LOCKS ? lfo_size[(id - P_LFO) % 8] : 0;
+            const int v = id < UI_LOCKS ? atomic_load_explicit(&q->lock[i][id], memory_order_relaxed) : midi ? mx_ms_lock(u, k, t, id - UI_LOCKS, i) : -1, n = id >= P_LFO && id < UI_LOCKS ? lfo_size[(id - P_LFO) % 8] : 0;
             uint8_t *byte = b + XP_LOCKS + 64 * slot + i;
-            if (old >= 0 && (id >= UI_LOCKS || su_lock_of(id, was[64 * old + i]) == v)) *byte = was[64 * old + i];
+            if (old >= 0 && !midi && (id >= UI_LOCKS || su_lock_of(id, was[64 * old + i]) == v)) *byte = was[64 * old + i];
             else *byte = (uint8_t)(v < 0 ? 0xff : n ? lfo_raw((id - P_LFO) % 8, v) : v);
          }
          ++slot;

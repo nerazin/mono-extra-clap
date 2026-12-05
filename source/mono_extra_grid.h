@@ -9,8 +9,16 @@ enum { GR_AMP = MT_TRIG_AMP, GR_FILT = MT_TRIG_FILT, GR_LFO = MT_TRIG_LFO, GR_OF
 _Static_assert(GR_ALL == 0x47 && GR_ANY == 0x4f, "the unit's trig bits");
 
 /* The pattern the keys edit: the one playing (0x22ef82), of the track in focus. */
-static MtPattern *gr_pat(const Extra *x) { return pat_shown(mx_tr(x, x->track)); }
-static void gr_changed(Extra *x, const char *what) { mt_ui_pattern_changed(&mx_tr(x, x->track)->plugin, what); }
+static MtPattern *gr_pat(const Extra *x) {
+   if (!x->midi) return pat_shown(mx_tr(x, x->track));
+   MtPattern *q = &x->mpat[x->track][mx_pattern_now(x)], *of = pat_shown(mx_tr(x, 0));   /* MIDI SEQ mode: the MIDI track's, with the pattern's length */
+   atomic_store_explicit(&q->length, (int8_t)pat_length(of), memory_order_relaxed);
+   atomic_store_explicit(&q->speed, (int8_t)pat_speed(of), memory_order_relaxed);
+   return q;
+}
+static void gr_changed(Extra *x, const char *what) {
+   if (x->midi) su_state_changed(mx_su(x), what); else mt_ui_pattern_changed(&mx_tr(x, x->track)->plugin, what);
+}
 static void gr_masks(MtPattern *q, int s, unsigned bits, bool on) {
    static const unsigned bit[UI_MASKS] = {GR_AMP, GR_FILT, GR_LFO, GR_OFF, GR_NONE};
    for (int m = 0; m < UI_MASKS; ++m) {

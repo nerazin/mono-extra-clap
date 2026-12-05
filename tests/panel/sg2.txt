@@ -1,0 +1,283 @@
+tap PATTERN
+tap KIT
+tap RIGHT
+tap RIGHT
+tap YES
+enc LEVEL 8
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 12
+tap RIGHT
+enc LEVEL 4
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 16
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap RIGHT
+tap YES
+tap TRIG2
+enc LEVEL 3
+tap NO
+tap NO
+tap NO
+tap UP
+tap UP
+tap PLAY
+echo t1
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t2
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t3
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t4
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t5
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t6
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t7
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t8
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t9
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t10
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t11
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t12
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t13
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t14
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t15
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t16
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t17
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t18
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t19
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t20
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t21
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+echo t22
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap PLAY
+echo play at end
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap STOP
+echo stop
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap PLAY
+echo play
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap PLAY
+echo pause
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap PLAY
+echo resume
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap STOP
+echo stop1
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4
+tap STOP
+echo stop2
+run 11025
+ram 2bdb9e 4
+ram 2bdbaa 4
+ram 2bdbae 4
+ram 2bda2e 4
+ram 2bc2a0 4
+ram 700000 4

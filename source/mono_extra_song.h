@@ -54,6 +54,7 @@ static void sg_apply(Extra *x, Super *u, int r, bool now) {
       if (on && !x->sg_mute[t] && u->track[t]->seq_nheld) su_deliver(u, m, m6_seq_off(&u->cpu, t, m, 0));
       x->sg_mute[t] = on;
       u->cpu.tr_song_track[t] = sg_s(x, r, R_TR + t);
+      x->sg_mtr[t] = sg_s(x, r, R_TR + SU_TRACKS + t);
    }
    atomic_store_explicit(&x->sg_midi, sg_b(x, r, R_MIDI) & 0x3f, memory_order_relaxed);
    u->cpu.tr_song = sg_s(x, r, R_TRN);
@@ -74,6 +75,7 @@ static void sg_free(Extra *x, Super *u) {
    atomic_store_explicit(&x->sg_midi, 0, memory_order_relaxed);
    u->cpu.tr_song = 0;
    memset(u->cpu.tr_song_track, 0, sizeof u->cpu.tr_song_track);
+   memset(x->sg_mtr, 0, sizeof x->sg_mtr);
    for (int t = 0; t < SU_TRACKS; ++t) m6_transpose(&u->cpu, t);
    if (atomic_load(&x->sg_state) == 1) atomic_store(&x->sg_state, 2);
 }

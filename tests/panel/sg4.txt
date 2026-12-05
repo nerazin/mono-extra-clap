@@ -1,0 +1,92 @@
+tap PATTERN
+tap KIT
+tap RIGHT
+tap RIGHT
+tap YES
+enc LEVEL 8
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 12
+tap RIGHT
+enc LEVEL 4
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 16
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap RIGHT
+tap YES
+tap TRIG2
+enc LEVEL 3
+tap NO
+tap NO
+tap NO
+tap UP
+tap UP
+tap KIT
+tap YES
+tap DOWN
+press FUNCTION
+tap REC
+release FUNCTION
+tap DOWN
+tap DOWN
+press FUNCTION
+tap STOP
+release FUNCTION
+echo pasted
+ram 7e26f8 120
+press FUNCTION
+tap STOP
+echo undone
+ram 7e26f8 120
+release FUNCTION
+tap UP
+press FUNCTION
+tap PLAY
+release FUNCTION
+echo cleared
+ram 7e26f8 120
+tap NO
+press FUNCTION
+tap REC
+tap PLAY
+echo active cleared
+ram 7e26e8 64
+tap PLAY
+echo active back
+ram 7e26e8 64
+release FUNCTION
+tap LEFT
+tap LEFT
+tap YES
+tap DOWN
+press FUNCTION
+tap STOP
+echo slot pasted
+ram 7e4c88 64
+tap PLAY
+echo slot cleared
+ram 7e4c88 64
+tap PLAY
+echo slot back
+ram 7e4c88 64
+release FUNCTION

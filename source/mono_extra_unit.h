@@ -12,7 +12,19 @@
 
 enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOTS = 24, MX_OUT = 512 };
 typedef struct { uint32_t time; uint8_t b[3], n; } MxOut;   /* a MIDI message out: its sample in the block, its bytes */
-enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI };   /* what the main thread asks of the audio thread */
+/* A MIDI track (mono_extra_mseq.h): its page's parameters, a pattern's settings for it, and how it stands while playing. */
+enum { MS_LEN, MS_VEL, MS_PB, MS_PCHG, MS_CC, MS_PARAMS = 8, MS_PAGE = 7 };
+enum { MS_TR, MS_SCALE, MS_KEY, MS_SET };
+typedef struct {
+   int8_t state[MS_PARAMS];   /* a lock that waits (its value), -2 a lock in force, -1 the kit's value (0x257d88) */
+   uint8_t cur[MS_PARAMS];    /* the locks in force */
+   int16_t sent[MS_PARAMS];   /* what was last sent, -1 nothing yet (0x259236) */
+   uint8_t on[128];           /* the notes sounding */
+   int len;                   /* clocks until they end, 0 none (0x26d058) */
+   int late;                  /* a step that waits for its swing, -1 none */
+   double late_at;
+} MsTrack;
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI, MXQ_MPARAM };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -57,7 +69,10 @@ typedef struct Extra {
    bool arp_moved;
    bool mute_small;                   /* MUTE: the window shrunk after a knob was turned */
    unsigned mute_wait;                /* mutes to switch when FUNCTION is let go: bits 0-5 the tracks, 8-13 the MIDI tracks */
-   uint8_t midi_mute;                 /* the MIDI tracks' mutes */
+   _Atomic uint8_t midi_mute;         /* the MIDI tracks' mutes (0x2bfeda) */
+   bool midi;                         /* MIDI SEQ mode (0x26b570): the keys and knobs are the six MIDI tracks' */
+   int track_other;                   /* the track in focus of the mode that is not on */
+   int page_norm;                     /* the data page before the mode was entered */
    int page_was;                      /* the data page before a DATA PAGE key went down */
    int ed_track;                      /* EDIT KIT: the track its cursors were set for */
    char name[17];                     /* the name being written, and its cursor */
@@ -65,6 +80,10 @@ typedef struct Extra {
    uint8_t kit_undo[MX_KIT_SIZE];     /* the UNDO KIT (0x7002e2), where it came from, whether there is one */
    uint8_t kit_undo_at;
    bool kit_undo_full;
+   /* the MIDI tracks (mono_extra_mseq.h) */
+   MtPattern (*mpat)[UI_PATTERNS];    /* their steps, [track][pattern] */
+   _Atomic uint64_t mswing[UI_PATTERNS][SU_TRACKS], mslide[UI_PATTERNS][SU_TRACKS];   /* a pattern's swing and slide tracks of them (+0x240, +0x210) */
+   _Atomic int8_t mset[UI_PATTERNS][SU_TRACKS][MS_SET];   /* a pattern's transpose, scale and key of each (+0x43a, +0x440, +0x446) */
    /* GLOBAL (mono_extra_global.h) */
    uint8_t glob[8][MX_SLOT];        /* the eight slots as the unit keeps them */
    int slot, g_at, leaf;              /* the slot in use (0x71629c), the GLOBAL window's cursor, the settings page open */
@@ -135,9 +154,14 @@ typedef struct Extra {
    int ss_n, mm_n;
    bool ss_wait, ss_start;            /* a countdown runs (0x2bd9f6); the sequencer is to start at the next clock (0x2bc2a0 = -1) */
    int64_t ss_fire, ss_origin, ss_again;   /* the clock the countdown ends at; the clock of the last start (0x2bc298 counts from it); the clock a sequence began anew at */
+   int ss_all;                        /* the transpose that waits, for the MIDI tracks */
    int ss_tr[SU_TRACKS];              /* the transposes that wait (0x2bda12) */
    int ss_pat, ss_of, ss_end, ss_at;  /* the pattern that waits (0x2bda2a, -1 none), its steps (end 0: the whole), where to begin anew (0x2bda4a, -1 play on) */
    bool parked;                       /* paused, and the tracks begin anew when it goes on */
+   /* audio thread: the MIDI tracks */
+   MsTrack ms[SU_TRACKS];
+   int sg_mtr[SU_TRACKS];             /* a song row's transposes of them (0x2bdf22) */
+   int ss_mtr;                        /* a played sequence's transpose (0x2bda4e) */
    /* audio thread: MIDI out (mono_extra_out.h) */
    MxOut mo[MX_OUT];
    int mo_n;
@@ -160,6 +184,7 @@ static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->
 #include "mono_extra_ui.h"
 #include "mono_extra_start.h"
 #include "mono_extra_out.h"
+#include "mono_extra_mseq.h"
 
 /* ---- the editor ------------------------------------------------------------------------------------------------ */
 
@@ -307,6 +332,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          su_note(u, u->cpu.base + (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f), M6_SRC_AUTO);
          x->panel_note = false;
          break;
+      case MXQ_MPARAM: u->frame = 0; ms_param(x, u, (int)(q >> 16 & 7) % SU_TRACKS, (int)(q >> 8 & 7)); break;   /* a knob of the MIDI page was turned */
       case MXQ_MIDI: u->frame = 0; mx_out(u, (q >> 16 & 0xf0) == 0xc0 || (q >> 16 & 0xf0) == 0xd0 ? 2 : 3, (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f)); break;
       case MXQ_PLAY:
          if (host) { x->apart = false; break; }
@@ -379,6 +405,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
    }
    if (x->run == 1 && !x->run_was && x->ch_on) x->ch_wait = 1;   /* a chain started: its next pattern waits once the first plays */
    mx_out_transport(x, u, stop_again);
+   if (x->run != 1 && x->run_was == 1) ms_stop(x, u);   /* the MIDI tracks' notes end with the playing */
    x->run_was = x->run;
    atomic_store_explicit(&x->ch_pub, x->ch_on ? x->ch_list[x->ch_at] : -1, memory_order_relaxed);
    atomic_store_explicit(&x->run_pub, x->run, memory_order_relaxed);
@@ -426,7 +453,8 @@ static clap_process_status mx_process(const clap_plugin_t *p, const clap_process
 }
 
 /* ---- state: "MXTR", a version, the size of the front end's part, that part; then Super's state. The part: a head, the
- * eight GLOBAL slots, the active song, then for each place of the song memory a byte, 1 with the song after it ------------- */
+ * eight GLOBAL slots, the active song, for each place of the song memory a byte, 1 with the song after it, then the
+ * MIDI tracks' records (mono_extra_mseq.h) ------------------------------------------------------------------------------ */
 
 enum { MX_STATE = 1, MX_HEAD = 16, MX_PART = MX_HEAD + 8 * MX_SLOT + SG_SIZE + SG_SLOTS };
 static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32_t context) {
@@ -435,6 +463,7 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    const int tempo = atomic_load(&x->tempo);
    uint32_t size = MX_PART;
    for (int i = 0; i < SG_SLOTS; ++i) if (x->songs[i][0] != 0xff) size += SG_SIZE;
+   size += ms_state_size(x);
    uint8_t *b = calloc(1, 8 + size);
    if (!b) return false;
    memcpy(b, "MXTR", 4);
@@ -455,6 +484,7 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    d[11] = (uint8_t)x->slot;
    d[12] = x->midi_mute;
    d[13] = (uint8_t)x->song_at;
+   d[14] = (uint8_t)x->midi;
    memcpy(d + MX_HEAD, x->glob, 8 * MX_SLOT);
    uint8_t *w = d + MX_HEAD + 8 * MX_SLOT;
    sg_out(x, w);
@@ -463,6 +493,7 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
       *w++ = x->songs[i][0] != 0xff;
       if (w[-1]) { memcpy(w, x->songs[i], SG_SIZE); w += SG_SIZE; }
    }
+   ms_state_put(x, w);
    const bool ok = put(st, b, 8 + size) && su_save_for(p, st, context);
    free(b);
    return ok;
@@ -489,7 +520,8 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
       const uint8_t has = at < size ? d[at++] : 2;
       if (has > 1 || (has && at + SG_SIZE > size)) whole = false; else if (has) at += SG_SIZE;
    }
-   if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 6 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 7 || d[12] > 0x3f
+   if (whole) whole = ms_state_whole(d + at, size - at);
+   if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 7 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 7 || d[12] > 0x3f
        || d[13] >= SG_SLOTS || !whole || !su_load_for(p, st, context)) { free(d); return false; }
    atomic_store(&x->master, d[0]);
 #ifndef MT_CHECK
@@ -519,8 +551,11 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
          memcpy(x->songs[i], has ? r : empty, SG_SIZE);
          if (has) r += SG_SIZE;
       }
+      ms_state_take(x, r);
    }
    x->song_at = d[13];
+   x->midi = d[14] & 1;
+   if (!x->midi && x->page > 6) x->page = 0;
    x->se_row = x->se_top = x->sm_row = x->sm_top = 0;
    mx_ask(x, MXQ_MODE, x->song, 0, 0);
    mx_ask(x, MXQ_SONG, 0, 0, 0);
@@ -578,7 +613,7 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       else if (a >= 0x7e39b8 && a < 0x7e39b8 + SG_SLOTS * SG_SIZE) out[i] = x->songs[(a - 0x7e39b8) / SG_SIZE][(a - 0x7e39b8) % SG_SIZE];
       else if (a >= 0x716ae4 && a < 0x716ae4 + UI_PATTERNS * MX_PATTERN_SIZE) {
          const int k = (int)((a - 0x716ae4) / MX_PATTERN_SIZE);
-         if (have != k) { su_pat_image(u, k, image); have = k; }
+         if (have != k) { su_pat_image(u, k, image); ms_image(x, k, image); have = k; }
          out[i] = image[(a - 0x716ae4) % MX_PATTERN_SIZE];
       }
    }
@@ -604,6 +639,7 @@ static void mx_destroy(const clap_plugin_t *p) {
 #endif
    su_destroy(p);
    cc_free(x);
+   free(x->mpat);
    free(x);
 }
 static const clap_plugin_t *mx_new(const clap_host_t *host) {
@@ -627,6 +663,15 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    atomic_init(&x->sg_jump, -1);
    atomic_init(&x->ch_pub, -1);
    x->ss_again = SS_NONE;
+   x->mpat = calloc(SU_TRACKS, sizeof *x->mpat);
+   if (!x->mpat) { su_destroy(p); free(x); return NULL; }
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      for (int k = 0; k < UI_PATTERNS; ++k) { pat_clear(&x->mpat[m][k]); atomic_init(&x->mswing[k][m], 0xaaaaaaaaull); }
+      memset(x->ms[m].state, -1, sizeof x->ms[m].state);
+      x->ms[m].state[6] = x->ms[m].state[7] = 0;   /* as the unit starts: CC 3 and CC 4 go out as 0 at a track's first trig, as if locked there (seen on it) */
+      for (int i = 0; i < MS_PARAMS; ++i) x->ms[m].sent[i] = -1;
+      x->ms[m].late = -1;
+   }
    x->ss_pat = x->ss_at = -1;
    x->first_trig = -1;
    atomic_init(&x->sg_pos, 0);

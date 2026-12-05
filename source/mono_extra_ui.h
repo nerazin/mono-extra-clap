@@ -211,6 +211,14 @@ static void fn_open(Extra *x, int w) {
 
 /* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
 
+/* MIDI SEQ mode's part of it (mono_extra_mseq.h) */
+static void ms_turn(Extra *x, int k, int clicks);
+static void ms_draw_cell(Extra *x, uint8_t *l, int k);
+static void ms_trig_play(Extra *x, int i, bool down);
+static void ms_mode(Extra *x, bool on);
+static int ms_ch(const Extra *x, int m);
+static uint8_t *ms_byte(Extra *x, int m, int i);
+
 /* A TRIG key as a key of the keyboard: sixteen semitones up from the TRIG OCTAVE's C, velocity 80, with FUNCTION 127,
  * on the track in focus (0x21c448). */
 static void mx_trig_play(Extra *x, int i, bool down) {
@@ -235,7 +243,8 @@ static void mx_main_button(Extra *x, int b, bool down) {
          else { mx_pattern(x, k); mx_ask(x, MXQ_UNCHAIN, 0, 0, 0); x->first_trig = i; }
       }
       else if ((x->rec & XR_GRID) || (!down && x->key_step[i] >= 0)) gr_trig(x, i, down);
-      else if ((x->rec & XR_STEP) && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
+      else if ((x->rec & XR_STEP) && !x->midi && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
+      else if (x->midi) ms_trig_play(x, i, down);
       else mx_trig_play(x, i, down);
       return;
    }
@@ -256,11 +265,13 @@ static void mx_main_button(Extra *x, int b, bool down) {
    if (!down) return;
    if (b >= XB_TRACK1 && b <= XB_TRACK6) {
       const int t = b - XB_TRACK1;
-      if (fn) mx_set(x, SU_MUTE + t, !mx_own(x, SU_MUTE + t)); else mx_focus(x, t);
+      if (x->midi) { if (fn) x->midi_mute ^= (uint8_t)(1u << t); else x->track = t; }
+      else if (fn) mx_set(x, SU_MUTE + t, !mx_own(x, SU_MUTE + t)); else mx_focus(x, t);
    }
-   else if (b >= XB_PAGE_SYN && b <= XB_PAGE_LFO3) x->page = b - XB_PAGE_SYN;
+   else if (b >= XB_PAGE_SYN && b <= XB_PAGE_LFO3) x->page = x->midi && b < XB_PAGE_SYN + 4 ? MS_PAGE : b - XB_PAGE_SYN;   /* MIDI SEQ mode: the four upper pages are the MIDI page */
    else if (b == XB_PAGE_NEXT || b == XB_PAGE_PREV) {
       if (x->down[XB_PAGE_NEXT] && x->down[XB_PAGE_PREV]) { x->page = x->page_was; fn_open(x, W_MENV); }   /* both: MULTI ENV, the page as it was */
+      else if (x->midi) { x->page_was = x->page; x->page = 4 + (x->page - 4 + (b == XB_PAGE_NEXT ? 1 : 3)) % 4; }   /* MIDI, LFO1, LFO2, LFO3 */
       else { x->page_was = x->page; x->page = b == XB_PAGE_NEXT ? (fn ? 6 : (x->page + 1) % 7) : fn ? 0 : (x->page + 6) % 7; }
    }
    else if (b == XB_BANKGROUP) { if (fn) fn_open(x, W_MUTE); else x->group ^= 1; }
@@ -270,7 +281,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
    else if (b == XB_KIT) { mx_win_shut(x); if (fn) { x->g_at = x->slot; mx_win_open(x, W_GLOBAL); } else mx_win_open(x, W_KIT); }   /* the menu opens where it was left (seen on the unit) */
    else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
-   else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
+   else if (b == XB_TRIGSEL) { if (fn) ms_mode(x, !x->midi); else { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); } }
    else if (b == XB_PATTERN) { if (fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY)); else song_mode(x, !x->song); }
 }
 static void mx_main_turn(Extra *x, int knob, int clicks) {
@@ -281,7 +292,9 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
       if ((int)lrint(mx_get(x, t, P_LEVEL)) != was) mx_cc_out(x, t, P_LEVEL);
       return;
    }
-   const int k = knob - XN_DATA_A, id = mx_param(x->page, k);
+   const int k = knob - XN_DATA_A;
+   if (x->page == MS_PAGE) { ms_turn(x, k, clicks); return; }
+   const int id = mx_param(x->page, k);
    const int at = x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
    if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
@@ -333,6 +346,7 @@ static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t
 }
 static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const Plugin *s = mx_tr(x, x->track);
+   if (x->page == MS_PAGE) { ms_draw_cell(x, l, k); return; }
    const int id = mx_param(x->page, k), x0 = 47 + 20 * (k & 3), cx = x0 + 10, top = x->song ? (k < 4 ? 2 : 18) : k < 4 ? 2 : 34, cy = k < 4 ? 22 : 53;
    if (hidden(s->machine, id)) return;
    char name[24], text[24];
@@ -395,7 +409,8 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    xd_dots_h(l, 31, 46, 8);
    for (int y = 11; y <= 29; y += 3) { xf_hline(l, 33, y, 2, 1); xf_hline(l, 43, y, 2, 1); }
    const int bar = (int)lround(value(s, P_LEVEL) * 18.0 / 127.0);
-   xf_fill(l, 37, 29 - bar, 4, bar, 1);
+   if (x->midi) { for (int y = 9; y <= 30; ++y) for (int px = 34; px <= 44; ++px) xf_pixel(l, px, y, (px + y) & 1); }   /* MIDI SEQ mode: the meter hatched over */
+   else xf_fill(l, 37, 29 - bar, 4, bar, 1);
    xd_dots_v(l, 47, 2, 30);
    xf_vline(l, 47, 32, 24, 1);
    /* the kit, the pattern, the machine */
@@ -434,7 +449,7 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
       xf_text(l, 7, 48, text, XF_FONT_WIDE, 1);
    }
    xf_fill(l, 0, 55, 48, 8, 1);
-   mx_machine_text(s->machine, text, sizeof text);
+   if (x->midi) snprintf(text, sizeof text, "MIDI CH:%d", ms_ch(x, x->track) + 1); else mx_machine_text(s->machine, text, sizeof text);
    xd_tiny(l, 2, 57, text, 0);
    /* the data page: eight knobs */
    if (x->song) xd_dots_h(l, 47, 127, 16); else { xd_dots_h(l, 47, 127, 10); xd_dots_h(l, 47, 127, 32); xd_dots_h(l, 47, 127, 41); }
@@ -464,12 +479,14 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    const int length = pat_length(&s->ui.pat[mx_pattern_now(x)]);
    for (int t = 0; t < SU_TRACKS; ++t) {
       const bool mute = su_value(u, SU_MUTE + t) >= 0.5;
-      out->led[XL_TRACK1 + t] = (uint8_t)(t == x->track ? (mute ? 3 : 2) : mute ? 0 : 1);
+      const bool off = x->midi ? x->midi_mute >> t & 1 : mute;
+      out->led[XL_TRACK1 + t] = (uint8_t)(t == x->track ? (off ? 3 : 2) : off ? 0 : 1);
    }
-   out->led[XL_PAGE_SYN + x->page] = 1;
+   if (x->midi) for (int i = 0; i < 4; ++i) out->led[XL_PAGE_SYN + i] = 1;   /* MIDI SEQ mode: the four upper ones, and an LFO's when its page shows */
+   if (x->page != MS_PAGE) out->led[XL_PAGE_SYN + x->page] = 1;
    out->led[x->group ? XL_BANK_EH : XL_BANK_AD] = 1;
    out->led[x->song ? XL_SONG : XL_PATTERN] = 1;
-   for (int i = 0; i < 3; ++i) out->led[XL_TRIGSEL_AMP + i] = x->trigsel == 3 || x->trigsel == i;
+   for (int i = 0; i < 3; ++i) out->led[XL_TRIGSEL_AMP + i] = !x->midi && (x->trigsel == 3 || x->trigsel == i);
    const bool beat = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 12.0;
    /* the track pages (0x21eaac): the ones the pattern has, or in recording the one the TRIG keys edit; the one playing flashes */
    for (int i = 0; i < 4; ++i) out->led[XL_SCALE1 + i] = x->rec & (XR_GRID | XR_STEP) ? i == x->spage : i < (length + 15) / 16;
@@ -487,8 +504,8 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    /* where the knobs stand */
    out->knob[XN_LEVEL] = (int8_t)lrint(value(s, P_LEVEL));
    for (int k = 0; k < 8; ++k) {
-      const int id = mx_param(x->page, k);
-      out->knob[XN_DATA_A + k] = (int8_t)(hidden(s->machine, id) ? -1 : lrint(value(s, id) * 127.0 / hi_of(id)));
+      const int id = mx_param(x->page < MS_PAGE ? x->page : 0, k);
+      out->knob[XN_DATA_A + k] = (int8_t)(x->page == MS_PAGE ? *ms_byte(x, x->track, k) & 127 : hidden(s->machine, id) ? -1 : lrint(value(s, id) * 127.0 / hi_of(id)));
    }
    out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
 }

@@ -1,0 +1,351 @@
+press BANKA
+press TRIG1
+press TRIG3
+release TRIG3
+press TRIG2
+release TRIG2
+release TRIG1
+release BANKA
+echo chained
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap PLAY
+run 11025
+echo t0
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t1
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t2
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t3
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t4
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t5
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t6
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t7
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t8
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t9
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t10
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t11
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t12
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t13
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t14
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t15
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t16
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t17
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t18
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t19
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t20
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t21
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t22
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t23
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t24
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t25
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t26
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t27
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t28
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo t29
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap STOP
+echo stop1
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap STOP
+echo stop2
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap PLAY
+press BANKA
+press TRIG4
+press TRIG5
+release TRIG5
+release TRIG4
+release BANKA
+echo live chain
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u0
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u1
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u2
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u3
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u4
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u5
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u6
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u7
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u8
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u9
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u10
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u11
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u12
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u13
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u14
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u15
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u16
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u17
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u18
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+run 11025
+echo u19
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap PATTERN
+echo song mode
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4
+tap PATTERN
+tap STOP
+echo end
+ram 2bda2e 4
+ram 2bda32 4
+ram 2bc2c4 4
+ram 2bc2a0 4

@@ -19,8 +19,9 @@ static bool ss_fix(const Super *u, int p, int t) { return atomic_load_explicit(&
 static void ss_env(Super *u, int command) { u->cpu.env = u->cpu.env_a = command; }
 /* The transposes that wait for the countdown's end (0x2bda12), and the ones set at once: word 34, and what the sequencer's
  * notes carry from then on (0x2bd9fa). p: the pattern whose FIX tracks stay. */
-static void ss_wait_tr(Extra *x, const Super *u, int p, int tr) { for (int t = 0; t < SU_TRACKS; ++t) x->ss_tr[t] = ss_fix(u, p, t) ? 0 : tr; }
+static void ss_wait_tr(Extra *x, const Super *u, int p, int tr) { x->ss_all = tr; for (int t = 0; t < SU_TRACKS; ++t) x->ss_tr[t] = ss_fix(u, p, t) ? 0 : tr; }
 static void ss_set_tr(Super *u, int p, int tr) {
+   u->extra->ss_mtr = tr;
    for (int t = 0; t < SU_TRACKS; ++t) {
       const int v = ss_fix(u, p, t) ? 0 : tr;
       u->cpu.trn[t] = v * 2048 / 12;
@@ -58,6 +59,7 @@ static void ss_begin(Extra *x, Super *u) {
 static void ss_apply(Extra *x, Super *u) {
    ss_env(u, 1);
    for (int t = 0; t < SU_TRACKS; ++t) { u->cpu.trn[t] = x->ss_tr[t] * 2048 / 12; u->cpu.seq_tr[t] = x->ss_tr[t]; }
+   x->ss_mtr = x->ss_all;
    if (x->ss_pat >= 0 && x->ss_pat != ss_lead(u)->seq.pat) {
       mx_pick(u, x->ss_pat);
       for (int t = 0; t < SU_TRACKS; ++t) { Plugin *s = u->track[t]; s->seq.pat = s->seq.next = x->ss_pat; pat_publish(s); }
@@ -94,6 +96,7 @@ static bool mx_restart(void *super, const Plugin *s, int64_t c) {
 static void ss_plain(Extra *x, Super *u) {
    ss_env(u, 3);
    memset(u->cpu.trn, 0, sizeof u->cpu.trn);
+   x->ss_mtr = 0;
    x->ss_origin = 0;
 }
 

@@ -1,0 +1,1040 @@
+tap KIT
+tap RIGHT
+tap RIGHT
+tap YES
+tap DOWN
+tap DOWN
+tap YES
+tap NO
+tap NO
+echo mode
+ram 7002de 2
+midi 96 3c 64
+run 1372
+echo a0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a6
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo a7
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 96 40 64
+run 1372
+echo b0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo b1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo b2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo b3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 40 00
+run 1372
+echo c0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo c1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo c2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo c3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 3c 00
+run 1372
+echo d0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo d1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo d2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo d3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 96 43 64
+run 1372
+echo e0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo e1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo e2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo e3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo e4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo e5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 43 00
+run 1372
+echo f0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo f1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+tap STOP
+echo stopped
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+tap KIT
+tap YES
+tap RIGHT
+tap DOWN
+tap DOWN
+tap DOWN
+tap YES
+tap NO
+tap NO
+echo timing
+ram 7002de 2
+midi 96 3c 64
+run 1372
+echo g0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo g1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo g2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo g3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo g4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo g5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 96 41 64
+run 1372
+echo h0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h6
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h7
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h8
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h9
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h10
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h11
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h12
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h13
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h14
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h15
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h16
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h17
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h18
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo h19
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 41 00
+run 1372
+echo i0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i6
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i7
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i8
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i9
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i10
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i11
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i12
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i13
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i14
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i15
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i16
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i17
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i18
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo i19
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 3c 00
+run 1372
+echo j0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo j1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo j2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo j3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+tap STOP
+tap KIT
+tap YES
+tap LEFT
+tap DOWN
+tap YES
+tap NO
+tap NO
+echo trnsp
+ram 7002de 2
+midi 96 3e 64
+run 1372
+echo k0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo k1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo k2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo k3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo k4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo k5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 96 45 64
+run 1372
+echo l0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l4
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l5
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l6
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l7
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l8
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l9
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l10
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l11
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l12
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l13
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l14
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l15
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l16
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l17
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l18
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo l19
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 45 00
+run 1372
+echo m0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo m1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo m2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo m3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+midi 86 3e 00
+run 1372
+echo n0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo n1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo n2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo n3
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+tap PLAY
+run 1372
+echo o0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo o1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo o2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+tap PLAY
+run 1372
+echo p0
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo p1
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+echo p2
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4
+run 2745
+run 1373
+tap STOP
+echo end
+ram 2bc2a0 4
+ram 2bda2e 4
+ram 2bc284 4
+ram 2bd9fa 4
+ram 2bda12 4
+ram 2c0166 4

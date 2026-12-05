@@ -612,6 +612,8 @@ static bool mx_song_end(void *super, const Plugin *s, int64_t c);
 static void mx_song_range(void *super, Plugin *s, int64_t c, bool placed);
 static void mx_pattern_began(void *super, const Plugin *s, int64_t c);   /* its pattern chain */
 static bool mx_restart(void *super, const Plugin *s, int64_t c);   /* a sequence started by a note (mono_extra_start.h) */
+static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step);   /* its MIDI tracks (mono_extra_mseq.h) */
+static void mx_ms_late(void *super, const Plugin *s, double pos);
 static int su_seq_pitch(void *super, const Plugin *s, int note);
 static double su_swing(void *super, const Plugin *s, int step);   /* how late the step runs, in steps */
 /* A note-on also sets KIT ASSIGN's KEY and VEL (0x246060). trigs: MIDI TRIGS' for a host's note, all three for the sequencer's. */
@@ -884,6 +886,7 @@ static void seq_run(Plugin *s, int64_t c, bool placed) {
    const double late = step >= 0 && s->super ? su_swing(s->super, s, step) : 0;
    if (late > 0) { s->swing_step = step; s->swing_at = (double)c + late * mt_clocks[s->seq.speed]; }
    else if (step >= 0) seq_step(s, step);
+   if (s->super) mx_ms_clock(s->super, s, c, step);
    for (int id = 0; id < MT_LOCKS; ++id) {   /* the slides move a clock: the knob's target, which the word follows by the slew (0x23ada6) */
       const int v = mt_slide_clock(&s->slide[id]);
       if (v >= 0) atomic_store_explicit(&s->ui.active[id], (int8_t)v, memory_order_relaxed);
@@ -901,6 +904,7 @@ static void seq_advance(Plugin *s, double pos, double frame) {
    const int64_t c = (int64_t)floor(pos);
    const bool running = s->seq_clock != SEQ_STOPPED;
    if (running && s->swing_step >= 0 && pos >= s->swing_at) { const int step = s->swing_step; s->swing_step = -1; seq_step(s, step); }
+   if (running && s->super) mx_ms_late(s->super, s, pos);
    if (running && s->seq_again) seq_run(s, s->seq_clock, true);
    if (running && c == s->seq_clock) return;
    if (running && c == s->seq_clock - 1 && (double)s->seq_clock - pos < SEQ_SLACK * frame) return;

@@ -1,0 +1,38 @@
+tap TRIG1
+echo trig
+midiout
+enc H 3
+echo knob H
+midiout
+enc LEVEL 2
+echo level
+midiout
+tap PAGENEXT
+enc A 2
+echo amp A
+midiout
+tap TRACK2
+enc A 1
+echo track2 amp A
+midiout
+tap PLAY
+run 22050
+echo play
+midiout
+tap PLAY
+echo pause
+midiout
+tap PLAY
+echo resume
+midiout
+tap STOP
+echo stop
+midiout
+tap STOP
+echo stop again
+midiout
+press BANKA
+tap TRIG3
+release BANKA
+echo pattern A03
+midiout
