@@ -156,7 +156,7 @@ static void mx_pattern_clear(uint8_t *b) {
    memset(b + XP_PITCH, 0xff, 6 * 64);
    b[XP_LENGTH] = 16;
    memset(b + XP_ARP_STEPS, 0x40, 6 * 16);
-   memset(b + XP_MIDI_ARP + 30, 0x40, 6 * 16 + 4);   /* the unit's clear writes four more than the six tracks' sixteen (seen on the unit, Mono Extra) */
+   memset(b + XP_MIDI_ARP + 30, 0x40, 6 * 16);
    memset(b + XP_LOCKS, 0xff, XP_LOCK_SLOTS * 64);
 }
 

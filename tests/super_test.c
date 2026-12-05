@@ -1323,6 +1323,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 16; i += 2) b[XP_PITCH + i] = 60;
       b[XP_SLOTS + 1] = 1 << 5;        /* its VOL locked, slot 0: 0 on step 3, the render's second note */
       b[XP_LOCKS + 2] = 0;
+      b[XP_LOCKS - 1] = 1;             /* one slot taken, as the unit counts them at +0x556 */
       b[XP_KIT] = 9;
       b[XP_TR_TRACK] = 12;
       b[XP_AMOUNT + 3] = 20;
