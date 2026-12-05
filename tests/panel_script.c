@@ -14,6 +14,7 @@
  *   get ID / set ID VALUE   a parameter
  *   level                   the peak of each output since the last one, in 24-bit units
  *   save FILE / load FILE   the state
+ *   ram ADDR LEN            the unit's memory as the plug-in keeps it (hex address; LEN decimal or 0x..)
  *   echo TEXT */
 #include <clap/clap.h>
 #include <dlfcn.h>
@@ -184,6 +185,20 @@ int main(int argc, char **argv) {
          if (!(a[0] == 's' ? state->save(p, &os) : state->load(p, &is))) DIE("%s failed", a);
          fclose(s);
          run(64);
+      }
+      else if (!strcmp(a, "ram")) {   /* as the lab's harness prints it: 32 bytes a line, ?? where the plug-in has nothing */
+         unsigned long addr = strtoul(b, NULL, 16), len = 0;
+         char l2[64] = "";
+         sscanf(rest, "%*s %63s", l2);
+         len = strtoul(l2, NULL, 0);
+         static int16_t m[0x2000];
+         if (len > 0x2000) len = 0x2000;
+         px->memory(p, (uint32_t)addr, (uint32_t)len, m);
+         for (unsigned long i = 0; i < len; ++i) {
+            if (i % 32 == 0) printf("%s%08lx:", i ? "\n" : "", addr + i);
+            if (m[i] < 0) printf(" ??"); else printf(" %02x", m[i]);
+         }
+         if (len) putchar('\n');
       }
       else if (!strcmp(a, "echo")) fputs(rest + (*rest == ' '), stdout);
       else DIE("what is: %s", line);

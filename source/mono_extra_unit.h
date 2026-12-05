@@ -33,6 +33,19 @@ typedef struct Extra {
    double popup_until;                /* when a window that only shows something goes */
    double shown_until[8];             /* how long each DATA ENTRY knob's value is written under its dial */
    int8_t trig_key[16], trig_track[16];   /* the note each held TRIG key plays and on which track, -1 none */
+   /* GRID RECORDING (mono_extra_grid.h) */
+   uint64_t held, drop;               /* the steps TRIG keys hold (0x26b774), and those whose trig goes at the release (0x26b77c) */
+   int8_t key_step[16];               /* the step each TRIG key holds (0x26b784), -1 none */
+   int held_step;                     /* the step the knobs lock and the arrows move (0x2579f0), -1 none */
+   double held_since;                 /* when it was pressed: held 600 ms, its trig stays at the release */
+   int note_oct, note_n;              /* the note a new trig gets, the last one set (0x257a38, 0x26b7d8) */
+   int chord_at;                      /* the chord list's cursor (0x26b7dc): 0 the step's own note */
+   int spage;                         /* the track page the TRIG keys edit (0x26b870) */
+   bool scale_alone;                  /* SCALE went down by itself (0x26b87c): its release turns the page */
+   uint32_t keys_seen;                /* the host's notes looked at so far, and of which track */
+   int keys_track;
+   char msg[24];                      /* a message shown for a moment (0x2014d2) */
+   double msg_until;
    int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
    int taps;                          /* tap tempo: taps so far, when the last came, the intervals */
    double tap_at, tap[15];
@@ -74,6 +87,7 @@ static void mx_gui_destroy_(const clap_plugin_t *p) {
    if (x->gui) mx_gui_destroy(x->gui);
    x->gui = x->parent = NULL;
    x->hidden = false;
+   gr_let_go(x);
    for (int b = 0; b < XB_COUNT; ++b) mx_ui_button(p, b, false);   /* nobody is left to let go of them */
 }
 static bool mx_gui_get_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { const Extra *x = mx_of(p); *w = x->gui_w; *h = x->gui_h; return x->gui_w > 0; }
@@ -288,6 +302,9 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    x->song = d[10];
    atomic_store(&x->sync, d[11]);
    mx_win_shut(x);
+   gr_let_go(x);
+   x->rec = 0;
+   x->spage = 0;
    free(d);
    return true;
 }
@@ -295,6 +312,33 @@ static bool mx_save(const clap_plugin_t *p, const clap_ostream_t *st) { return m
 static bool mx_load(const clap_plugin_t *p, const clap_istream_t *st) { return mx_load_for(p, st, CLAP_STATE_CONTEXT_FOR_PROJECT); }
 static const clap_plugin_state_t mx_state = {mx_save, mx_load};
 static const clap_plugin_state_context_t mx_state_context = {mx_save_for, mx_load_for};
+
+/* ---- the unit's memory, for the lab's comparison (main thread) ---------------------------------------------------- */
+
+static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int16_t *out) {
+   Extra *x = mx_of(p);
+   Super *u = p->plugin_data;
+   static uint8_t image[MX_PATTERN_SIZE];
+   int have = -2;   /* the pattern in image, -1 the kit being played */
+   for (uint32_t i = 0; i < n; ++i) {
+      const uint32_t a = address + i;
+      out[i] = -1;
+      if (a >= 0x700000 && a < 0x700004) out[i] = (int16_t)((uint32_t)atomic_load(&x->tempo) >> (8 * (3 - (a - 0x700000))) & 0xff);
+      else if (a >= 0x700008 && a < 0x70000c) out[i] = (int16_t)(a == 0x70000b ? x->group : 0);
+      else if (a >= 0x700018 && a < 0x70001c) out[i] = (int16_t)(a == 0x70001b ? x->octave : 0);
+      else if (a >= 0x700028 && a < 0x700028 + MX_KIT_SIZE) {
+         if (have != -1) { su_kit_walk(u, u->kit_now, false); have = -1; }
+         out[i] = u->kit_now[a - 0x700028];
+      }
+      else if (a >= 0x70059c && a < 0x70059c + SU_KITS * MX_KIT_SIZE) { const uint32_t k = (a - 0x70059c) / MX_KIT_SIZE; if (u->kit_has[k]) out[i] = u->kit[k][(a - 0x70059c) % MX_KIT_SIZE]; }
+      else if (a >= 0x716ae4 && a < 0x716ae4 + UI_PATTERNS * MX_PATTERN_SIZE) {
+         const int k = (int)((a - 0x716ae4) / MX_PATTERN_SIZE);
+         if (have != k) { su_pat_image(u, k, image); have = k; }
+         out[i] = image[(a - 0x716ae4) % MX_PATTERN_SIZE];
+      }
+   }
+}
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
@@ -324,11 +368,21 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    u->extra = x;
    x->p = p;
    atomic_init(&x->master, 127);
-   atomic_init(&x->tempo, 2880);
+   atomic_init(&x->tempo, 2893);   /* as the unit's EMPTY RESET leaves it: 120.5 */
    atomic_init(&x->sync, true);
    x->octave = 5;
    x->trigsel = 3;
+   x->note_oct = 4;
+   x->held_step = -1;
    memset(x->trig_key, -1, sizeof x->trig_key);
+   memset(x->key_step, -1, sizeof x->key_step);
+   /* The unit after its EMPTY RESET: a new kit (six GND SIN tracks at level 90), and in every pattern the swing track
+      a cleared pattern has, every second step of the first 32 (0x22d0b8). */
+   u->kit_now[0x1cd] = 1;                                 /* two details of the unit's own empty kit that no parameter reads */
+   memset(u->kit_now + XK_LEGATO, 0xff, 3);
+   su_kit_walk(u, u->kit_now, true);
+   atomic_store(&u->changed, false);
+   for (int k = 0; k < UI_PATTERNS; ++k) for (int t = 0; t < SU_TRACKS; ++t) atomic_store(&u->swing[k][t], 0xaaaaaaaaull);
    u->plugin.get_extension = mx_extension;
    u->plugin.destroy = mx_destroy;
    u->plugin.process = mx_process;

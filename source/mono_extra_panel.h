@@ -34,6 +34,10 @@ typedef struct {
    void (*panel)(const clap_plugin_t *p, double now, XPanel *out);
    bool (*held)(const clap_plugin_t *p, int button);
    int (*turns)(const clap_plugin_t *p, int knob);   /* the clicks a knob was turned by, in all, since the plug-in was made */
+   /* The unit's memory as the unit lays it out, where the plug-in keeps the same thing: n bytes from a main-CPU address
+      (the tempo 0x700000, the kit being played 0x700028, the kit memory 0x70059c, the patterns 0x716ae4). Each byte 0-255,
+      or -1 where there is nothing of the plug-in's. For the lab's comparison with the unit. */
+   void (*memory)(const clap_plugin_t *p, uint32_t address, uint32_t n, int16_t *out);
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */
