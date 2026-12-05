@@ -1,0 +1,82 @@
+tap REC
+tap TRIG1
+tap TRIG4
+press TRIG4
+run 30000
+enc H 5
+release TRIG4
+tap PAGENEXT
+press TRIG1
+run 30000
+enc A 3
+enc F 2
+release TRIG1
+echo made
+ram 716ae4 0x558
+press SCALE
+tap REC
+release SCALE
+tap TRACK3
+press SCALE
+tap STOP
+release SCALE
+echo page-pasted
+ram 716ae4 0x558
+press SCALE
+tap STOP
+release SCALE
+echo page-undone
+ram 716ae4 0x558
+press SCALE
+tap STOP
+release SCALE
+press SCALE
+tap PLAY
+release SCALE
+echo page-cleared
+ram 716ae4 0x558
+tap REC
+press FUNCTION
+tap REC
+release FUNCTION
+press BANKA
+tap TRIG2
+release BANKA
+press FUNCTION
+tap STOP
+release FUNCTION
+echo pattern-pasted
+ram 7184c4 0x558
+press FUNCTION
+tap STOP
+release FUNCTION
+echo pattern-undone
+ram 7184c4 0x558
+press FUNCTION
+tap STOP
+release FUNCTION
+press FUNCTION
+tap PLAY
+release FUNCTION
+echo pattern-cleared
+ram 7184c4 0x558
+press FUNCTION
+press REC
+run 70000
+tap DOWN
+tap DOWN
+tap UP
+release REC
+release FUNCTION
+run 20000
+tap TRACK5
+press FUNCTION
+press STOP
+run 70000
+tap UP
+tap UP
+tap DOWN
+release STOP
+release FUNCTION
+echo melody-pasted
+ram 7184c4 0x558

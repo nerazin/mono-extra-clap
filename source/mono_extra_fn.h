@@ -261,6 +261,20 @@ static void mute_leds(Extra *x, uint8_t *led) {
 
 static void scale_length(Extra *x, int n) {   /* all six tracks' (0x23d004): a page reached for the first time is filled from a lower one */
    n = n < 2 ? 2 : n > 64 ? 64 : n;
+   const int k = mx_pattern_now(x);
+   for (int at = pat_length(pat_shown(mx_tr(x, 0))); at != n;) {   /* the MIDI tracks' pages are filled the same way */
+      const int to = at + (n > at ? 1 : -1);
+      int src;
+      const int dst = mt_grow_page(at, to, &src);
+      for (int m = 0; m < SU_TRACKS && dst >= 0; ++m) {
+         MtPattern *q = &x->mpat[m][k];
+         if (!page_empty(q, dst)) continue;
+         pat_fill_page(q, src, dst);
+         atomic_fetch_or(&x->mswing[k][m], (atomic_load(&x->mswing[k][m]) >> (16 * src) & 0xffff) << (16 * dst));
+         atomic_fetch_or(&x->mslide[k][m], (atomic_load(&x->mslide[k][m]) >> (16 * src) & 0xffff) << (16 * dst));
+      }
+      at = to;
+   }
    for (int t = 0; t < SU_TRACKS; ++t) mt_ui_set_length(&mx_tr(x, t)->plugin, n);
    atomic_store(&mx_su(x)->scale_fresh, true);
    if (x->spage > (n - 1) / 16) x->spage = 0;

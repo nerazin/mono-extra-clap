@@ -1056,6 +1056,15 @@ static bool su_slide(void *super, const Plugin *s, int step, int *amount, uint64
    *swing = atomic_load_explicit(&u->swing[k][t], memory_order_relaxed);
    return atomic_load_explicit(&u->slide[k][t], memory_order_relaxed) >> step & 1;
 }
+/* Mono Extra: a track's page was filled from a lower one as the pattern grew (0x23cb3a): the page's steps of its swing
+ * and slide tracks are ORed in too (seen on the unit). */
+static void su_page_filled(void *super, const Plugin *s, int src, int dst) {
+   Super *u = super;
+   const int k = atomic_load_explicit(&s->ui.cur, memory_order_relaxed), t = s->base / SU_STRIDE;
+   if (!u->extra) return;
+   atomic_fetch_or(&u->swing[k][t], (atomic_load(&u->swing[k][t]) >> (16 * src) & 0xffff) << (16 * dst));
+   atomic_fetch_or(&u->slide[k][t], (atomic_load(&u->slide[k][t]) >> (16 * src) & 0xffff) << (16 * dst));
+}
 static int su_seq_pitch(void *super, const Plugin *s, int note) { return m6_moved(&((Super *)super)->cpu, s->base / SU_STRIDE, note); }
 static bool mx_song_muted(const Super *u, int t);   /* Mono Extra: a song row's mutes (mono_extra_song.h) */
 static bool su_muted(void *super, const Plugin *s) { return ((Super *)super)->cpu.mute[s->base / SU_STRIDE] != 0 || mx_song_muted(super, s->base / SU_STRIDE); }

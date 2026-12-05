@@ -1,0 +1,5 @@
+ram 700000 4
+ram 70001b 1
+ram 700028 0x2ba
+ram 716ae4 0x558
+leds

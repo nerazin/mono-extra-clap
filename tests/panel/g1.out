@@ -1,0 +1,154 @@
+00700033: 5a 5a 5a 5a 5a 5a 00 00 00 00 00 00 00 40 00 00 40 40 40 40 40 00 00 7f 00 00 00 20 40 40 40 40
+00700053: 00 40 40 1c 00 7f 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 06 64
+00700073: 40 00 00 00 00 00 00 00 7f 7f 00 00 00 00 00 00 00 00 00 00 00 40 00 00 40 40 40 40 40 00 00 7f
+00700093: 00 00 00 20 40 40 40 40 00 40 40 1c 00 7f 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 00 40
+007000b3: 00 00 01 40 00 00 06 64 40 00 00 00 00 00 00 00 7f 7f 00 00 00 00 00 00 00 00 00 00 00 40 00 00
+007000d3: 40 40 40 40 40 00 00 7f 00 00 00 20 40 40 40 40 00 40 40 1c 00 7f 00 40 00 00 01 40 00 00 00 40
+007000f3: 00 00 01 40 00 00 00 40 00 00 01 40 00 00 06 64 40 00 00 00 00 00 00 00 7f 7f 00 00 00 00 00 00
+00700113: 00 00 00 00 00 40 00 00 40 40 40 40 40 00 00 7f 00 00 00 20 40 40 40 40 00 40 40 1c 00 7f 00 40
+00700133: 00 00 01 40 00 00 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 06 64 40 00 00 00 00 00 00 00
+00700153: 7f 7f 00 00 00 00 00 00 00 00 00 00 00 40 00 00 40 40 40 40 40 00 00 7f 00 00 00 20 40 40 40 40
+00700173: 00 40 40 1c 00 7f 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 06 64
+00700193: 40 00 00 00 00 00 00 00 7f 7f 00 00 00 00 00 00 00 00 00 00 00 40 00 00 40 40 40 40 40 00 00 7f
+007001b3: 00 00 00 20 40 40 40 40 00 40 40 1c 00 7f 00 40 00 00 01 40 00 00 00 40 00 00 01 40 00 00 00 40
+007001d3: 00 00 01 40 00 00 06 64 40 00 00 00 00 00 00 00 7f 7f 00 00 00 00 01 01 01 01 01 01 01 01 01 01
+007001f3: 01 01 01 00 01 3f 00 00 00 00 00 03 00 03 00 02 00 01 00 00 00 00 00 03 00 03 00 02 00 01 00 00
+00700213: 00 00 00 03 00 03 00 02 00 01 00 00 00 00 00 03 00 03 00 02 00 01 00 00 00 00 00 03 00 03 00 02
+00700233: 00 01 00 00 00 00 00 03 00 03 00 02 00 01 00 01 00 01 00 01 00 00 00 05 00 00 00 01 00 01 00 01
+00700253: 00 00 00 05 00 00 00 01 00 01 00 01 00 00 00 05 00 00 00 01 00 01 00 01 00 00 00 05 00 00 00 01
+00700273: 00 01 00 01 00 00 00 05 00 00 00 01 00 01 00 01 00 00 00 05 00 00 00 3f 00 c1 00 c1 00 3f 00 00
+00700293: 00 00 00 3f 00 c1 00 c1 00 3f 00 00 00 00 00 3f 00 c1 00 c1 00 3f 00 00 00 00 00 3f 00 c1 00 c1
+007002b3: 00 3f 00 00 00 00 00 3f 00 c1 00 c1 00 3f 00 00 00 00 00 3f 00 c1 00 c1 00 3f 00 00 00 00 00 3f
+007002d3: 3f 3f ff ff ff ff ff ff ff ff ff 00 00 3c 03
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC TEMPO PATTERN 
+00716ae4: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00
+00716b24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b44: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ba4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716bc4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716be4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c04: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c44: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ca4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716cc4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716ce4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d24: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716d44: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d84: 00 00 00 00 30 ff ff ff 30 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716da4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716dc4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716de4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e04: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e24: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e44: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e64: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e84: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ea4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ec4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ee4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716f04: ff ff ff ff 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716f24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 05
+00716f44: 05 05 05 05 07 07 07 07 07 07 08 08 08 08 08 08 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f64: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f84: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716fa4: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+0071703b: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+0071705b: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 
+00716ae4: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00
+00716b24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b44: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ba4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716bc4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716be4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c04: 00 00 00 00 00 00 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00 00
+00716c44: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ca4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716cc4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716ce4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d24: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716d44: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d84: 00 00 00 00 30 ff ff ff 32 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716da4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716dc4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716de4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e04: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e24: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e44: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e64: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e84: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ea4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ec4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ee4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716f04: ff ff ff ff 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716f24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 05
+00716f44: 05 05 05 05 07 07 07 07 07 07 08 08 08 08 08 08 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f64: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f84: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716fa4: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red TRIG9:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG3:yellow TRIG5:red TRIG9:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG3:green TRIG5:red TRIG9:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC TEMPO PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red TRIG9:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red TRIG7:red TRIG9:red SYN PAGE1 TS-AMP A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:green TRIG5:red TRIG7:red TRIG9:red SYN PAGE1 TS-AMP A-D REC PATTERN 
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red TRIG5:red TRIG7:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC TEMPO PATTERN 
+00716ae4: 00 00 00 00 00 00 00 51 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 51 00 00 00 00 00 00 00 00
+00716b24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b44: 00 00 00 00 00 00 00 51 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716b84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ba4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716bc4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716be4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c04: 00 00 00 00 00 00 00 51 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00 00
+00716c44: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716c84: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716ca4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716cc4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716ce4: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d04: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d24: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa
+00716d44: 00 00 00 00 aa aa aa aa 00 00 00 00 aa aa aa aa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d64: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716d84: 00 00 00 00 30 ff ff ff 32 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716da4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716dc4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716de4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e04: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e24: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e44: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e64: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716e84: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ea4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ec4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716ee4: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+00716f04: ff ff ff ff 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00716f24: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 05
+00716f44: 05 05 05 05 07 07 07 07 07 07 08 08 08 08 08 08 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f64: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716f84: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+00716fa4: 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40 40
+0071703b: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+0071705b: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+007182dc: 66 04 68 04 00 00 00 00 00 00 00 00 00 00 00 00

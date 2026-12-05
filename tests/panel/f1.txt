@@ -1,0 +1,89 @@
+press FUNCTION
+tap BANKA
+release FUNCTION
+enc A 8
+enc B 4
+enc C 12
+enc D 8
+enc H 40
+enc LEVEL 12
+tap RIGHT
+tap UP
+tap RIGHT
+tap DOWN
+tap TRIG3
+press TRIG5
+tap UP
+tap UP
+release TRIG5
+leds
+echo arp
+ram 716ae4 0x558
+tap TRACK2
+enc B 8
+press FUNCTION
+tap BANKB
+release FUNCTION
+enc A -12
+enc B 20
+tap UP
+tap UP
+tap RIGHT
+tap UP
+tap UP
+tap UP
+echo transpose
+ram 716ae4 0x558
+press FUNCTION
+tap BANKC
+release FUNCTION
+enc LEVEL 28
+tap UP
+tap TRIG1
+tap TRIG2
+tap TRIG5
+leds
+echo swing
+ram 716ae4 0x558
+press FUNCTION
+tap BANKD
+release FUNCTION
+tap TRIG1
+tap TRIG2
+tap TRIG5
+leds
+echo slide
+ram 716ae4 0x558
+tap NO
+press FUNCTION
+tap SCALE
+release FUNCTION
+enc LEVEL 16
+tap UP
+tap RIGHT
+tap UP
+tap RIGHT
+tap UP
+tap LEFT
+tap LEFT
+tap TRIG3
+tap SCALE
+echo scale
+ram 716ae4 0x558
+tap NO
+press FUNCTION
+tap BANKGROUP
+release FUNCTION
+tap TRIG2
+tap TRIG5
+leds
+tap NO
+press PAGENEXT
+press PAGEPREV
+release PAGENEXT
+release PAGEPREV
+enc A 12
+enc C -20
+enc H 9
+echo menv
+ram 700033 0x2af

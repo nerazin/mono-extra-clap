@@ -1,0 +1,47 @@
+press REC
+press PLAY
+release PLAY
+release REC
+leds
+run 9000
+midi 90 3c 64
+run 3000
+midi 80 3c 00
+run 9000
+midi 90 40 64
+midi 90 43 64
+run 2000
+midi 80 40 00
+midi 80 43 00
+run 40000
+ram 716ae4 0x130
+ram 716d88 0x40
+ram 717038 1
+ram 7182dc 8
+tap STOP
+leds
+press STOP
+press REC
+release REC
+release STOP
+leds
+midi 90 30 64
+run 3000
+midi 80 30 00
+run 3000
+midi 90 32 64
+midi 90 35 64
+run 3000
+midi 80 32 00
+midi 80 35 00
+run 3000
+tap NO
+tap YES
+tap LEFT
+leds
+ram 716ae4 0x130
+ram 716d88 0x40
+ram 717038 1
+ram 7182dc 8
+tap REC
+leds

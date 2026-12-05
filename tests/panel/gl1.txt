@@ -1,0 +1,84 @@
+ram 71629c 0x10c
+press FUNCTION
+tap KIT
+release FUNCTION
+tap RIGHT
+tap RIGHT
+tap DOWN
+tap YES
+tap YES
+tap RIGHT
+tap YES
+tap UP
+tap UP
+tap RIGHT
+tap LEFT
+tap LEFT
+tap NO
+tap DOWN
+tap YES
+tap UP
+tap YES
+echo audio
+ram 71629c 4
+ram 7168d0 0x108
+tap NO
+tap LEFT
+tap DOWN
+tap RIGHT
+tap YES
+tap RIGHT
+tap RIGHT
+tap DOWN
+tap LEFT
+tap DOWN
+tap LEFT
+tap DOWN
+tap DOWN
+tap LEFT
+echo chan
+ram 7168d0 0x108
+tap NO
+tap DOWN
+tap YES
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap RIGHT
+tap DOWN
+tap LEFT
+tap NO
+tap DOWN
+tap YES
+tap LEFT
+tap DOWN
+tap DOWN
+tap RIGHT
+tap RIGHT
+tap RIGHT
+echo out
+ram 7168d0 0x108
+tap NO
+tap DOWN
+tap YES
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap RIGHT
+tap RIGHT
+echo in
+ram 7168d5 2
+ram 7169cd 1
+tap NO
+tap DOWN
+tap DOWN
+tap YES
+tap RIGHT
+tap DOWN
+tap DOWN
+tap LEFT
+enc LEVEL -20
+echo mech
+ram 7169ce 4

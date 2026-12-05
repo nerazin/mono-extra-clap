@@ -1,0 +1,55 @@
+ram 700033 0x2af
+tap REC
+leds
+tap TRIG1
+tap TRIG5
+leds
+ram 716ae4 0x4d0
+ram 71703b 0x40
+press TRIG5
+run 40000
+tap RIGHT
+tap UP
+tap DOWN
+tap DOWN
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap YES
+release TRIG5
+run 3000
+leds
+ram 716ae4 0x4d0
+press TRIG9
+enc A 3
+run 3000
+release TRIG9
+run 3000
+leds
+press FUNCTION
+tap TRIG3
+release FUNCTION
+leds
+press FUNCTION
+tap TRIG3
+release FUNCTION
+leds
+press FUNCTION
+tap TRIG3
+release FUNCTION
+leds
+tap TRIGSEL
+tap TRIG7
+leds
+tap TRIG1
+leds
+tap TRIGSEL
+tap TRIGSEL
+tap TRIGSEL
+tap TRIG1
+tap TRIG7
+tap TRIG9
+leds
+ram 716ae4 0x4d0
+ram 71703b 0x40
+ram 7182dc 16

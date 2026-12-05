@@ -1,0 +1,85 @@
+tap KIT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap YES
+tap DOWN
+tap YES
+tap RIGHT
+tap UP
+tap RIGHT
+tap DOWN
+tap LEFT
+tap LEFT
+tap DOWN
+tap YES
+tap RIGHT
+tap DOWN
+tap DOWN
+echo multi
+ram 700033 0x2af
+tap NO
+tap DOWN
+tap YES
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap DOWN
+tap DOWN
+tap RIGHT
+tap TRACK4
+tap RIGHT
+echo trig
+ram 700033 0x2af
+tap NO
+tap LEFT
+tap YES
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc A 2
+enc B 1
+enc C 5
+enc E 3
+enc F 2
+enc G -7
+enc D 1
+enc H 1
+tap LEFT
+enc A 1
+enc C -3
+echo assign
+ram 700033 0x2af
+tap NO
+tap LEFT
+tap YES
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+tap RIGHT
+tap UP
+tap RIGHT
+tap UP
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap UP
+tap UP
+echo edit
+ram 700033 0x2af
+tap NO
+tap NO

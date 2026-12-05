@@ -1,0 +1,26 @@
+== trig
+90 3c 50
+90 3c 00
+== knob H
+b0 37 41
+b0 37 42
+b0 37 43
+== level
+b0 07 5b
+b0 07 5c
+== amp A
+b0 38 01
+b0 38 02
+== track2 amp A
+b1 38 01
+== play
+fa 00 00
+== pause
+fc 00 00
+== resume
+fb 00 00
+== stop
+fc 00 00
+== stop again
+fc 00 00
+== pattern A03

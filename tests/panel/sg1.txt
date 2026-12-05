@@ -1,0 +1,52 @@
+tap PATTERN
+ram 7e26e4 4
+ram 7e26e8 64
+ram 7e39b8 24
+tap KIT
+tap RIGHT
+tap RIGHT
+tap YES
+enc LEVEL 8
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 12
+tap RIGHT
+enc LEVEL 4
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+enc LEVEL 16
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc LEVEL -32
+tap RIGHT
+tap YES
+tap TRIG2
+enc LEVEL 3
+tap NO
+tap LEFT
+tap LEFT
+tap LEFT
+enc LEVEL 5
+tap YES
+tap RIGHT
+enc LEVEL -3
+tap NO
+echo rows
+ram 7e26f8 96

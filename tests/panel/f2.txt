@@ -1,0 +1,59 @@
+press FUNCTION
+tap SCALE
+release FUNCTION
+enc LEVEL 16
+ram 716f08 2
+tap UP
+ram 716f08 2
+tap RIGHT
+tap UP
+ram 716f08 2
+tap UP
+ram 716f08 2
+tap DOWN
+ram 716f08 2
+tap DOWN
+ram 716f08 2
+tap DOWN
+ram 716f08 2
+tap LEFT
+tap UP
+tap UP
+tap UP
+ram 716f08 2
+tap TRIG3
+ram 716f08 2
+tap SCALE
+ram 716f08 2
+tap SCALE
+ram 716f08 2
+tap TRIG9
+ram 716f08 2
+tap SCALE
+ram 716f08 2
+tap SCALE
+ram 716f08 2
+tap SCALE
+ram 716f08 2
+tap RIGHT
+tap DOWN
+ram 716f08 2
+tap RIGHT
+tap UP
+ram 716f08 2
+tap UP
+ram 716f08 2
+tap DOWN
+tap DOWN
+ram 716f08 2
+tap DOWN
+ram 716f08 2
+tap DOWN
+ram 716f08 2
+tap NO
+tap REC
+leds
+tap SCALE
+leds
+tap SCALE
+leds

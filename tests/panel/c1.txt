@@ -1,0 +1,84 @@
+tap REC
+tap TRIG1
+press TRIG1
+run 30000
+enc H 5
+tap RIGHT
+release TRIG1
+tap TRIG3
+echo placed
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+press TRIG1
+run 30000
+tap REC
+release TRIG1
+press TRIG5
+tap STOP
+release TRIG5
+echo pasted
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+press TRIG5
+run 30000
+tap STOP
+release TRIG5
+echo undone
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+press TRIG5
+run 30000
+tap STOP
+release TRIG5
+press TRIG5
+run 30000
+tap PLAY
+release TRIG5
+echo cleared
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+press FUNCTION
+tap REC
+release FUNCTION
+tap TRACK2
+press FUNCTION
+tap STOP
+release FUNCTION
+echo track
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+ram 716ae4 0x558
+press FUNCTION
+tap STOP
+release FUNCTION
+echo track-undo
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+tap TRACK1
+press FUNCTION
+tap PLAY
+release FUNCTION
+echo track-clear
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
+press FUNCTION
+tap PLAY
+release FUNCTION
+echo track-clear-undo
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40

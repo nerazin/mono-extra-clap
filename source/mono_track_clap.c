@@ -2064,6 +2064,18 @@ static bool page_empty(const MtPattern *q, int page) {
          if (atomic_load_explicit(&q->lock[t][i], memory_order_relaxed) >= 0) return false;
    return true;
 }
+/* A page filled from a lower one (0x23cb3a): the trigs are ORed in, the notes (a pitch, then its chord) and locks copied. */
+static void pat_fill_page(MtPattern *q, int src, int dst) {
+   for (int m = 0; m < UI_MASKS; ++m) atomic_fetch_or_explicit(&q->mask[m], (pat_mask(q, m) >> (16 * src) & 0xffff) << (16 * dst), memory_order_relaxed);
+   for (int t = 0; t < 16; ++t) {
+      uint8_t notes[1 + UI_CHORD];
+      step_notes(q, 16 * src + t, notes);
+      set_notes(q, 16 * dst + t, notes);
+      for (int i = 0; i < MT_LOCKS; ++i)
+         atomic_store_explicit(&q->lock[16 * dst + t][i], atomic_load_explicit(&q->lock[16 * src + t][i], memory_order_relaxed), memory_order_relaxed);
+   }
+}
+static void su_page_filled(void *super, const Plugin *s, int src, int dst);   /* Mono Extra: the track's swing and slide tracks go with it */
 void mt_ui_set_length(const clap_plugin_t *p, int length) {
    Plugin *s = p->plugin_data;
    MtPattern *q = pat_shown(s);
@@ -2073,15 +2085,9 @@ void mt_ui_set_length(const clap_plugin_t *p, int length) {
       const int to = old + (length > old ? 1 : -1);
       int src;
       const int dst = mt_grow_page(old, to, &src);
-      if (dst >= 0 && page_empty(q, dst)) {   /* 0x23cb3a: the trigs are ORed in, the notes (a pitch, then its chord) and locks copied */
-         for (int m = 0; m < UI_MASKS; ++m) atomic_fetch_or_explicit(&q->mask[m], (pat_mask(q, m) >> (16 * src) & 0xffff) << (16 * dst), memory_order_relaxed);
-         for (int t = 0; t < 16; ++t) {
-            uint8_t notes[1 + UI_CHORD];
-            step_notes(q, 16 * src + t, notes);
-            set_notes(q, 16 * dst + t, notes);
-            for (int i = 0; i < MT_LOCKS; ++i)
-               atomic_store_explicit(&q->lock[16 * dst + t][i], atomic_load_explicit(&q->lock[16 * src + t][i], memory_order_relaxed), memory_order_relaxed);
-         }
+      if (dst >= 0 && page_empty(q, dst)) {
+         pat_fill_page(q, src, dst);
+         if (s->super) su_page_filled(s->super, s, src, dst);
       }
       atomic_store_explicit(&q->length, (int8_t)to, memory_order_relaxed);
       old = to;

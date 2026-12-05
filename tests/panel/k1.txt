@@ -1,0 +1,37 @@
+tap KIT
+tap RIGHT
+tap DOWN
+tap UP
+tap YES
+tap DOWN
+tap DOWN
+tap YES
+tap UP
+tap RIGHT
+tap UP
+tap UP
+tap YES
+echo saved3
+ram 700028 11
+ram 700b10 16
+ram 700033 0x2af
+tap KIT
+tap LEFT
+tap YES
+tap DOWN
+tap DOWN
+tap DOWN
+tap YES
+echo loaded5
+ram 700028 11
+tap KIT
+tap YES
+tap UP
+tap UP
+tap UP
+tap UP
+tap UP
+tap UP
+tap YES
+echo undo
+ram 700028 11
