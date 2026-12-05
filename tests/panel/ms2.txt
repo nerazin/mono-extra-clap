@@ -1,0 +1,55 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+press TRIG1
+run 30000
+tap RIGHT
+tap RIGHT
+enc B 5
+enc E 9
+enc A -2
+release TRIG1
+echo step 0
+ram 716ba4 8
+ram 716c64 8
+ram 717036 2
+ram 717fbc 8
+ram 716d5f 1
+ram 71703a 2
+press TRIG3
+run 30000
+tap DOWN
+tap RIGHT
+tap RIGHT
+release TRIG3
+echo chord on step 2
+ram 717036 2
+ram 717fbc 12
+press FUNCTION
+tap TRIG5
+release FUNCTION
+echo note off step 4
+ram 716ba4 8
+ram 716bd4 8
+ram 716c64 8
+press TRIG7
+run 30000
+tap UP
+release TRIG7
+echo step 6
+ram 717fbc 12
+tap REC
+tap PLAY
+run 44100
+echo play
+midiout
+run 44100
+echo more
+midiout
+tap STOP
+echo stop
+midiout
+ram 716ba4 8
+ram 717036 2
+ram 717fbc 12

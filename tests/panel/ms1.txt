@@ -1,0 +1,48 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+leds
+tap TRIG2
+echo key
+midiout
+tap REC
+tap TRIG1
+tap TRIG5
+tap TRIG9
+tap REC
+echo masks
+ram 716ba4 8
+ram 716bd4 8
+ram 716c64 8
+ram 717036 2
+ram 717fbc 8
+enc B 3
+enc C 3
+enc D 3
+enc E 2
+echo knobs
+midiout
+ram 700071 8
+tap PLAY
+run 44100
+echo play 1 s
+midiout
+run 44100
+echo play 2 s
+midiout
+tap STOP
+echo stop
+midiout
+tap TRACK2
+enc E 1
+echo track 2
+midiout
+tap PAGENEXT
+leds
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+leds

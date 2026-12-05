@@ -136,6 +136,8 @@ static void cc_note_put(Extra *x, int s, const XNote *n) {
    for (int i = 0; i < MT_LOCKS; ++i) atomic_store_explicit(&p->lock[s][i], n->lock[i], memory_order_relaxed);
 }
 
+static void ms_image(const Extra *x, int k, uint8_t *b);   /* the MIDI tracks' part of a pattern (mono_extra_mseq.h) */
+static void ms_take(Extra *x, int k, const uint8_t *b);
 /* An object as it is now, into b; where: the step (NOTE), the track page (PAGE), the place in the memory (KIT, GLOBAL, SONG) or the row (SONG ROW). */
 static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    Super *u = mx_su(x);
@@ -152,7 +154,7 @@ static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    case XO_PAGE: case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
    case XO_MACHINE: cc_machine_get(x, t, (XMachine *)(void *)b); break;
    case XO_TRACK: cc_seq_get(x, t, &((XTrack *)(void *)b)->seq); cc_machine_get(x, t, &((XTrack *)(void *)b)->machine); break;
-   case XO_PATTERN: su_scene_sync(u); su_pat_image(u, k, b); break;
+   case XO_PATTERN: su_scene_sync(u); su_pat_image(u, k, b); ms_image(x, k, b); break;
    default:
       cc_seq_get(x, t, &q);
       if (o == XO_ARP) { memcpy(b, q.arp, SU_ARP_PER); memcpy(b + SU_ARP_PER, q.rhythm, 16); }
@@ -192,6 +194,7 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
       if (!u->pat_raw[k]) u->pat_raw[k] = malloc(MX_PATTERN_SIZE);
       if (u->pat_raw[k]) memcpy(u->pat_raw[k], b, MX_PATTERN_SIZE);
       su_pat_take(u, k, b);
+      ms_take(x, k, b);
       mx_told(u);
       break;
    default:

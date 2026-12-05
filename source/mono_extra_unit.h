@@ -14,12 +14,12 @@ enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOT
 typedef struct { uint32_t time; uint8_t b[3], n; } MxOut;   /* a MIDI message out: its sample in the block, its bytes */
 /* A MIDI track (mono_extra_mseq.h): its page's parameters, a pattern's settings for it, and how it stands while playing. */
 enum { MS_LEN, MS_VEL, MS_PB, MS_PCHG, MS_CC, MS_PARAMS = 8, MS_PAGE = 7 };
-enum { MS_TR, MS_SCALE, MS_KEY, MS_SET };
+enum { MS_TR, MS_SCALE, MS_KEY, MS_ARP, MS_RHYTHM = MS_ARP + 6, MS_SET = MS_RHYTHM + 16 };   /* MS_ARP + A_MODE .. A_LEN: its arpeggiator, as a track's is kept */
 typedef struct {
    int8_t state[MS_PARAMS];   /* a lock that waits (its value), -2 a lock in force, -1 the kit's value (0x257d88) */
    uint8_t cur[MS_PARAMS];    /* the locks in force */
    int16_t sent[MS_PARAMS];   /* what was last sent, -1 nothing yet (0x259236) */
-   uint8_t on[128];           /* the notes sounding */
+   uint8_t on[128];           /* the notes sounding: 1 on MIDI out, 2 in the arpeggiator's list */
    int len;                   /* clocks until they end, 0 none (0x26d058) */
    int late;                  /* a step that waits for its swing, -1 none */
    double late_at;
@@ -160,6 +160,8 @@ typedef struct Extra {
    bool parked;                       /* paused, and the tracks begin anew when it goes on */
    /* audio thread: the MIDI tracks */
    MsTrack ms[SU_TRACKS];
+   MonoSixHost *mcpu;                 /* their arpeggiators: the note handler's own, whose notes go out of MIDI */
+   int ms_pat;                        /* the pattern its settings were last taken for */
    int sg_mtr[SU_TRACKS];             /* a song row's transposes of them (0x2bdf22) */
    int ss_mtr;                        /* a played sequence's transpose (0x2bda4e) */
    /* audio thread: MIDI out (mono_extra_out.h) */
@@ -179,6 +181,8 @@ typedef struct Extra {
 } Extra;
 
 static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->extra; }
+/* A MIDI track's settings in a cleared pattern: no transpose; the arpeggiator off, at 16ths, over eight steps with no offset (0x22d0b8). */
+static const int8_t ms_def[MS_SET] = {[MS_ARP + A_SPD] = 5, [MS_ARP + A_LEN] = 7, [MS_RHYTHM] = 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64};
 
 #include "mono_extra_lcd.h"
 #include "mono_extra_ui.h"
@@ -640,6 +644,7 @@ static void mx_destroy(const clap_plugin_t *p) {
    su_destroy(p);
    cc_free(x);
    free(x->mpat);
+   free(x->mcpu);
    free(x);
 }
 static const clap_plugin_t *mx_new(const clap_host_t *host) {
@@ -664,9 +669,16 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    atomic_init(&x->ch_pub, -1);
    x->ss_again = SS_NONE;
    x->mpat = calloc(SU_TRACKS, sizeof *x->mpat);
-   if (!x->mpat) { su_destroy(p); free(x); return NULL; }
+   x->mcpu = malloc(sizeof *x->mcpu);
+   if (!x->mpat || !x->mcpu) { free(x->mpat); free(x->mcpu); su_destroy(p); free(x); return NULL; }
+   m6_host_reset(x->mcpu);
+   x->ms_pat = -1;
    for (int m = 0; m < SU_TRACKS; ++m) {
-      for (int k = 0; k < UI_PATTERNS; ++k) { pat_clear(&x->mpat[m][k]); atomic_init(&x->mswing[k][m], 0xaaaaaaaaull); }
+      for (int k = 0; k < UI_PATTERNS; ++k) {
+         pat_clear(&x->mpat[m][k]);
+         atomic_init(&x->mswing[k][m], 0xaaaaaaaaull);
+         for (int i = 0; i < MS_SET; ++i) atomic_init(&x->mset[k][m][i], ms_def[i]);
+      }
       memset(x->ms[m].state, -1, sizeof x->ms[m].state);
       x->ms[m].state[6] = x->ms[m].state[7] = 0;   /* as the unit starts: CC 3 and CC 4 go out as 0 at a track's first trig, as if locked there (seen on it) */
       for (int i = 0; i < MS_PARAMS; ++i) x->ms[m].sent[i] = -1;

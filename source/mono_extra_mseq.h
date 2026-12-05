@@ -21,10 +21,56 @@ static int mx_ms_lock(const Super *u, int k, int m, int i, int step) { return at
 
 /* ---- the playing, on the audio thread -------------------------------------------------------------------------------- */
 
+/* What the arpeggiators' handler says, out of MIDI: a note-on with the track's VEL, a note-off. */
+static void ms_deliver(Extra *x, Super *u, const M6Msg *msg, int n) {
+   for (int i = 0; i < n && i < M6_OUT; ++i) {
+      const int m = msg[i].track % SU_TRACKS;
+      if (msg[i].on > 1) continue;
+      const MsTrack *t = &x->ms[m];
+      mx_out(u, 3, 0x90 | ms_ch(x, m), msg[i].key & 127, msg[i].on ? (t->state[MS_VEL] == -2 ? t->cur[MS_VEL] : ms_kit(u, m, MS_VEL)) | 1 : 0);
+   }
+}
 static void ms_notes_off(Extra *x, Super *u, int m) {
    MsTrack *t = &x->ms[m];
-   for (int n = 0; n < 128; ++n) if (t->on[n]) { t->on[n] = 0; mx_out(u, 3, 0x90 | ms_ch(x, m), n, 0); }
+   M6Msg msg[M6_OUT];
+   int k = 0;
+   for (int n = 0; n < 128; ++n) {
+      if (t->on[n] == 1) mx_out(u, 3, 0x90 | ms_ch(x, m), n, 0);
+      else if (t->on[n] == 2) { k = m6_note(x->mcpu, m, n, 0, M6_SRC_SEQ, msg, k); if (k > M6_OUT - 8) { ms_deliver(x, u, msg, k); k = 0; } }
+      t->on[n] = 0;
+   }
+   ms_deliver(x, u, msg, k);
    t->len = 0;
+}
+/* The pattern's arpeggiator settings of the MIDI tracks into their handler, as the window's setter and a pattern's
+ * change put a track's there (0x232f54, 0x232ef6); then a clock of each that is on (0x231c4a).
+ * shortcut: the MIDI tracks' arpeggiators run the tracks' own code (0x232386), which the OS's 0x231c4a was read to
+ * resemble but was not compared with; compare them on the unit if they are found to differ. */
+static void ms_arp_tick(Super *u) {
+   Extra *x = u->extra;
+   if (!x) return;
+   MonoSixHost *c = x->mcpu;
+   M6Msg msg[M6_OUT];
+   int n = 0;
+   const int k = ss_lead(u)->seq.pat;
+   c->pattern = k;
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      M6ArpSet v = {0};
+      const _Atomic int8_t *a = x->mset[k][m] + MS_ARP;
+      v.mode = atomic_load_explicit(&a[A_MODE], memory_order_relaxed);
+      v.speed = atomic_load_explicit(&a[A_SPD], memory_order_relaxed);
+      v.play = (int8_t)(atomic_load_explicit(&a[A_PLAY], memory_order_relaxed) | atomic_load_explicit(&a[A_OJMP], memory_order_relaxed) << 3);
+      v.range = atomic_load_explicit(&a[A_RNGE], memory_order_relaxed);
+      v.length = (int8_t)(atomic_load_explicit(&a[A_LEN], memory_order_relaxed) + 1);
+      v.trigs = 7;
+      for (int i = 0; i < 16; ++i) v.step[i] = atomic_load_explicit(&x->mset[k][m][MS_RHYTHM + i], memory_order_relaxed);
+      if (memcmp(&v, &c->arp_set[k][m], sizeof v)) n = m6_arp_settings(c, m, &v, msg, n);
+      if (k != x->ms_pat) n = m6_arp_changed(c, m, msg, n);
+      if (c->arp[m].mode) n = m6_arp_clock(c, m, msg, n);
+      if (n > M6_OUT - 8) { ms_deliver(x, u, msg, n); n = 0; }
+   }
+   x->ms_pat = k;
+   ms_deliver(x, u, msg, n);
 }
 /* A parameter that is a message, sent when it is not what was last sent (0x2487d6); and all of them, as a trig sends them. */
 static void ms_param(Extra *x, Super *u, int m, int i) {
@@ -77,6 +123,14 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
          if (raw == UI_NO_PITCH) break;
          const int n = ms_moved(x, u, k, m, raw);
          if (n < 0) break;
+         if (x->mcpu->arp_set[k][m].mode) {   /* into the arpeggiator's list, which plays it */
+            M6Msg msg[M6_OUT];
+            const int div = x->mcpu->arp[m].div;   /* a MIDI track's arpeggiator counts on through a first note (seen on the unit: no note at the note's own clock) */
+            if (t->on[n] != 2) ms_deliver(x, u, msg, m6_note(x->mcpu, m, n, vel, M6_SRC_SEQ, msg, 0));
+            x->mcpu->arp[m].div = div;
+            t->on[n] = 2;
+            continue;
+         }
          if (t->on[n]) mx_out(u, 3, 0x90 | ms_ch(x, m), n, 0);   /* a note still sounding is let go first */
          mx_out(u, 3, 0x90 | ms_ch(x, m), n, vel);
          t->on[n] = 1;
@@ -87,7 +141,25 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
 }
 /* The sequencer stops or pauses: the notes end. A lock in force stays so until the track's next trig (seen on the unit). */
 static void ms_stop(Extra *x, Super *u) {
-   for (int m = 0; m < SU_TRACKS; ++m) { ms_notes_off(x, u, m); x->ms[m].late = -1; }
+   M6Msg msg[M6_OUT];
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      ms_notes_off(x, u, m);
+      x->ms[m].late = -1;
+      ms_deliver(x, u, msg, m6_arp_quiet(x->mcpu, m, msg, 0));   /* the arpeggiator as a stop leaves it (0x22fa14) */
+      m6_arp_reset(x->mcpu, m);
+   }
+}
+/* A note from outside on a MIDI track's channel (0x24c3fa): out again on that channel, or into the track's arpeggiator. */
+static bool ms_note_in(Super *u, int channel, int key, int vel) {
+   Extra *x = u->extra;
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      if (ms_ch(x, m) != channel) continue;
+      M6Msg msg[M6_OUT];
+      if (x->mcpu->arp_set[ss_lead(u)->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
+      else mx_out(u, 3, 0x90 | channel, key, vel);
+      return true;
+   }
+   return false;
 }
 /* Each clock of the first of the tracks (seq_run): the notes' lengths run down; step: the step that begins, -1 none.
  * A step in the track's swing track waits the pattern's amount, as a track's does. */
@@ -208,6 +280,16 @@ static void ms_image(const Extra *x, int k, uint8_t *b) {
             b[0x14d8 + 2 * n++ + 1] = (uint8_t)e;
          }
       }
+   for (int m = 0; m < SU_TRACKS; ++m) {   /* the transposes, then the arpeggiators (+0x4d0 PLAY and OJMP, MODE, RNGE, SPD, the rhythm track's length, the track) */
+      const _Atomic int8_t *a = x->mset[k][m] + MS_ARP;
+      for (int f = 0; f < 3; ++f) b[0x43a + 6 * f + m] = (uint8_t)atomic_load_explicit(&x->mset[k][m][f], memory_order_relaxed);
+      b[XP_MIDI_ARP + m] = (uint8_t)(atomic_load_explicit(&a[A_PLAY], memory_order_relaxed) | atomic_load_explicit(&a[A_OJMP], memory_order_relaxed) << 3);
+      b[XP_MIDI_ARP + 6 + m] = (uint8_t)atomic_load_explicit(&a[A_MODE], memory_order_relaxed);
+      b[XP_MIDI_ARP + 12 + m] = (uint8_t)atomic_load_explicit(&a[A_RNGE], memory_order_relaxed);
+      b[XP_MIDI_ARP + 18 + m] = (uint8_t)atomic_load_explicit(&a[A_SPD], memory_order_relaxed);
+      b[XP_MIDI_ARP + 24 + m] = (uint8_t)(atomic_load_explicit(&a[A_LEN], memory_order_relaxed) + 1);
+      for (int i = 0; i < 16; ++i) b[XP_MIDI_ARP + 30 + 16 * m + i] = (uint8_t)atomic_load_explicit(&x->mset[k][m][MS_RHYTHM + i], memory_order_relaxed);
+   }
    memset(b + 0x14d8 + 2 * n, 0xff, (size_t)(2 * (400 - n)));   /* the rest of the list, as the unit has it */
    b[0x552] = (uint8_t)(n >> 8);
    b[0x553] = (uint8_t)n;
@@ -219,7 +301,7 @@ enum { MS_RECORD = 2 + 8 * (UI_MASKS + 2) + MS_SET + MT_STEPS * (1 + UI_CHORD + 
 static bool ms_has(const Extra *x, int k, int m) {
    const MtPattern *q = &x->mpat[m][k];
    for (int i = 0; i < UI_MASKS; ++i) if (pat_mask(q, i)) return true;
-   for (int i = 0; i < MS_SET; ++i) if (atomic_load_explicit(&x->mset[k][m][i], memory_order_relaxed)) return true;
+   for (int i = 0; i < MS_SET; ++i) if (atomic_load_explicit(&x->mset[k][m][i], memory_order_relaxed) != ms_def[i]) return true;
    return atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed) != 0xaaaaaaaaull || atomic_load_explicit(&x->mslide[k][m], memory_order_relaxed) != 0;
 }
 static uint32_t ms_state_size(const Extra *x) {
@@ -263,7 +345,7 @@ static void ms_state_take(Extra *x, const uint8_t *r) {
          pat_clear(&x->mpat[m][k]);
          atomic_store(&x->mswing[k][m], 0xaaaaaaaaull);
          atomic_store(&x->mslide[k][m], 0);
-         for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], 0);
+         for (int i = 0; i < MS_SET; ++i) atomic_store(&x->mset[k][m][i], ms_def[i]);
       }
    for (; *r != 0xff; ) {
       const int k = r[0], m = r[1];
@@ -279,5 +361,42 @@ static void ms_state_take(Extra *x, const uint8_t *r) {
          for (int c = 0; c < UI_CHORD; ++c) atomic_store(&q->chord[s][c], *r++);
          for (int i = 0; i < MS_PARAMS; ++i) { const int8_t v = (int8_t)*r++; atomic_store(&q->lock[s][i], (int8_t)(v < 0 ? -1 : v)); }
       }
+   }
+}
+
+/* The reverse: a pattern's MIDI tracks out of its image (a pattern pasted or put back). A step keeps six notes. */
+static void ms_take(Extra *x, int k, const uint8_t *b) {
+   int slot = 0;
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      MtPattern *q = &x->mpat[m][k];
+      const uint64_t note = mx_mask(b + 0xc0 + 8 * m);
+      pat_clear(q);
+      for (int i = 0; i < 3; ++i) atomic_store(&q->mask[i], note);
+      atomic_store(&q->mask[3], mx_mask(b + 0xf0 + 8 * m));
+      atomic_store(&q->mask[4], mx_mask(b + 0x180 + 8 * m));
+      atomic_store(&x->mslide[k][m], mx_mask(b + 0x210 + 8 * m));
+      atomic_store(&x->mswing[k][m], mx_mask(b + XP_MIDI_SWING + 8 * m));
+      for (int f = 0; f < 3; ++f) atomic_store(&x->mset[k][m][f], (int8_t)b[0x43a + 6 * f + m]);
+      atomic_store(&x->mset[k][m][MS_ARP + A_PLAY], (int8_t)(b[XP_MIDI_ARP + m] & 7));
+      atomic_store(&x->mset[k][m][MS_ARP + A_OJMP], (int8_t)(b[XP_MIDI_ARP + m] >> 3 & 15));
+      atomic_store(&x->mset[k][m][MS_ARP + A_MODE], (int8_t)(b[XP_MIDI_ARP + 6 + m] & 3));
+      atomic_store(&x->mset[k][m][MS_ARP + A_RNGE], (int8_t)(b[XP_MIDI_ARP + 12 + m] & 15));
+      atomic_store(&x->mset[k][m][MS_ARP + A_SPD], (int8_t)(b[XP_MIDI_ARP + 18 + m] > 95 ? 95 : b[XP_MIDI_ARP + 18 + m]));
+      atomic_store(&x->mset[k][m][MS_ARP + A_LEN], (int8_t)((b[XP_MIDI_ARP + 24 + m] ? b[XP_MIDI_ARP + 24 + m] : 8) - 1));
+      for (int i = 0; i < 16; ++i) atomic_store(&x->mset[k][m][MS_RHYTHM + i], (int8_t)b[XP_MIDI_ARP + 30 + 16 * m + i]);
+      for (int id = 0; id < 64; ++id) {   /* the lock slots in the directory's order; the MIDI page's are bits 56-63 */
+         if (!(b[XP_SLOTS + 8 * m + id / 8] >> id % 8 & 1)) continue;
+         if (id >= 56 && slot < XP_LOCK_SLOTS)
+            for (int s = 0; s < MT_STEPS; ++s) { const uint8_t v = b[XP_LOCKS + 64 * slot + s]; atomic_store(&q->lock[s][id - 56], (int8_t)(v > 127 ? -1 : v)); }
+         ++slot;
+      }
+   }
+   const int n = b[0x552] << 8 | b[0x553];
+   for (int i = 0; i < n && i < 400; ++i) {
+      const int e = b[0x14d8 + 2 * i] << 8 | b[0x14d8 + 2 * i + 1], s = e & 63, m = e >> 6 & 7;
+      if (m >= SU_TRACKS) continue;
+      MtPattern *q = &x->mpat[m][k];
+      if (atomic_load(&q->pitch[s]) == UI_NO_PITCH) { atomic_store(&q->pitch[s], (uint8_t)(e >> 9)); continue; }
+      for (int c = 0; c < UI_CHORD; ++c) if (atomic_load(&q->chord[s][c]) == UI_NO_PITCH) { atomic_store(&q->chord[s][c], (uint8_t)(e >> 9)); break; }
    }
 }

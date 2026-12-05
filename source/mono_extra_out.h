@@ -37,9 +37,11 @@ static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
    return mode == 1;
 }
 /* A MIDI clock of the unit's own (its timer, 0x23ae4e). */
+static void ms_arp_tick(Super *u);   /* in mono_extra_mseq.h */
 static void mx_out_tick(Super *u) {
    Extra *x = u->extra;
    if (x && !x->follow && atomic_load_explicit(&x->out_clock, memory_order_relaxed)) mx_out(u, 1, 0xf8, 0, 0);
+   ms_arp_tick(u);   /* the MIDI tracks' arpeggiators count the same clocks */
 }
 /* The transport as it now stands against how it stood: start, continue and stop (0x23487a, 0x2389ca); and the pattern
  * asked for as a program change (0x233cf8), on the base channel or the one set. Once a block, before its samples. */

@@ -1,0 +1,55 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+press TRIG5
+run 30000
+tap RIGHT
+tap RIGHT
+release TRIG5
+tap REC
+press FUNCTION
+tap BANKB
+release FUNCTION
+enc A 8
+echo transpose
+ram 716f1e 18
+tap NO
+press FUNCTION
+tap BANKC
+release FUNCTION
+tap TRIG3
+enc LEVEL 40
+echo swing
+ram 716d24 8
+ram 716d54 4
+tap NO
+press FUNCTION
+tap BANKD
+release FUNCTION
+tap TRIG4
+echo slide
+ram 716cf4 8
+tap NO
+tap PLAY
+run 44100
+echo play transposed
+midiout
+tap STOP
+midiout
+press FUNCTION
+tap BANKA
+release FUNCTION
+enc B 4
+enc A -12
+echo arp
+ram 716fb4 30
+tap NO
+tap PLAY
+run 44100
+echo play arp
+midiout
+tap STOP
+echo stop
+midiout

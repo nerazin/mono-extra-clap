@@ -12,7 +12,7 @@ static int fn_steps(Extra *x, int knob, int clicks) {
 }
 static void fn_title(uint8_t *l, int x, int y, int w, int h, const char *name, int track) {
    char text[24];
-   if (track >= 0) snprintf(text, sizeof text, "%s T%d", name, track + 1); else snprintf(text, sizeof text, "%s", name);
+   if (track >= 0) snprintf(text, sizeof text, "%s %c%d", name, track >= 8 ? 'M' : 'T', track % 8 + 1); else snprintf(text, sizeof text, "%s", name);   /* from 8 up: a MIDI track */
    xd_window(l, x, y, w, h);
    xd_mid(l, 2 * x + w, y + 4, text, XF_FONT_WIDE, 1);
 }
@@ -23,14 +23,29 @@ static void fn_cell(uint8_t *l, int cx, int y, const char *head, const char *tex
    for (int j = -2; j <= 17; j += 2) { xf_pixel(l, cx - 10, y + j, 1); xf_pixel(l, cx + 10, y + j, 1); }
    xd_tiny_mid(l, 2 * cx, y + 10, text, 1);
 }
+static int fn_track(const Extra *x) { return x->midi ? x->track + 8 : x->track; }   /* for a window's title */
 static void fn_own(Extra *x, int k, int by) { mx_set(x, k, clamp(mx_own(x, k) + by, 0, su_hi(k))); }
 
 /* ---- ARPEGGIATOR: A SPD, B MODE, C PLAY, D RNGE, H OJMP, LEVEL the rhythm track's length; LEFT and RIGHT to the
  * three trig switches, UP and DOWN switch one; the TRIG keys switch the rhythm track's steps, and a held one's
  * offset is moved by UP and DOWN ------------------------------------------------------------------------------------ */
 
-static int8_t arp_step(Extra *x, int i) { return atomic_load(&mx_su(x)->rhythm[mx_pattern_now(x)][x->track][i]); }
+/* A setting of the arpeggiator in the window: a track's is SUPER's parameter, a MIDI track's the pattern's own byte
+ * (mono_extra_mseq.h), which has no trig switches. */
+static int ap_get(Extra *x, int f) {
+   return x->midi ? atomic_load(&x->mset[mx_pattern_now(x)][x->track][MS_ARP + f]) : mx_own(x, SU_ARP + SU_ARP_PER * x->track + f);
+}
+static void ap_add(Extra *x, int f, int by) {
+   static const int8_t hi[6] = {[A_MODE] = 3, [A_SPD] = 95, [A_PLAY] = 4, [A_OJMP] = 15, [A_RNGE] = 8, [A_LEN] = 15};
+   if (!x->midi) { fn_own(x, SU_ARP + SU_ARP_PER * x->track + f, by); return; }
+   atomic_store(&x->mset[mx_pattern_now(x)][x->track][MS_ARP + f], (int8_t)clamp(ap_get(x, f) + by, 0, hi[f]));
+   su_state_changed(mx_su(x), "Arpeggiator");
+}
+static int8_t arp_step(Extra *x, int i) {
+   return x->midi ? atomic_load(&x->mset[mx_pattern_now(x)][x->track][MS_RHYTHM + i]) : atomic_load(&mx_su(x)->rhythm[mx_pattern_now(x)][x->track][i]);
+}
 static void arp_step_set(Extra *x, int i, int v) {
+   if (x->midi) { atomic_store(&x->mset[mx_pattern_now(x)][x->track][MS_RHYTHM + i], (int8_t)v); su_state_changed(mx_su(x), "Arpeggiator"); return; }
    atomic_store(&mx_su(x)->rhythm[mx_pattern_now(x)][x->track][i], (int8_t)v);
    atomic_store(&mx_su(x)->scene_fresh, true);
    gr_changed(x, "Arpeggiator");
@@ -41,16 +56,18 @@ static void arp_draw(Extra *x, uint8_t *l) {
    const int t = x->track, a = SU_ARP + SU_ARP_PER * t, dx = x->arp_held >= 0 ? 8 : 0;   /* the window moves aside for a held step's offset */
    char text[12];
    su_scene_sync(mx_su(x));
-   fn_title(l, 15 + dx, 4, 98, 58, "ARPEGGIATOR", t);
-   snprintf(text, sizeof text, "X%d", mx_own(x, a + A_SPD) + 1);
+   fn_title(l, 15 + dx, 4, 98, 58, "ARPEGGIATOR", fn_track(x));
+   snprintf(text, sizeof text, "X%d", ap_get(x, A_SPD) + 1);
    fn_cell(l, 31 + dx, 19, "SPD", text);
-   fn_cell(l, 52 + dx, 19, "MODE", mode[mx_own(x, a + A_MODE)]);
-   fn_cell(l, 74 + dx, 19, "PLAY", play[mx_own(x, a + A_PLAY)]);
-   snprintf(text, sizeof text, "%dOCT", mx_own(x, a + A_RNGE) + 1);
+   fn_cell(l, 52 + dx, 19, "MODE", mode[ap_get(x, A_MODE)]);
+   fn_cell(l, 74 + dx, 19, "PLAY", play[ap_get(x, A_PLAY)]);
+   snprintf(text, sizeof text, "%dOCT", ap_get(x, A_RNGE) + 1);
    fn_cell(l, 96 + dx, 19, "RNGE", text);
-   xd_tiny(l, 20 + dx, 44, "TRIG:", 1);
-   for (int i = 0; i < 3; ++i) xd_value(l, 43 + dx + (29 * i + 1) / 2, 44, mx_own(x, a + A_TRIG + i) ? trig[i] : "---", i == x->col);
-   snprintf(text, sizeof text, "%d", mx_own(x, a + A_OJMP));
+   if (!x->midi) {
+      xd_tiny(l, 20 + dx, 44, "TRIG:", 1);
+      for (int i = 0; i < 3; ++i) xd_value(l, 43 + dx + (29 * i + 1) / 2, 44, mx_own(x, a + A_TRIG + i) ? trig[i] : "---", i == x->col);
+   }
+   snprintf(text, sizeof text, "%d", ap_get(x, A_OJMP));
    xd_tiny_mid(l, 2 * (97 + dx), 40, "OJMP", 1);
    xd_tiny_mid(l, 2 * (97 + dx), 49, text, 1);
    xd_helps(l, 2 * (55 + dx), 55, help, 4);
@@ -84,57 +101,71 @@ static bool arp_button(Extra *x, int b, bool down) {
       x->arp_moved = true;
       if (v >= 0) arp_step_set(x, x->arp_held, (int)clamp(v + (b == XB_UP ? 1 : -1), 0, 127));
    }
-   else mx_set(x, a + A_TRIG + x->col, b == XB_UP);   /* UP on, DOWN off */
+   else if (!x->midi) mx_set(x, a + A_TRIG + x->col, b == XB_UP);   /* UP on, DOWN off */
    return true;
 }
 static bool arp_turn(Extra *x, int knob, int clicks) {
    static const int8_t field[9] = {A_LEN, A_SPD, A_MODE, A_PLAY, A_RNGE, -1, -1, -1, A_OJMP};   /* LEVEL, then A to H */
    const int n = fn_steps(x, knob, clicks);
-   if (field[knob] >= 0 && n) fn_own(x, SU_ARP + SU_ARP_PER * x->track + field[knob], n);
+   if (field[knob] >= 0 && n) ap_add(x, field[knob], n);
    return true;
 }
 static void arp_leds(Extra *x, uint8_t *led) {   /* the rhythm track: green a step that plays, red one that rests */
-   const int n = mx_own(x, SU_ARP + SU_ARP_PER * x->track + A_LEN) + 1;
+   const int n = ap_get(x, A_LEN) + 1;
    for (int i = 0; i < 16 && i < n; ++i) led[XL_TRIG1 + i] = arp_step(x, i) < 0 ? 2 : 1;
 }
 
 /* ---- TRANSPOSE: A the track's, B the pattern's; SCALE and KEY with the arrows ------------------------------------- */
 
+/* The track's three settings (0 its transpose as the parameter has it, 64 none; 1 SCALE; 2 KEY): a track's are SUPER's
+ * parameters, a MIDI track's the pattern's own bytes (mono_extra_mseq.h). */
+static int tp_get(Extra *x, int f) {
+   static const int own[3] = {SU_TR_TRACK, SU_TR_SCALE, SU_TR_KEY};
+   if (!x->midi) return mx_own(x, own[f] + x->track);
+   return atomic_load(&x->mset[mx_pattern_now(x)][x->track][f]) + (f ? 0 : 64);
+}
+static void tp_set(Extra *x, int f, int v) {
+   static const int own[3] = {SU_TR_TRACK, SU_TR_SCALE, SU_TR_KEY};
+   v = (int)clamp(v, f ? 0 : 16, f == 0 ? 112 : f == 1 ? 3 : 11);
+   if (!x->midi) { mx_set(x, own[f] + x->track, v); return; }
+   atomic_store(&x->mset[mx_pattern_now(x)][x->track][f], (int8_t)(v - (f ? 0 : 64)));
+   su_state_changed(mx_su(x), "Transpose");
+}
+
 static void transpose_draw(Extra *x, uint8_t *l) {
    static const char *const scale[4] = {"---", "FIX", "MAJ", "MIN"}, *const key[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
    static const int help[2] = {XI_KNOBS, XI_ARROWS};
-   const int t = x->track, sc = mx_own(x, SU_TR_SCALE + t);
+   const int sc = tp_get(x, 1);
    char text[12];
    su_scene_sync(mx_su(x));
-   fn_title(l, 21, 4, 92, 58, "TRANSPOSE", t);
-   snprintf(text, sizeof text, "%d", mx_own(x, SU_TR_TRACK + t) - 64);
+   fn_title(l, 21, 4, 92, 58, "TRANSPOSE", fn_track(x));
+   snprintf(text, sizeof text, "%d", tp_get(x, 0) - 64);
    fn_cell(l, 53, 19, "TRACK", text);
    snprintf(text, sizeof text, "%d", mx_own(x, SU_TR) - 64);
    fn_cell(l, 75, 19, "PAT", text);
    xd_tiny(l, 28, 41, "SCALE:", 1);
    xd_value(l, 54, 41, scale[sc], x->col == 0);
    xd_tiny(l, 72, 41, "KEY:", 1);
-   if (sc >= 2) xd_value(l, 90, 41, key[mx_own(x, SU_TR_KEY + t)], x->col == 1);
+   if (sc >= 2) xd_value(l, 90, 41, key[tp_get(x, 2)], x->col == 1);
    xd_helps(l, 134, 54, help, 2);
 }
 static bool transpose_button(Extra *x, int b, bool down) {
-   const int t = x->track;
    if (win_track(x, b, down)) return true;
    if (b != XB_LEFT && b != XB_RIGHT && b != XB_UP && b != XB_DOWN && b != XB_YES && b != XB_NO) return false;
    if (!down) return true;
    const int by = b == XB_UP ? 1 : -1;
    if (b == XB_NO) mx_win_close(x);
    else if (b == XB_LEFT) x->col = 0;
-   else if (b == XB_RIGHT) { if (mx_own(x, SU_TR_SCALE + t) >= 2) x->col = 1; }   /* a key only for MAJ and MIN */
+   else if (b == XB_RIGHT) { if (tp_get(x, 1) >= 2) x->col = 1; }   /* a key only for MAJ and MIN */
    else if (b == XB_YES) return true;
-   else if (x->col == 0) { fn_own(x, SU_TR_SCALE + t, by); if (mx_own(x, SU_TR_SCALE + t) < 2) x->col = 0; }
-   else mx_set(x, SU_TR_KEY + t, (mx_own(x, SU_TR_KEY + t) + by + 12) % 12);   /* round the twelve */
+   else if (x->col == 0) { tp_set(x, 1, tp_get(x, 1) + by); if (tp_get(x, 1) < 2) x->col = 0; }
+   else tp_set(x, 2, (tp_get(x, 2) + by + 12) % 12);   /* round the twelve */
    return true;
 }
 static bool transpose_turn(Extra *x, int knob, int clicks) {
    if (knob != XN_DATA_A && knob != XN_DATA_A + 1) return false;
    const int n = fn_steps(x, knob, clicks);
-   if (n) fn_own(x, knob == XN_DATA_A ? SU_TR_TRACK + x->track : SU_TR, n);
+   if (n && knob == XN_DATA_A) tp_set(x, 0, tp_get(x, 0) + n); else if (n) fn_own(x, SU_TR, n);
    return true;
 }
 
@@ -145,14 +176,14 @@ static void swing_draw(Extra *x, uint8_t *l) {
    static const int help[3] = {XI_LEVEL, XI_ARROWS, XI_TRIGS};
    char text[8];
    su_scene_sync(mx_su(x));
-   fn_title(l, 34, 12, 66, 41, "SWING", x->track);
+   fn_title(l, 34, 12, 66, 41, "SWING", fn_track(x));
    snprintf(text, sizeof text, "%d%%", 50 + mx_own(x, SU_SWING));
    xd_mid(l, 134, 27, text, XF_FONT_HUGE, 1);
    xd_helps(l, 134, 44, help, 3);
 }
 static void slide_draw(Extra *x, uint8_t *l) {
    static const int help[1] = {XI_TRIGS};
-   fn_title(l, 36, 18, 61, 31, "SLIDE", x->track);
+   fn_title(l, 36, 18, 61, 31, "SLIDE", fn_track(x));
    xd_helps(l, 133, 38, help, 1);
 }
 static bool mask_button(Extra *x, int b, bool down) {   /* both windows */
@@ -160,7 +191,10 @@ static bool mask_button(Extra *x, int b, bool down) {   /* both windows */
    if (win_track(x, b, down)) return true;
    if (b >= XB_TRIG1 && b <= XB_TRIG16) {
       const int s = 16 * x->spage + b - XB_TRIG1;
-      if (down && s < pat_length(gr_pat(x))) mt_ui_track_toggle(&mx_tr(x, x->track)->plugin, swing, s);
+      if (down && s < pat_length(gr_pat(x))) {
+         if (x->midi) { atomic_fetch_xor(swing ? &x->mswing[mx_pattern_now(x)][x->track] : &x->mslide[mx_pattern_now(x)][x->track], 1ull << s); su_state_changed(mx_su(x), swing ? "Swing" : "Slide"); }
+         else mt_ui_track_toggle(&mx_tr(x, x->track)->plugin, swing, s);
+      }
       return true;
    }
    if (b == XB_SCALE && !x->down[XB_FUNCTION]) {
@@ -178,7 +212,8 @@ static bool swing_turn(Extra *x, int knob, int clicks) {
    return true;
 }
 static void mask_leds(Extra *x, uint8_t *led) {
-   const uint64_t m = mt_ui_track_mask(&mx_tr(x, x->track)->plugin, mx_top(x) == W_SWING);
+   const bool swing = mx_top(x) == W_SWING;
+   const uint64_t m = x->midi ? atomic_load(swing ? &x->mswing[mx_pattern_now(x)][x->track] : &x->mslide[mx_pattern_now(x)][x->track]) : mt_ui_track_mask(&mx_tr(x, x->track)->plugin, swing);
    for (int i = 0; i < 16; ++i) if (16 * x->spage + i < pat_length(gr_pat(x))) led[XL_TRIG1 + i] = m >> (16 * x->spage + i) & 1;
 }
 
