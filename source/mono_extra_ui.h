@@ -1,0 +1,354 @@
+/* mono_extra_ui.h - Mono Extra: the unit's interface. What its keys and knobs do and what its LCD and LEDs show, on
+ * the main thread. Part of mono_extra_unit.h. Addresses in comments are the main OS's (lab notes), where a routine
+ * was read or run there.
+ * SPDX-License-Identifier: GPL-3.0-only */
+
+/* ---- the engine, from the main thread --------------------------------------------------------------------------- */
+
+static Super *mx_su(const Extra *x) { return x->p->plugin_data; }
+static Plugin *mx_tr(const Extra *x, int t) { return mx_su(x)->track[t]; }
+static double mx_get(const Extra *x, int t, int id) { return value(mx_tr(x, t), id); }
+static void mx_put(Extra *x, int t, int id, double v) { mt_ui_set(&mx_tr(x, t)->plugin, id, v); }
+static int mx_own(const Extra *x, int k) { return (int)lrint(su_value(mx_su(x), k)); }
+static void mx_told(Super *u) {   /* a parameter of SUPER's own moved here: the host reads the values again */
+   atomic_store(&u->stale, true);
+   if (u->host->request_callback) u->host->request_callback(u->host);
+}
+static void mx_set(Extra *x, int k, double v) { Super *u = mx_su(x); su_set(u, k, v); mx_told(u); }
+/* Something for the audio thread to do: a note of the TRIG keys, the transport's keys. Lost if sixty-four wait. */
+static void mx_ask(Extra *x, int what, int a, int b, int c) {
+   const uint32_t head = atomic_load_explicit(&x->q_head, memory_order_relaxed);
+   if (head - atomic_load_explicit(&x->q_tail, memory_order_acquire) >= MX_QUEUE) return;
+   atomic_store_explicit(&x->q[head % MX_QUEUE], (uint32_t)what << 24 | (uint32_t)a << 16 | (uint32_t)b << 8 | (uint32_t)c, memory_order_relaxed);
+   atomic_store_explicit(&x->q_head, head + 1, memory_order_release);
+}
+
+static int mx_param(int page, int k) { return page < 4 ? 8 * page + k : P_LFO + 8 * (page - 4) + k; }   /* a data page's knob */
+static int mx_pattern_now(const Extra *x) { return atomic_load_explicit(&mx_tr(x, 0)->ui.cur, memory_order_relaxed); }
+static int mx_pattern_next(const Extra *x) { return atomic_load_explicit(&mx_tr(x, 0)->ui.next, memory_order_relaxed); }
+/* Pattern k is asked for: at once while stopped, at the playing one's end else (0x233cf8). Both dials in one move. */
+static void mx_pattern(Extra *x, int k) {
+   Super *u = mx_su(x);
+   if (mx_own(x, SU_PAT_BANK) != k / 16 && mx_own(x, SU_PAT_NUMBER) != k % 16) atomic_store_explicit(&u->value[SU_PAT_NUMBER], to_bits(k % 16), memory_order_relaxed);
+   mx_set(x, mx_own(x, SU_PAT_BANK) != k / 16 ? SU_PAT_BANK : SU_PAT_NUMBER, mx_own(x, SU_PAT_BANK) != k / 16 ? k / 16 : k % 16);
+}
+static void mx_focus(Extra *x, int t) {   /* the track in focus is the one the auto channel plays (0x224800) */
+   Super *u = mx_su(x);
+   x->track = t;
+   atomic_store_explicit(&u->value[SU_EDIT], to_bits(t), memory_order_relaxed);
+   u->shown = t;
+   mx_told(u);
+}
+
+/* ---- the tempo: a word of BPM x 24, shown with one decimal (0x22dff6, 0x22e076) ------------------------------------- */
+
+static int mx_tempo_word(int bpm, int tenth) {
+   if (bpm * 10 + tenth < 300) return 720;
+   if (bpm + (tenth + 9) / 10 >= 301) return 7200;
+   return (tenth * 23 + 4) / 9 + bpm * 24;
+}
+static void mx_tempo_shown(int word, int *bpm, int *tenth) { *bpm = word / 24; *tenth = ((word - 24 * *bpm) * 9 + 11) / 23; }
+static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 720 : word > 7200 ? 7200 : word); }
+
+/* ---- windows ------------------------------------------------------------------------------------------------------- */
+
+enum { W_NONE, W_OCTAVE, W_TEMPO, W_COUNT };
+typedef struct {
+   void (*draw)(Extra *x, uint8_t *lcd);
+   bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
+   bool (*turn)(Extra *x, int knob, int clicks);
+} XWin;
+static const XWin mx_win[W_COUNT];
+static int mx_top(const Extra *x) { return x->nwin ? x->win[x->nwin - 1] : W_NONE; }
+static void mx_win_open(Extra *x, int w) { if (x->nwin < MX_WINDOWS && mx_top(x) != w) x->win[x->nwin++] = w; }
+static void mx_win_close(Extra *x) { if (x->nwin) --x->nwin; }
+static void mx_win_shut(Extra *x) { x->nwin = 0; }
+
+/* TRIG OCTAVE: shown for a moment when UP or DOWN moved it. */
+static void octave_draw(Extra *x, uint8_t *l) {
+   char s[4];
+   static const int help[1] = {XI_ARROWS};
+   xd_window(l, 30, 10, 66, 40);
+   xd_mid(l, 126, 16, "TRIG OCTAVE", XF_FONT_WIDE, 1);
+   snprintf(s, sizeof s, "%d", x->octave);
+   xd_mid(l, 126, 26, s, XF_FONT_HUGE, 1);
+   xd_helps(l, 126, 41, help, 1);
+}
+static void octave_move(Extra *x, int by) {
+   x->octave = (int)clamp(x->octave + by, 1, 9);
+   if (mx_top(x) != W_OCTAVE) mx_win_open(x, W_OCTAVE);
+   x->popup_until = x->now + 1.0;
+}
+static bool octave_button(Extra *x, int b, bool down) {
+   if (b == XB_NO && down) { mx_win_close(x); return true; }
+   return false;   /* every other key is the screen's below, UP and DOWN among them */
+}
+
+/* TEMPO: LEVEL turns whole BPM, UP and DOWN tenths (0x22452c, 0x224416). */
+static void tempo_draw(Extra *x, uint8_t *l) {
+   char s[8];
+   int bpm, tenth;
+   static const int help[3] = {XI_LEVEL, XI_ARROWS, XI_FUNCTION};
+   mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+   xd_window(l, 30, 10, 66, 40);
+   xd_mid(l, 126, 16, "TEMPO", XF_FONT_WIDE, 1);
+   snprintf(s, sizeof s, "%d.%d", bpm, tenth);
+   xd_mid(l, 126, 26, s, XF_FONT_HUGE, 1);
+   xd_helps(l, 126, 41, help, 3);
+}
+static void tempo_step(Extra *x, int dbpm, int dtenth) {
+   int bpm, tenth;
+   mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+   tenth += dtenth;
+   bpm += dbpm + (tenth >= 10) - (tenth < 0);
+   tenth = (tenth + 10) % 10;
+   mx_tempo(x, mx_tempo_word(bpm, tenth));
+}
+static bool tempo_button(Extra *x, int b, bool down) {
+   if (!down) return b == XB_UP || b == XB_DOWN;
+   if (b == XB_UP) { tempo_step(x, 0, 1); return true; }
+   if (b == XB_DOWN) { tempo_step(x, 0, -1); return true; }
+   if (b == XB_NO || (b == XB_TEMPO && !x->down[XB_FUNCTION])) { mx_win_close(x); return true; }
+   return false;
+}
+static bool tempo_turn(Extra *x, int knob, int clicks) {
+   if (knob != XN_LEVEL) return false;
+   tempo_step(x, clicks, 0);
+   return true;
+}
+/* Tap tempo (0x231b36): from the third tap on, the tempo is the mean of the intervals tapped, up to fifteen of them. */
+static void tempo_tap(Extra *x) {
+   if (x->taps && x->now - x->tap_at > 2.0) x->taps = 0;   /* a tap long after the last begins anew */
+   if (x->taps) {
+      x->tap[(x->taps - 1) % 15] = x->now - x->tap_at;
+      const int n = x->taps < 15 ? x->taps : 15;
+      double sum = 0;
+      for (int i = 0; i < n; ++i) sum += x->tap[i];
+      if (x->taps >= 2 && sum > 0) mx_tempo(x, (int)lround(n * 24.0 * 60.0 / sum));
+   }
+   x->tap_at = x->now;
+   ++x->taps;
+}
+
+static const XWin mx_win[W_COUNT] = {
+   [W_OCTAVE] = {octave_draw, octave_button, NULL},
+   [W_TEMPO] = {tempo_draw, tempo_button, tempo_turn},
+};
+
+/* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
+
+/* A TRIG key as a key of the keyboard: sixteen semitones up from the TRIG OCTAVE's C, velocity 80, with FUNCTION 127,
+ * on the track in focus (0x21c448). */
+static void mx_trig_play(Extra *x, int i, bool down) {
+   if (down) {
+      x->trig_key[i] = (int8_t)clamp(12 * x->octave + i, 0, 127);
+      x->trig_track[i] = (int8_t)x->track;
+      mx_ask(x, MXQ_NOTE, x->track, x->trig_key[i], x->down[XB_FUNCTION] ? 127 : 80);
+   } else if (x->trig_key[i] >= 0) {
+      mx_ask(x, MXQ_NOTE, x->trig_track[i], x->trig_key[i], 0);
+      x->trig_key[i] = -1;
+   }
+}
+static void mx_main_button(Extra *x, int b, bool down) {
+   const bool fn = x->down[XB_FUNCTION];
+   if (b >= XB_TRIG1 && b <= XB_TRIG16) {
+      const int i = b - XB_TRIG1;
+      int bank = -1;
+      for (int k = 3; k >= 0; --k) if (x->down[XB_BANK_A + k]) bank = k;
+      if (down && bank >= 0) mx_pattern(x, 16 * (4 * x->group + bank) + i);   /* a BANK key held: the pattern */
+      else mx_trig_play(x, i, down);
+      return;
+   }
+   if (b == XB_LEFT || b == XB_RIGHT) {   /* the tempo a hundredth slower or faster while held */
+      /* shortcut: one step of 1%, where the unit ramps on towards 10% while the key stays down (0x2016f2): port the ramp when asked */
+      if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); mx_tempo(x, x->nudge_from * (b == XB_LEFT ? 990 : 1010) / 1000); }
+      else if (!down && x->nudge_from && !x->down[XB_LEFT] && !x->down[XB_RIGHT]) { mx_tempo(x, x->nudge_from); x->nudge_from = 0; }
+      return;
+   }
+   if (!down) return;
+   if (b >= XB_TRACK1 && b <= XB_TRACK6) {
+      const int t = b - XB_TRACK1;
+      if (fn) mx_set(x, SU_MUTE + t, !mx_own(x, SU_MUTE + t)); else mx_focus(x, t);
+   }
+   else if (b >= XB_PAGE_SYN && b <= XB_PAGE_LFO3) x->page = b - XB_PAGE_SYN;
+   else if (b == XB_PAGE_NEXT) x->page = fn ? 6 : (x->page + 1) % 7;
+   else if (b == XB_PAGE_PREV) x->page = fn ? 0 : (x->page + 6) % 7;
+   else if (b == XB_BANKGROUP && !fn) x->group ^= 1;
+   else if (b == XB_UP) octave_move(x, 1);
+   else if (b == XB_DOWN) octave_move(x, -1);
+   else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
+   else if (b == XB_PLAY && !fn) mx_ask(x, x->down[XB_STOP] ? MXQ_RESTART : MXQ_PLAY, 0, 0, 0);
+   else if (b == XB_STOP && !fn) mx_ask(x, MXQ_STOP, 0, 0, 0);
+   else if (b == XB_TRIGSEL && !fn) x->trigsel = (x->trigsel + 1) & 3;
+   else if (b == XB_PATTERN && fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY));
+}
+static void mx_main_turn(Extra *x, int knob, int clicks) {
+   const int t = x->track;
+   if (knob == XN_LEVEL) { mx_put(x, t, P_LEVEL, clamp(lrint(mx_get(x, t, P_LEVEL)) + clicks, 0, 127)); return; }
+   const int k = knob - XN_DATA_A, id = mx_param(x->page, k);
+   if (hidden(mx_tr(x, t)->machine, id)) return;
+   mx_put(x, t, id, clamp(lrint(mx_get(x, t, id)) + clicks, lo_of(id), hi_of(id)));
+   x->shown_until[k] = x->now + 3.0;
+}
+
+void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
+   Extra *x = mx_of(p);
+   if (b < 0 || b >= XB_COUNT || x->down[b] == down) return;
+   x->down[b] = down;
+   const int w = mx_top(x);
+   if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;
+   mx_main_button(x, b, down);
+}
+void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
+   Extra *x = mx_of(p);
+   if (knob < 0 || knob > XN_MASTER || !clicks) return;
+   x->turns[knob] += clicks;
+   if (knob == XN_MASTER) { atomic_store(&x->master, (int)clamp(atomic_load(&x->master) + clicks, 0, 127)); return; }
+   const int w = mx_top(x);
+   if (w && mx_win[w].turn && mx_win[w].turn(x, knob, clicks)) return;
+   mx_main_turn(x, knob, clicks);
+}
+bool mx_ui_held(const clap_plugin_t *p, int b) { return b >= 0 && b < XB_COUNT && mx_of(p)->down[b]; }
+int mx_ui_turns(const clap_plugin_t *p, int knob) { return knob >= 0 && knob <= XN_MASTER ? mx_of(p)->turns[knob] : 0; }
+
+/* ---- the main screen ------------------------------------------------------------------------------------------------ */
+
+/* A machine's name as the unit writes it: its family, an arrow, the machine. */
+static void mx_machine_text(int m, char *out, size_t cap) {
+   snprintf(out, cap, "%s", mt_ui_machine_name(m));
+   char *gap = strchr(out, ' ');
+   if (gap) *gap = (char)XD_ARROW;
+   if (!strncmp(out, "FM+", 3)) memmove(out + 2, out + 3, strlen(out + 3) + 1);   /* shortcut: FM+ as FM, there being no + in so narrow a box */
+}
+/* The unit's own text for a value: a list's entry, or the number its display gives. */
+static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t cap) {
+   if (list_field(id) >= 0 && list_field(id) != L_SPD) { text_for(s, id, v, 0, out, cap, true); return; }
+   const int n = (int)lrint(v);
+   if (bipolar(s->machine, id)) snprintf(out, cap, "%+d", n - 64); else snprintf(out, cap, "%d", n);
+   if (bipolar(s->machine, id) && n == 64) snprintf(out, cap, "0");
+}
+static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
+   const Plugin *s = mx_tr(x, x->track);
+   const int id = mx_param(x->page, k), x0 = 47 + 20 * (k & 3), cx = x0 + 10, top = k < 4 ? 2 : 34, cy = k < 4 ? 22 : 53;
+   if (hidden(s->machine, id)) return;
+   char name[24], text[24];
+   param_name(s->machine, id, name, sizeof name);
+   const char *last = strrchr(name, ' ');
+   xd_tiny_mid(l, 2 * cx, top, last ? last + 1 : name, 1);
+   const double v = value(s, id);
+   const int field = list_field(id);
+   mx_value_text(s, id, v, text, sizeof text);
+   if (field >= 0 && field != L_SPD && field != L_INTL && field != L_DPTH) {   /* a list: its picture, and the entry under it */
+      const int n = (int)lrint(v);
+      if (field == L_PAGE || field == L_DEST) xd_sheet(l, cx - 5, cy - 8, field == L_DEST);
+      else if (field == L_WAVE) xd_wave(l, cx - 6, cy - 7, n);
+      else xd_ball(l, cx, cy - (k < 4 ? 3 : 2), field == L_MULT ? 0 : n);
+      xd_tiny_mid(l, 2 * cx, cy + (k < 4 ? 4 : 5), text, 1);
+      return;
+   }
+   xf_pixel(l, cx, cy - 7, 1);
+   xd_dial(l, cx, cy, v * 127.0 / hi_of(id));
+   if (x->now < x->shown_until[k]) {
+      xf_fill(l, cx - 8, cy + 6, 17, 6, 0);
+      xd_tiny_mid(l, 2 * cx, cy + 7, text, 1);
+   }
+}
+static void mx_draw_main(Extra *x, uint8_t *l) {
+   const Super *u = mx_su(x);
+   const Plugin *s = mx_tr(x, x->track);
+   char text[32];
+   int bpm, tenth;
+   xf_frame(l, 0, 0, XLCD_W, XLCD_H, 1);
+   /* the tempo, the pattern's pages, the transport */
+   xf_vline(l, 30, 1, 30, 1);
+   if (atomic_load(&x->ext_pub)) xf_text(l, 5, 4, "EXT", XF_FONT_BOLD, 1);
+   else {
+      mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+      snprintf(text, sizeof text, "%3d", bpm);
+      xf_text(l, 5, 4, text, XF_FONT_BOLD, 1);
+      xf_pixel(l, 22, 11, 1);
+      snprintf(text, sizeof text, "%d", tenth);
+      xd_tiny(l, 24, 7, text, 1);
+   }
+   const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);
+   const int length = pat_length(&s->ui.pat[mx_pattern_now(x)]);
+   for (int i = 0; i < 4 && i < (length + 15) / 16; ++i) {
+      xf_frame(l, 4 + 6 * i, 14, 5, 3, 1);
+      if (run && step >= 0 && step / 16 == i) xf_hline(l, 5 + 6 * i, 15, 3, 1);
+   }
+   if (x->rec) xd_sign(l, 5, 21, XS_REC);
+   xd_sign(l, 21, 21, run == 1 ? XS_PLAY : run == 2 ? XS_PAUSE : XS_STOP);
+   /* the level of the track in focus */
+   xd_tiny(l, 33, 2, "LEV", 1);
+   xd_dots_h(l, 31, 46, 8);
+   for (int y = 11; y <= 29; y += 3) { xf_hline(l, 33, y, 2, 1); xf_hline(l, 43, y, 2, 1); }
+   const int bar = (int)lround(value(s, P_LEVEL) * 18.0 / 127.0);
+   xf_fill(l, 37, 29 - bar, 4, bar, 1);
+   xd_dots_v(l, 47, 2, 30);
+   xf_vline(l, 47, 32, 24, 1);
+   /* the kit, the pattern, the machine */
+   xf_fill(l, 2, 32, 44, 14, 1);
+   snprintf(text, sizeof text, "KIT:%02d", u->kit_at + 1);
+   xd_tiny_mid(l, 47, 34, text, 0);
+   memcpy(text, u->kit_now + XK_NAME, 11);
+   text[11] = 0;
+   if ((uint8_t)text[0] == 0xff) snprintf(text, sizeof text, "NEW KIT");
+   for (int i = (int)strlen(text) - 1; i >= 0 && text[i] == ' '; --i) text[i] = 0;
+   xd_tiny_mid(l, 47, 40, text, 0);
+   const int now = mx_pattern_now(x), next = mx_pattern_next(x);
+   if (next != now) {
+      snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
+      xf_text(l, 2, 48, text, XF_FONT_WIDE, 1);
+      for (int i = 0; i < 5; ++i) xf_hline(l, 23 - (i < 3 ? i : 4 - i), 48 + i, (i < 3 ? i : 4 - i) + 1, 1);
+      snprintf(text, sizeof text, "%c%02d", 'A' + next / 16, next % 16 + 1);
+      xf_text(l, 26, 48, text, XF_FONT_WIDE, 1);
+   } else {
+      for (int i = 0; i < 5; ++i) xf_hline(l, 3, 48 + i, i < 3 ? i + 1 : 5 - i, 1);
+      snprintf(text, sizeof text, "%c%02d", 'A' + now / 16, now % 16 + 1);
+      xf_text(l, 7, 48, text, XF_FONT_WIDE, 1);
+   }
+   xf_fill(l, 0, 55, 48, 8, 1);
+   mx_machine_text(s->machine, text, sizeof text);
+   xd_tiny(l, 2, 57, text, 0);
+   /* the data page: eight knobs */
+   xd_dots_h(l, 47, 127, 10);
+   xd_dots_h(l, 47, 127, 32);
+   xd_dots_h(l, 47, 127, 41);
+   for (int i = 1; i < 4; ++i) xd_dots_v(l, 47 + 20 * i, 2, 62);
+   for (int k = 0; k < 8; ++k) mx_draw_cell(x, l, k);
+}
+
+void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
+   Extra *x = mx_of(p);
+   const Super *u = mx_su(x);
+   const Plugin *s = mx_tr(x, x->track);
+   x->now = now;
+   if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
+   memset(out, 0, sizeof *out);
+   mx_draw_main(x, out->lcd);
+   for (int i = 0; i < x->nwin; ++i) mx_win[x->win[i]].draw(x, out->lcd);
+   /* the LEDs */
+   const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);
+   const double clock = atomic_load(&x->clock_pub);
+   const int length = pat_length(&s->ui.pat[mx_pattern_now(x)]);
+   for (int t = 0; t < SU_TRACKS; ++t) {
+      const bool mute = su_value(u, SU_MUTE + t) >= 0.5;
+      out->led[XL_TRACK1 + t] = (uint8_t)(t == x->track ? (mute ? 3 : 2) : mute ? 0 : 1);
+   }
+   out->led[XL_PAGE_SYN + x->page] = 1;
+   out->led[x->group ? XL_BANK_EH : XL_BANK_AD] = 1;
+   out->led[x->song ? XL_SONG : XL_PATTERN] = 1;
+   for (int i = 0; i < 3; ++i) out->led[XL_TRIGSEL_AMP + i] = x->trigsel == 3 || x->trigsel == i;
+   for (int i = 0; i < 4; ++i) out->led[XL_SCALE1 + i] = i < (length + 15) / 16 && !(run == 1 && step >= 0 && step / 16 == i);
+   if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
+   out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;
+   out->led[XL_REC] = x->rec != 0;
+   /* where the knobs stand */
+   out->knob[XN_LEVEL] = (int8_t)lrint(value(s, P_LEVEL));
+   for (int k = 0; k < 8; ++k) {
+      const int id = mx_param(x->page, k);
+      out->knob[XN_DATA_A + k] = (int8_t)(hidden(s->machine, id) ? -1 : lrint(value(s, id) * 127.0 / hi_of(id)));
+   }
+   out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
+}
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns};

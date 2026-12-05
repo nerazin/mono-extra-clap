@@ -1441,9 +1441,9 @@ static void unit_text(const Plugin *s, int id, double v, double by, char *out, u
    snprintf(out, cap, "%s (%s)", n, t);
 }
 /* by: the value of the parameter beside() names. */
-static void text_of(const Plugin *s, int id, double v, double by, char *out, uint32_t cap) {
+/* hide: the unit's own text alone (Mono Extra's LCD asks so whatever the setting). */
+static void text_for(const Plugin *s, int id, double v, double by, char *out, uint32_t cap, bool hide) {
    const int m = s->machine;
-   const bool hide = atomic_load_explicit(&precise_hidden, memory_order_relaxed);
    if (!hide && kind_of(s, id)) unit_text(s, id, v, by, out, cap);
    else if (list_field(id) >= 0) {
       const int k = (int)lrint(clamp(v, 0, hi_of(id)));
@@ -1484,6 +1484,7 @@ static void text_of(const Plugin *s, int id, double v, double by, char *out, uin
    else if (id == P_DTIM && !hide) echo_text(s, v, out, cap);
    else number_text(m, id, v, out, cap);
 }
+static void text_of(const Plugin *s, int id, double v, double by, char *out, uint32_t cap) { text_for(s, id, v, by, out, cap, atomic_load_explicit(&precise_hidden, memory_order_relaxed)); }
 static bool params_to_text(const clap_plugin_t *p, clap_id cid, double v, char *out, uint32_t cap) {
    const Plugin *s = p->plugin_data;
    if (cid >= NPARAM || !out || !cap || !isfinite(v)) return false;

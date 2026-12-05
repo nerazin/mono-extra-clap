@@ -2,12 +2,16 @@
  *
  * Part of mono_track_clap.c (included at its end). Mono Extra is Mono Super's plug-in (a Super: six tracks on the two
  * kernels, the note handler, the kit and pattern memory) with some of its entries replaced here: the editor is the
- * unit's panel (mono_extra_gui.m), the state has the front end's part before Super's, and the audio goes out hard
+ * unit's panel (mono_extra_gui.m) with the unit's interface behind it (mono_extra_ui.h), the transport is the unit's
+ * own unless the host's is followed, the state has the front end's part before Super's, and the audio goes out hard
  * clipped at 0 dBFS with MASTER VOLUME on the A/B pair after the clip.
  * SPDX-License-Identifier: GPL-3.0-only */
 
 #include "mono_extra_panel.h"
 #include "mono_extra_font.h"
+
+enum { MX_QUEUE = 64, MX_WINDOWS = 4 };
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -18,36 +22,37 @@ typedef struct Extra {
    uint32_t gui_w, gui_h;
    bool hidden;
    _Atomic int master;                /* MASTER VOLUME, 0-127 */
+   /* main thread: the unit's interface */
+   double now;                        /* the editor's clock at its last tick */
+   int track, page, group;            /* the track in focus, the data page 0-6, the bank group (0 A-D, 1 E-H) */
+   int octave;                        /* TRIG OCTAVE (0x70001b), 1-9 */
+   int trigsel;                       /* TRIG SELECT: 0 AMP, 1 FILT, 2 LFO, 3 all (0x2579e8) */
+   int rec;                           /* 0, 1 GRID, 2 LIVE, 3 STEP RECORDING */
+   bool song;                         /* song mode */
+   int win[MX_WINDOWS], nwin;         /* the windows open over the main screen, the last on top */
+   double popup_until;                /* when a window that only shows something goes */
+   double shown_until[8];             /* how long each DATA ENTRY knob's value is written under its dial */
+   int8_t trig_key[16], trig_track[16];   /* the note each held TRIG key plays and on which track, -1 none */
+   int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
+   int taps;                          /* tap tempo: taps so far, when the last came, the intervals */
+   double tap_at, tap[15];
+   /* between the threads */
+   _Atomic uint32_t q[MX_QUEUE], q_head, q_tail;   /* main to audio: notes and transport keys */
+   _Atomic int tempo;                 /* the unit's tempo, BPM x 24 (0x2bda82) */
+   _Atomic bool sync;                 /* GLOBAL > CONTROL IN: the host's transport and tempo are followed while it plays */
+   _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */
+   _Atomic bool ext_pub;              /* it follows the host now */
+   _Atomic double clock_pub;          /* MIDI clocks since the start */
+   /* audio thread: the transport */
+   int run;
+   double pos;                        /* MIDI clocks since the start */
+   bool follow, apart;                /* following the host; STOP was pressed while it played: stopped until it starts anew or PLAY */
 } Extra;
 
 static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->extra; }
 
-/* ---- the panel ------------------------------------------------------------------------------------------------- */
-
-void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
-   Extra *x = mx_of(p);
-   if (b < 0 || b >= XB_COUNT || x->down[b] == down) return;
-   x->down[b] = down;
-}
-void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
-   Extra *x = mx_of(p);
-   if (knob < 0 || knob > XN_MASTER) return;
-   x->turns[knob] += clicks;
-   if (knob == XN_MASTER) atomic_store(&x->master, (int)clamp(atomic_load(&x->master) + clicks, 0, 127));
-}
-bool mx_ui_held(const clap_plugin_t *p, int b) { return b >= 0 && b < XB_COUNT && mx_of(p)->down[b]; }
-void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
-   Extra *x = mx_of(p);
-   (void)now;
-   memset(out, 0, sizeof *out);
-   memset(out->knob, -1, sizeof out->knob);
-   out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
-   xf_text(out->lcd, 2, 2, "MONO EXTRA", XF_FONT_SMALL, 1);
-   for (int t = 0; t < 6; ++t) out->led[XL_TRACK1 + t] = x->down[XB_TRACK1 + t] ? 2 : 1;
-   for (int t = 0; t < 16; ++t) out->led[XL_TRIG1 + t] = x->down[XB_TRIG1 + t];
-}
-int mx_ui_turns(const clap_plugin_t *p, int knob) { return knob >= 0 && knob <= XN_MASTER ? mx_of(p)->turns[knob] : 0; }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns};
+#include "mono_extra_lcd.h"
+#include "mono_extra_ui.h"
 
 /* ---- the editor ------------------------------------------------------------------------------------------------ */
 
@@ -69,7 +74,7 @@ static void mx_gui_destroy_(const clap_plugin_t *p) {
    if (x->gui) mx_gui_destroy(x->gui);
    x->gui = x->parent = NULL;
    x->hidden = false;
-   memset(x->down, 0, sizeof x->down);   /* nobody is left to let go of them */
+   for (int b = 0; b < XB_COUNT; ++b) mx_ui_button(p, b, false);   /* nobody is left to let go of them */
 }
 static bool mx_gui_get_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { const Extra *x = mx_of(p); *w = x->gui_w; *h = x->gui_h; return x->gui_w > 0; }
 static bool mx_gui_hints(const clap_plugin_t *p, clap_gui_resize_hints_t *r) {
@@ -133,11 +138,85 @@ static const clap_plugin_gui_t mx_gui_ext = {
 };
 #endif
 
-/* ---- audio: hard clipped at 0 dBFS, MASTER VOLUME after the clip on A/B ------------------------------------------ */
+/* ---- the transport, on the audio thread ------------------------------------------------------------------------- */
 
+/* Every sound off (STOP pressed while stopped, 0x2389ca): the keys forgotten, every envelope released. */
+static void mx_all_off(Super *u) {
+   M6Msg m[M6_OUT];
+   for (int t = 0; t < SU_TRACKS; ++t) {
+      Plugin *s = u->track[t];
+      for (int i = 0; i < MT_VOICES; ++i) { s->voice[i].pending = (s->voice[i].pending & ~(unsigned)PEND_ON) | PEND_OFF; s->voice[i].gate = false; }
+      u->cpu.count[t] = u->cpu.keys[t] = 0;
+      u->cpu.top[t] = -1;
+      memset(u->cpu.in[t], 0, sizeof u->cpu.in[t]);
+      memset(u->cpu.held[t], 0, sizeof u->cpu.held[t]);
+      if (u->cpu.arp[t].mode) su_deliver(u, m, m6_arp_quiet(&u->cpu, t, m, 0));
+   }
+}
+/* The unit's transport for this block. While the host plays and the clock is taken from outside, the host's is the
+ * unit's: its start a start, its place the place, its stop a pause (as MIDI's FC to a playing unit, 0x24abb4).
+ * Else the keys: PLAY starts, pauses and goes on, STOP stops and rewinds, STOP again silences (0x22556a, 0x224e98). */
+static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_event_transport_t *tr) {
+   const clap_event_transport_t *h = pr->transport;
+   const bool host = h && (h->flags & CLAP_TRANSPORT_IS_PLAYING) && (h->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) && atomic_load_explicit(&x->sync, memory_order_relaxed);
+   if (!host) x->apart = false;
+   for (uint32_t tail = atomic_load_explicit(&x->q_tail, memory_order_relaxed); tail != atomic_load_explicit(&x->q_head, memory_order_acquire); atomic_store_explicit(&x->q_tail, ++tail, memory_order_release)) {
+      const uint32_t q = atomic_load_explicit(&x->q[tail % MX_QUEUE], memory_order_relaxed);
+      switch (q >> 24) {
+      case MXQ_NOTE: su_cpu_sync(u); su_note(u, u->cpu.base + (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f), M6_SRC_AUTO); break;
+      case MXQ_PLAY:
+         if (host) { x->apart = false; break; }
+         if (x->run == 0) x->pos = 0;
+         x->run = x->run == 1 ? 2 : 1;
+         break;
+      case MXQ_RESTART: if (!host) { x->pos = 0; x->run = 1; } break;
+      case MXQ_STOP:
+         if (host && !x->apart) { x->apart = true; x->run = 0; }
+         else if (x->run) { x->run = 0; x->pos = 0; }
+         else mx_all_off(u);
+         break;
+      }
+   }
+   const bool was = x->follow;
+   x->follow = host && !x->apart;
+   if (x->follow) {
+      x->run = 1;
+      x->pos = (double)h->song_pos_beats / (double)CLAP_BEATTIME_FACTOR * 24.0;
+      if ((h->flags & CLAP_TRANSPORT_HAS_TEMPO) && isfinite(h->tempo)) atomic_store_explicit(&x->tempo, tick_of(h->tempo), memory_order_relaxed);
+      *tr = *h;
+   } else {
+      if (was && x->run == 1) x->run = 2;   /* the host stopped: the unit waits where it is */
+      memset(tr, 0, sizeof *tr);
+      tr->tempo = atomic_load_explicit(&x->tempo, memory_order_relaxed) / 24.0;
+      tr->flags = CLAP_TRANSPORT_HAS_TEMPO | (x->run ? CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE : 0);
+      tr->song_pos_beats = (clap_beattime)llround(x->pos / 24.0 * CLAP_BEATTIME_FACTOR);
+      if (h) { tr->tsig_num = h->tsig_num; tr->tsig_denom = h->tsig_denom; tr->flags |= h->flags & CLAP_TRANSPORT_HAS_TIME_SIGNATURE; }
+   }
+   atomic_store_explicit(&x->run_pub, x->run, memory_order_relaxed);
+   atomic_store_explicit(&x->ext_pub, x->follow, memory_order_relaxed);
+   atomic_store_explicit(&x->clock_pub, x->pos, memory_order_relaxed);
+}
+/* Called by su_process once it has the block's tempo: where the six sequencers are and how fast they move. Paused,
+ * they stand where they are, playing nothing new and ending nothing. */
+static void mx_clock(Super *u, uint32_t frames, bool *playing, double *beat, double *per_frame) {
+   Extra *x = u->extra;
+   if (!x || x->follow) return;
+   *playing = x->run != 0;
+   *beat = x->pos / 24.0;
+   if (x->run == 2) *per_frame = 0;
+   else if (x->run == 1) x->pos += frames * *per_frame * 24.0;
+}
+
+/* Audio: the transport, the six tracks, then the outputs hard clipped at 0 dBFS and MASTER VOLUME after the clip on A/B. */
 static clap_process_status mx_process(const clap_plugin_t *p, const clap_process_t *pr) {
    Extra *x = mx_of(p);
-   const clap_process_status st = su_process(p, pr);
+   Super *u = p->plugin_data;
+   if (!u->active || !pr) return CLAP_PROCESS_ERROR;
+   clap_event_transport_t tr;
+   clap_process_t own = *pr;
+   mx_transport(x, u, pr, &tr);
+   own.transport = &tr;
+   const clap_process_status st = su_process(p, &own);
    if (st == CLAP_PROCESS_ERROR) return st;
    const int m = atomic_load_explicit(&x->master, memory_order_relaxed);
    const double gain = m >= 127 ? 1.0 : m / 127.0 * (m / 127.0);   /* shortcut: a square law, not the unit's analog pot; measure a unit to do better */
@@ -154,16 +233,28 @@ static clap_process_status mx_process(const clap_plugin_t *p, const clap_process
 
 /* ---- state: "MXTR", a version, the size of the front end's part, that part; then Super's state --------------------- */
 
-enum { MX_STATE = 1 };
+enum { MX_STATE = 1, MX_PART = 16 };
 static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32_t context) {
    const Extra *x = mx_of(p);
-   uint8_t b[16] = "MXTR";
+   const bool preset = context == CLAP_STATE_CONTEXT_FOR_PRESET;
+   const int tempo = atomic_load(&x->tempo);
+   uint8_t b[8 + MX_PART] = "MXTR";
    b[4] = MX_STATE;
-   b[5] = 0; b[6] = 0; b[7] = 3;   /* the part's size, big-endian over three bytes */
-   b[8] = (uint8_t)atomic_load(&x->master);
-   b[9] = (uint8_t)(context == CLAP_STATE_CONTEXT_FOR_PRESET ? 0 : x->gui_w >> 8);   /* the editor's width is the project's */
-   b[10] = (uint8_t)(context == CLAP_STATE_CONTEXT_FOR_PRESET ? 0 : x->gui_w);
-   return put(st, b, 11) && su_save_for(p, st, context);
+   b[7] = MX_PART;   /* the part's size, big-endian over three bytes */
+   uint8_t *d = b + 8;
+   d[0] = (uint8_t)atomic_load(&x->master);
+   d[1] = (uint8_t)(preset ? 0 : x->gui_w >> 8);   /* the editor's width is the project's */
+   d[2] = (uint8_t)(preset ? 0 : x->gui_w);
+   d[3] = (uint8_t)(tempo >> 8);
+   d[4] = (uint8_t)tempo;
+   d[5] = (uint8_t)x->track;
+   d[6] = (uint8_t)x->page;
+   d[7] = (uint8_t)x->group;
+   d[8] = (uint8_t)x->octave;
+   d[9] = (uint8_t)x->trigsel;
+   d[10] = (uint8_t)x->song;
+   d[11] = (uint8_t)atomic_load(&x->sync);
+   return put(st, b, sizeof b) && su_save_for(p, st, context);
 }
 static bool mx_take(const clap_istream_t *st, uint8_t *b, uint64_t n) {
    for (uint64_t got = 0; got < n;) {
@@ -178,13 +269,26 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    uint8_t h[8];
    if (!mx_take(st, h, 8) || memcmp(h, "MXTR", 4) || h[4] < 1 || h[4] > MX_STATE) return false;
    const uint32_t size = (uint32_t)h[5] << 16 | (uint32_t)h[6] << 8 | h[7];
-   uint8_t *b = malloc(size + 1);
-   if (!b || !mx_take(st, b, size) || size < 3 || b[0] > 127) { free(b); return false; }
-   if (!su_load_for(p, st, context)) { free(b); return false; }
-   atomic_store(&x->master, b[0]);
-   const uint32_t w = (uint32_t)b[1] << 8 | b[2];
+   uint8_t *d = malloc(size + 1);
+   if (!d || size < MX_PART || !mx_take(st, d, size)) { free(d); return false; }
+   const int word = d[3] << 8 | d[4];
+   if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 6 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 1
+       || !su_load_for(p, st, context)) { free(d); return false; }
+   atomic_store(&x->master, d[0]);
+#ifndef MT_CHECK
+   const uint32_t w = (uint32_t)d[1] << 8 | d[2];
    if (w && !x->gui && context != CLAP_STATE_CONTEXT_FOR_PRESET) mx_fit(w, &x->gui_w, &x->gui_h);   /* an open editor keeps its size */
-   free(b);
+#endif
+   atomic_store(&x->tempo, word);
+   mx_focus(x, d[5]);
+   x->page = d[6];
+   x->group = d[7];
+   x->octave = d[8];
+   x->trigsel = d[9];
+   x->song = d[10];
+   atomic_store(&x->sync, d[11]);
+   mx_win_shut(x);
+   free(d);
    return true;
 }
 static bool mx_save(const clap_plugin_t *p, const clap_ostream_t *st) { return mx_save_for(p, st, CLAP_STATE_CONTEXT_FOR_PROJECT); }
@@ -220,6 +324,11 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    u->extra = x;
    x->p = p;
    atomic_init(&x->master, 127);
+   atomic_init(&x->tempo, 2880);
+   atomic_init(&x->sync, true);
+   x->octave = 5;
+   x->trigsel = 3;
+   memset(x->trig_key, -1, sizeof x->trig_key);
    u->plugin.get_extension = mx_extension;
    u->plugin.destroy = mx_destroy;
    u->plugin.process = mx_process;

@@ -1115,6 +1115,7 @@ static void su_event(Super *u, const clap_event_header_t *h) {
    su_note(u, channel, key, vel, M6_SRC_MIDI);
 }
 
+static void mx_clock(Super *u, uint32_t frames, bool *playing, double *beat, double *per_frame);   /* in mono_extra_unit.h */
 static clap_process_status su_process(const clap_plugin_t *p, const clap_process_t *pr) {
    Super *u = p->plugin_data;
    if (!u->active || !pr || pr->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
@@ -1125,6 +1126,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
    bool playing = false;
    double beat = 0, per_frame = 0;
    for (int t = 0; t < SU_TRACKS; ++t) playing = process_begin(u->track[t], pr, &beat, &per_frame);
+   mx_clock(u, pr->frames_count, &playing, &beat, &per_frame);   /* Mono Extra: the unit's own transport, when the host's is not followed */
    const clap_input_events_t *ev = pr->in_events;
    const uint32_t count = ev && ev->size && ev->get ? ev->size(ev) : 0;
    uint32_t next = 0;
