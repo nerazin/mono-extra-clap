@@ -2272,13 +2272,15 @@ static Plugin *plugin_new(const clap_host_t *host, int m) {
    return s;
 }
 static const clap_plugin_factory_t factory = {factory_count, factory_desc, factory_create};
+#include "mono_extra_unit.h"
 /* What a host is given: Mono Super alone. The tracks it is made of are plug-ins only to the tests, which ask for the factory
    above by SINGLES; in Mono Track they are the bundle's own. */
 #define SINGLES "works.reconstruction.monoextra.tracks"
 static uint32_t listed_count(const clap_plugin_factory_t *f) { (void)f; return 1; }
 static const clap_plugin_descriptor_t *listed_desc(const clap_plugin_factory_t *f, uint32_t i) { (void)f; return i ? NULL : &su_descriptor; }
 static const clap_plugin_t *listed_create(const clap_plugin_factory_t *f, const clap_host_t *host, const char *id) {
-   return id && !strcmp(id, su_descriptor.id) ? factory_create(f, host, id) : NULL;
+   (void)f;
+   return host && id && clap_version_is_compatible(host->clap_version) && !strcmp(id, su_descriptor.id) ? mx_new(host) : NULL;   /* Mono Extra: Super with the unit's front end */
 }
 static const clap_plugin_factory_t listed = {listed_count, listed_desc, listed_create};
 

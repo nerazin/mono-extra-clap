@@ -72,6 +72,7 @@ typedef struct {
    clap_plugin_t plugin;
    const clap_host_t *host;
    Plugin *track[SU_TRACKS];
+   struct Extra *extra;               /* Mono Extra: the unit's front end (mono_extra_unit.h) */
    _Atomic uint64_t value[SU_PARAMS];
    _Atomic bool changed;              /* a machine or EDIT TRACK changed: the host rescans, the editor follows */
    _Atomic uint8_t told;              /* tracks whose MACHINE the editor set: the host is told as of a knob, begin, value, end */

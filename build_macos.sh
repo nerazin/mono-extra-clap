@@ -13,7 +13,8 @@ else
 fi
 xcrun clang -std=c11 -Wpedantic $flags -c source/mono_track_clap.c -o build/obj/clap.o
 xcrun clang -std=c11 -fobjc-arc $flags "-DMT_COMMIT=\"$commit\"" -c source/mono_track_gui.m -o build/obj/gui.o
-xcrun clang -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 -bundle build/obj/clap.o build/obj/gui.o \
+xcrun clang -std=c11 -fobjc-arc $flags "-DMT_COMMIT=\"$commit\"" -c source/mono_extra_gui.m -o build/obj/panel.o
+xcrun clang -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 -bundle build/obj/clap.o build/obj/gui.o build/obj/panel.o \
   -framework Cocoa -framework QuartzCore -Wl,-exported_symbol,_clap_entry \
   -o "$bundle/Contents/MacOS/Mono Extra"
 codesign --force --sign - --timestamp=none "$bundle"

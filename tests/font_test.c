@@ -57,6 +57,15 @@ static void sheet(void)
       memset(lcd, 0, sizeof lcd);
       xf_text(lcd, 0, 0, i ? "VWXYZ .:-+/" : "BCDEFGHIJ", XF_FONT_BIG, 1); dump(lcd, 128, 14);
    }
+   printf("WIDE\n");
+   for (c = 0x20; c < 0x60;) { n = 0; for (; n < 21 && c < 0x60; n++, c++) s[n] = (char)c; s[n] = 0; memset(lcd, 0, sizeof lcd);
+      xf_text(lcd, 0, 0, s, XF_FONT_WIDE, 1); dump(lcd, 6 * n, 5); }
+   printf("BOLD\n");
+   for (c = 0; c < XF_BOLD_N;) { n = 0; for (; n < 21 && c < XF_BOLD_N; n++, c++) s[n] = XF_BOLD_SET[c]; s[n] = 0; memset(lcd, 0, sizeof lcd);
+      xf_text(lcd, 0, 0, s, XF_FONT_BOLD, 1); dump(lcd, 6 * n, 7); }
+   printf("HUGE\n");
+   for (c = 0; c < XF_HUGE_N;) { n = 0; for (; n < 12 && c < XF_HUGE_N; n++, c++) s[n] = XF_HUGE_SET[c]; s[n] = 0; memset(lcd, 0, sizeof lcd);
+      xf_text(lcd, 0, 0, s, XF_FONT_HUGE, 1); dump(lcd, 10 * n, 9); }
    printf("ICONS\n");
    for (row = 0; row < 3; row++) {
       memset(lcd, 0, sizeof lcd);
@@ -121,6 +130,25 @@ int main(int argc, char **argv)
    for (i = 0; i < XF_BIG_N; i++) for (j = i + 1; j < XF_BIG_N; j++) CHECK(memcmp(XF_BIG[i], XF_BIG[j], 28), "BIG %d = %d", i, j);
    for (i = 0; i < XF_ICONS; i++) for (j = i + 1; j < XF_ICONS; j++) CHECK(memcmp(XF_ICON[i], XF_ICON[j], 24), "icon %d = %d", i, j);
 
+   /* WIDE, BOLD, HUGE */
+   for (c = 0x21; c <= 0x5f; c++) CHECK(lit(XF_WIDE[c - 0x20], 5, 5) >= 1, "WIDE 0x%02x empty", c);
+   for (i = 0x21; i <= 0x5f; i++) for (j = i + 1; j <= 0x5f; j++) CHECK(memcmp(XF_WIDE[i - 0x20], XF_WIDE[j - 0x20], 5), "WIDE 0x%02x = 0x%02x", i, j);
+   for (c = 'a'; c <= 'z'; c++) { memset(a, 0, sizeof a); memset(b, 0, sizeof b);
+      xf_text(a, 0, 0, (char[]){ (char)c, 0 }, XF_FONT_WIDE, 1); xf_text(b, 0, 0, (char[]){ (char)(c - 32), 0 }, XF_FONT_WIDE, 1);
+      CHECK(!memcmp(a, b, sizeof a) && count(a) > 0, "WIDE lowercase %c", c); }
+   for (i = 0; i < XF_BOLD_N; i++) {
+      if (XF_BOLD_SET[i] != ' ') CHECK(lit(XF_BOLD[i], 7, 5) >= 3, "BOLD %c empty", XF_BOLD_SET[i]);
+      for (j = i + 1; j < XF_BOLD_N; j++) CHECK(memcmp(XF_BOLD[i], XF_BOLD[j], 7), "BOLD %c = %c", XF_BOLD_SET[i], XF_BOLD_SET[j]);
+   }
+   for (i = 0; i < XF_HUGE_N; i++) {
+      if (XF_HUGE_SET[i] != ' ') CHECK(lit(XF_HUGE[i], 9, 8) >= 3, "HUGE %c empty", XF_HUGE_SET[i]);
+      for (j = i + 1; j < XF_HUGE_N; j++) CHECK(memcmp(XF_HUGE[i], XF_HUGE[j], 9), "HUGE %c = %c", XF_HUGE_SET[i], XF_HUGE_SET[j]);
+   }
+   CHECK(xf_cell_w(XF_FONT_WIDE) == 6 && xf_cell_h(XF_FONT_WIDE) == 6 && xf_cell_w(XF_FONT_BOLD) == 6 && xf_cell_h(XF_FONT_BOLD) == 8 &&
+         xf_cell_w(XF_FONT_HUGE) == 10 && xf_cell_h(XF_FONT_HUGE) == 10 && xf_cell_h(XF_FONT_SMALL) == 8 && xf_cell_h(XF_FONT_TINY) == 6 &&
+         xf_cell_h(XF_FONT_BIG) == 16, "cell sizes");
+   CHECK(xf_width("120", XF_FONT_HUGE) == 30 && xf_width("A01", XF_FONT_BOLD) == 18, "new widths");
+
    /* text: ink, return, clearing, widths, unknown codes */
    memset(a, 0, sizeof a);
    CHECK(xf_text(a, 3, 2, "AB", XF_FONT_SMALL, 1) == 15, "text return");
@@ -153,7 +181,7 @@ int main(int argc, char **argv)
    { static const int at[3][2] = { { 0, 0 }, { -3, -3 }, { 125, 60 } };
      const char *t = "Wg~|@# 0Qjy,;";
      int f, k;
-     for (f = 0; f < 3; f++) for (k = 0; k < 3; k++) {
+     for (f = 0; f < 6; f++) for (k = 0; k < 3; k++) {
         pool_clear();
         xf_text(pool + GUARD, at[k][0], at[k][1], t, f, 1);
         xf_text(pool + GUARD, at[k][0] - 2, at[k][1] - 2, t, f, 0);
@@ -179,8 +207,8 @@ int main(int argc, char **argv)
    xf_bar(a, 4, 4, 30, 6, 127, 0);
    { int in = 0; for (j = 5; j < 9; j++) for (i = 5; i < 33; i++) in += a[j * XLCD_W + i];
      CHECK(in == 28 * 4, "bar at 127 lights %d inner pixels", in); }
-   xf_bar(a, 4, 4, 30, 6, 64, 1);
-   CHECK(a[6 * XLCD_W + 5] == 0 && a[6 * XLCD_W + 32] == 1 || a[6 * XLCD_W + 32] == 0, "bipolar");
+   xf_bar(a, 4, 4, 30, 6, 100, 1);
+   CHECK(a[6 * XLCD_W + 5] == 0 && a[6 * XLCD_W + 18] == 0 && a[6 * XLCD_W + 20] == 1, "bipolar fills from the middle");
 
    /* every line of the strings file draws in SMALL without a fallback */
    if (argc > 1) {
@@ -209,8 +237,6 @@ int main(int argc, char **argv)
             }
             checks++;
          }
-         memset(a, 0, sizeof a);
-         xf_text(a, 0, 0, len > 21 ? "ABCDEFGHIJKLMNOPQRSTU" : t, XF_FONT_SMALL, 1);   /* only letters differ from the fallback box in count */
       }
       if (f) fclose(f);
       CHECK(n > 100, "only %d printable lines in the strings file", n);

@@ -21,7 +21,8 @@ check() {   # name, what to run; what it compiles and says goes to a file of its
 san_bundle="mkdir -p '$S/Contents/MacOS' && cp Info.plist '$S/Contents/' &&
    xcrun clang -std=c11 -O1 $SAN -fvisibility=hidden -I vendor/clap/include -c source/mono_track_clap.c -o '$W/c.o' &&
    xcrun clang -std=c11 -fobjc-arc -O1 $SAN -fvisibility=hidden -I vendor/clap/include '-DMT_COMMIT=\"san\"' -c source/mono_track_gui.m -o '$W/g.o' &&
-   xcrun clang $SAN -bundle '$W/c.o' '$W/g.o' -framework Cocoa -framework QuartzCore -Wl,-exported_symbol,_clap_entry -o '$S/Contents/MacOS/Mono Extra' &&
+   xcrun clang -std=c11 -fobjc-arc -O1 $SAN -fvisibility=hidden -I vendor/clap/include '-DMT_COMMIT=\"san\"' -c source/mono_extra_gui.m -o '$W/x.o' &&
+   xcrun clang $SAN -bundle '$W/c.o' '$W/g.o' '$W/x.o' -framework Cocoa -framework QuartzCore -Wl,-exported_symbol,_clap_entry -o '$S/Contents/MacOS/Mono Extra' &&
    codesign -f -s - '$S'"
 if ! sh -ec "$san_bundle" > "$W/san" 2>&1; then cat "$W/san"; exit 1; fi
 

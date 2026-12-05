@@ -19,8 +19,8 @@ enum {
 /* Knobs: LEVEL, then DATA ENTRY A-H. An editor reports a turn in the unit's steps (an encoder's clicks), signed. */
 enum { XN_LEVEL, XN_DATA_A, XN_DATA_H = XN_DATA_A + 7, XN_COUNT, XN_MASTER = XN_COUNT /* MASTER VOLUME, the plug-in's parameter */ };
 
-/* LEDs. A track's LED is 0 unlit, 1 green, 2 red, 3 yellow; the others 0 unlit, 1 lit (a trig's: 1 red, 2 green, 3 both,
- * as the unit's two-colour trig LEDs), a blinking one alternates by the front end. */
+/* LEDs. A track's and a trig's are two-coloured: 0 unlit, 1 green, 2 red, 3 yellow (both). The others 0 unlit, 1 lit.
+ * A blinking one is switched by the front end. */
 enum {
    XL_TRACK1, XL_TRACK6 = XL_TRACK1 + 5,
    XL_TRIG1, XL_TRIG16 = XL_TRIG1 + 15,
@@ -28,7 +28,8 @@ enum {
    XL_SCALE1, XL_SCALE4 = XL_SCALE1 + 3,             /* the track page LEDs beside SCALE (1:4 .. 4:4) */
    XL_TRIGSEL_AMP, XL_TRIGSEL_FILT, XL_TRIGSEL_LFO,  /* the trig track LEDs beside TRIG SELECT */
    XL_BANK_AD, XL_BANK_EH,                           /* BANK GROUP's two LEDs */
-   XL_REC, XL_PLAY, XL_TEMPO,
+   XL_REC, XL_TEMPO,
+   XL_PATTERN, XL_SONG,                              /* the sequencer mode LEDs beside PATTERN/SONG */
    XL_COUNT
 };
 

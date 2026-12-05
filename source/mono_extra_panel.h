@@ -1,0 +1,51 @@
+/* mono_extra_panel.h - what Mono Extra and its panel editor (mono_extra_gui.m) share.
+ * The editor draws the panel and feeds it keys, clicks and turns; what the unit makes of them (the LCD, the LEDs)
+ * is the front end's (mono_extra_unit.h). All of it on the main thread.
+ * SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MONO_EXTRA_PANEL_H
+#define MONO_EXTRA_PANEL_H
+
+#include <clap/clap.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "mono_extra_buttons.h"
+
+typedef struct {
+   uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
+   uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
+   int8_t knob[XN_COUNT + 1];      /* where a knob's pointer stands, 0-127, to draw it; -1: nothing under it now. [XN_MASTER] is always there */
+} XPanel;
+
+/* Implemented by the plug-in. */
+void mx_ui_button(const clap_plugin_t *p, int button, bool down);   /* XB_.. went down or up */
+void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks);      /* XN_.. turned by so many of an encoder's clicks, clockwise positive; XN_MASTER too */
+void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out);  /* what the panel shows at the editor's clock `now` (seconds, any origin): call at every tick */
+bool mx_ui_held(const clap_plugin_t *p, int button);                /* the unit has it down */
+int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the clicks a knob was turned by, in all (a test's) */
+bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
+void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
+bool mx_ui_close(const clap_plugin_t *p);                           /* asks the host to close the editor; false if it won't */
+
+/* The same for a test, which has only the bundle: p->get_extension(p, MX_PANEL_EXT). */
+#define MX_PANEL_EXT "works.reconstruction.monoextra.panel/1"
+typedef struct {
+   void (*button)(const clap_plugin_t *p, int button, bool down);
+   void (*turn)(const clap_plugin_t *p, int knob, int clicks);
+   void (*panel)(const clap_plugin_t *p, double now, XPanel *out);
+   bool (*held)(const clap_plugin_t *p, int button);
+   int (*turns)(const clap_plugin_t *p, int knob);   /* the clicks a knob was turned by, in all, since the plug-in was made */
+} mx_panel_ext_t;
+
+/* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */
+enum { MX_GUI_W = 1180, MX_GUI_H = 500 };
+uint32_t mx_gui_default_width(void);   /* what the user set for new instances, or MX_GUI_W (the settings file) */
+void *mx_gui_create(const clap_plugin_t *p);
+void mx_gui_destroy(void *gui);
+void mx_gui_set_parent(void *gui, void *ns_view);
+void mx_gui_set_size(void *gui, uint32_t w, uint32_t h);
+int mx_gui_dragged(void *gui, bool w, bool h);   /* as mt_gui_dragged: the sides this drag of the window has moved (1 width, 2 height), 0 no drag */
+void mx_gui_resized(void *gui);   /* the host gave it a new size */
+void mx_gui_show(void *gui);
+void mx_gui_hide(void *gui);
+
+#endif
