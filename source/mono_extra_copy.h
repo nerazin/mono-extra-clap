@@ -1,0 +1,308 @@
+/* mono_extra_copy.h - Mono Extra: COPY, CLEAR and PASTE (FUNCTION + REC, PLAY, STOP; with a trig held or SCALE held,
+ * those keys alone) and their UNDO. Part of mono_extra_ui.h.
+ * What is meant follows from what is open (0x2238f4): a held trig's note, with SCALE held the track page, a settings
+ * window's own object, else SUPER COPY's choice: MACHINE, MELODY, TRACK or PATTERN, done when the key is let go.
+ * The rule for UNDO is the OS's (0x202ba4, 0x202e36, 0x26a300): the same key again undoes, unless another pattern
+ * plays by then or one of the keys the OS counts was pressed in between.
+ * Each object is kept as bytes of the plug-in's own; a pattern as the unit's image, which is what the unit copies.
+ * SPDX-License-Identifier: GPL-3.0-only */
+
+enum { XO_NOTE, XO_PAGE, XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN, XO_ARP, XO_TRANSPOSE, XO_SWING, XO_SLIDE, XO_COUNT };
+enum { XA_COPY, XA_CLEAR, XA_PASTE };
+static const char *const xo_name[XO_COUNT] = {"NOTE", "PAGE", "MACHINE", "MELODY", "TRACK", "PATTERN", "ARPEGGIO", "TRANSPOSE", "SWING TRACK", "SLIDE TRACK"};
+
+/* A track's steps in a pattern, with what the pattern keeps for that track beside them. */
+typedef struct {
+   uint64_t mask[UI_MASKS], swing, slide;
+   uint8_t pitch[MT_STEPS], chord[MT_STEPS][UI_CHORD];
+   int8_t lock[MT_STEPS][MT_LOCKS];
+   int8_t transpose[3], arp[SU_ARP_PER], rhythm[16];   /* TRACK transpose, SCALE, KEY; the arpeggiator and its rhythm track */
+} XSeq;
+/* A track's machine with its pages, its KIT ASSIGN rows and its trig settings. */
+typedef struct { uint8_t machine, page[P_LEVEL], assign[12], joy[SU_JOY_PER], trig[5]; } XMachine;
+typedef struct { uint64_t mask[UI_MASKS]; uint8_t pitch, chord[UI_CHORD]; int8_t lock[MT_LOCKS]; } XNote;
+typedef struct { XSeq seq; XMachine machine; } XTrack;
+static const size_t xo_size[XO_COUNT] = {sizeof(XNote), sizeof(XSeq), sizeof(XMachine), sizeof(XSeq), sizeof(XTrack), MX_PATTERN_SIZE, SU_ARP_PER + 16, 3, 8, 8};
+
+static void cc_scene_set(Extra *x, int k, int i, int v) {   /* a pattern's setting, shown by the parameters when it plays */
+   Super *u = mx_su(x);
+   atomic_store_explicit(&u->scene[k][i], (int8_t)v, memory_order_relaxed);
+   atomic_store(&u->scene_fresh, true);
+   mx_told(u);
+}
+static int cc_scene_get(const Extra *x, int k, int i) { return atomic_load_explicit(&mx_su(x)->scene[k][i], memory_order_relaxed); }
+
+static void cc_seq_get(Extra *x, int t, XSeq *q) {
+   Super *u = mx_su(x);
+   su_scene_sync(u);   /* what the parameters say of the playing pattern first */
+   const int k = mx_pattern_now(x);
+   const MtPattern *p = &mx_tr(x, t)->ui.pat[k];
+   for (int m = 0; m < UI_MASKS; ++m) q->mask[m] = pat_mask(p, m);
+   q->swing = atomic_load(&u->swing[k][t]);
+   q->slide = atomic_load(&u->slide[k][t]);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      q->pitch[s] = atomic_load_explicit(&p->pitch[s], memory_order_relaxed);
+      for (int c = 0; c < UI_CHORD; ++c) q->chord[s][c] = atomic_load_explicit(&p->chord[s][c], memory_order_relaxed);
+      for (int i = 0; i < MT_LOCKS; ++i) q->lock[s][i] = atomic_load_explicit(&p->lock[s][i], memory_order_relaxed);
+   }
+   for (int i = 0; i < 3; ++i) q->transpose[i] = (int8_t)cc_scene_get(x, k, 1 + SU_TRACKS * i + t);
+   for (int i = 0; i < SU_ARP_PER; ++i) q->arp[i] = (int8_t)cc_scene_get(x, k, SU_SCENE_V10 + SU_ARP_PER * t + i);
+   for (int i = 0; i < 16; ++i) q->rhythm[i] = atomic_load(&u->rhythm[k][t][i]);
+}
+enum { CS_TRIGS = 1, CS_NOTES = 2, CS_LOCKS = 4, CS_SWING = 8, CS_SLIDE = 16, CS_TRANSPOSE = 32, CS_ARP = 64, CS_ALL = 127 };
+static void cc_seq_put(Extra *x, int t, const XSeq *q, unsigned what) {
+   Super *u = mx_su(x);
+   const int k = mx_pattern_now(x);
+   MtPattern *p = &mx_tr(x, t)->ui.pat[k];
+   su_scene_sync(u);
+   if (what & CS_TRIGS) for (int m = 0; m < UI_MASKS; ++m) atomic_store_explicit(&p->mask[m], q->mask[m], memory_order_relaxed);
+   if (what & CS_SWING) atomic_store(&u->swing[k][t], q->swing);
+   if (what & CS_SLIDE) atomic_store(&u->slide[k][t], q->slide);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      if (what & CS_NOTES) {
+         atomic_store_explicit(&p->pitch[s], q->pitch[s], memory_order_relaxed);
+         for (int c = 0; c < UI_CHORD; ++c) atomic_store_explicit(&p->chord[s][c], q->chord[s][c], memory_order_relaxed);
+      }
+      if (what & CS_LOCKS) for (int i = 0; i < MT_LOCKS; ++i) atomic_store_explicit(&p->lock[s][i], q->lock[s][i], memory_order_relaxed);
+   }
+   if (what & CS_TRANSPOSE) for (int i = 0; i < 3; ++i) cc_scene_set(x, k, 1 + SU_TRACKS * i + t, q->transpose[i]);
+   if (what & CS_ARP) {
+      for (int i = 0; i < SU_ARP_PER; ++i) cc_scene_set(x, k, SU_SCENE_V10 + SU_ARP_PER * t + i, q->arp[i]);
+      for (int i = 0; i < 16; ++i) atomic_store(&u->rhythm[k][t][i], q->rhythm[i]);
+   }
+   atomic_store_explicit(&mx_tr(x, t)->pattern_loaded, true, memory_order_relaxed);   /* the locks sounding are stale */
+}
+static void cc_seq_empty(XSeq *q) {   /* a cleared pattern's track (0x22d0b8) */
+   static const int8_t arp[SU_ARP_PER] = {0, 5, 0, 0, 0, 7, 1, 1, 1};
+   memset(q, 0, sizeof *q);
+   q->swing = 0xaaaaaaaaull;
+   memset(q->pitch, UI_NO_PITCH, sizeof q->pitch);
+   memset(q->chord, UI_NO_PITCH, sizeof q->chord);
+   memset(q->lock, -1, sizeof q->lock);
+   memcpy(q->arp, arp, sizeof arp);
+   memset(q->rhythm, 64, sizeof q->rhythm);
+}
+
+static void cc_machine_get(Extra *x, int t, XMachine *m) {
+   const Plugin *p = mx_tr(x, t);
+   m->machine = (uint8_t)p->machine;
+   for (int i = 0; i < P_LEVEL; ++i) m->page[i] = (uint8_t)lrint(value(p, i));
+   for (int i = 0; i < 12; ++i) m->assign[i] = (uint8_t)lrint(value(p, P_ASSIGN + i));
+   for (int i = 0; i < SU_JOY_PER; ++i) m->joy[i] = (uint8_t)mx_own(x, SU_JOY + SU_JOY_PER * t + i);
+   m->trig[0] = (uint8_t)mx_own(x, SU_PORTA + t);
+   for (int i = 0; i < 3; ++i) m->trig[1 + i] = (uint8_t)mx_own(x, SU_LEGATO + SU_TRACKS * i + t);
+   m->trig[4] = (uint8_t)mx_own(x, SU_TRIG_POS + t);
+}
+static void cc_machine_put(Extra *x, int t, const XMachine *m) {
+   if (mx_tr(x, t)->machine != m->machine) mx_set(x, SU_PER * t + SU_MACHINE, m->machine);
+   for (int i = 0; i < P_LEVEL; ++i) mx_put(x, t, i, m->page[i]);
+   for (int i = 0; i < 12; ++i) mx_put(x, t, P_ASSIGN + i, m->assign[i]);
+   for (int i = 0; i < SU_JOY_PER; ++i) mx_set(x, SU_JOY + SU_JOY_PER * t + i, m->joy[i]);
+   mx_set(x, SU_PORTA + t, m->trig[0]);
+   for (int i = 0; i < 3; ++i) mx_set(x, SU_LEGATO + SU_TRACKS * i + t, m->trig[1 + i]);
+   mx_set(x, SU_TRIG_POS + t, m->trig[4]);
+}
+/* CLEAR MACHINE (0x214bf0): GND SIN with every page at a new kit's values. */
+static void cc_machine_empty(Extra *x, XMachine *m) {
+   (void)x;
+   memset(m, 0, sizeof *m);
+   m->machine = MT_SIN;
+   for (int i = 0; i < P_LEVEL; ++i) m->page[i] = (uint8_t)def_of(MT_SIN, i);
+   m->page[P_AMP + 2] = m->page[P_AMP + 3] = 64;   /* the unit's DEC and REL: the plug-in's own default holds an effect open */
+   for (int i = 0; i < 12; ++i) m->assign[i] = (uint8_t)def_of(MT_SIN, P_ASSIGN + i);
+   for (int i = 0; i < SU_JOY_PER; ++i) m->joy[i] = su_joy_def[i];
+   m->trig[0] = m->trig[1] = m->trig[2] = m->trig[3] = 1;
+}
+
+static void cc_note_get(Extra *x, int s, XNote *n) {
+   const MtPattern *p = gr_pat(x);
+   for (int m = 0; m < UI_MASKS; ++m) n->mask[m] = pat_mask(p, m) >> s & 1;
+   n->pitch = atomic_load_explicit(&p->pitch[s], memory_order_relaxed);
+   for (int c = 0; c < UI_CHORD; ++c) n->chord[c] = atomic_load_explicit(&p->chord[s][c], memory_order_relaxed);
+   for (int i = 0; i < MT_LOCKS; ++i) n->lock[i] = atomic_load_explicit(&p->lock[s][i], memory_order_relaxed);
+}
+static void cc_note_put(Extra *x, int s, const XNote *n) {
+   MtPattern *p = gr_pat(x);
+   for (int m = 0; m < UI_MASKS; ++m) {
+      if (n->mask[m]) atomic_fetch_or_explicit(&p->mask[m], 1ull << s, memory_order_relaxed);
+      else atomic_fetch_and_explicit(&p->mask[m], ~(1ull << s), memory_order_relaxed);
+   }
+   atomic_store_explicit(&p->pitch[s], n->pitch, memory_order_relaxed);
+   for (int c = 0; c < UI_CHORD; ++c) atomic_store_explicit(&p->chord[s][c], n->chord[c], memory_order_relaxed);
+   for (int i = 0; i < MT_LOCKS; ++i) atomic_store_explicit(&p->lock[s][i], n->lock[i], memory_order_relaxed);
+}
+
+/* An object as it is now, into b; where: the step (NOTE) or the track page (PAGE). */
+static void cc_get(Extra *x, int o, int where, uint8_t *b) {
+   Super *u = mx_su(x);
+   const int t = x->track, k = mx_pattern_now(x);
+   XSeq q;
+   switch (o) {
+   case XO_NOTE: cc_note_get(x, where, (XNote *)(void *)b); break;
+   case XO_PAGE: case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
+   case XO_MACHINE: cc_machine_get(x, t, (XMachine *)(void *)b); break;
+   case XO_TRACK: cc_seq_get(x, t, &((XTrack *)(void *)b)->seq); cc_machine_get(x, t, &((XTrack *)(void *)b)->machine); break;
+   case XO_PATTERN: su_scene_sync(u); su_pat_image(u, k, b); break;
+   default:
+      cc_seq_get(x, t, &q);
+      if (o == XO_ARP) { memcpy(b, q.arp, SU_ARP_PER); memcpy(b + SU_ARP_PER, q.rhythm, 16); }
+      else if (o == XO_TRANSPOSE) memcpy(b, q.transpose, 3);
+      else memcpy(b, o == XO_SWING ? &q.swing : &q.slide, 8);
+   }
+}
+/* Bytes of an object put back or pasted. A page's are only its sixteen steps; a melody's only trigs and notes. */
+static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
+   Super *u = mx_su(x);
+   const int t = x->track, k = mx_pattern_now(x);
+   XSeq q;
+   switch (o) {
+   case XO_NOTE: cc_note_put(x, where, (const XNote *)(const void *)b); break;
+   case XO_PAGE: {
+      const XSeq *from = (const XSeq *)(const void *)b;
+      const uint64_t page = 0xffffull << (16 * where);
+      cc_seq_get(x, t, &q);
+      for (int m = 0; m < UI_MASKS; ++m) q.mask[m] = (q.mask[m] & ~page) | (from->mask[m] & page);
+      for (int s = 16 * where; s < 16 * where + 16; ++s) { q.pitch[s] = from->pitch[s]; memcpy(q.chord[s], from->chord[s], UI_CHORD); memcpy(q.lock[s], from->lock[s], MT_LOCKS); }
+      cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS);
+   } break;
+   case XO_MELODY: cc_seq_put(x, t, (const XSeq *)(const void *)b, undo ? CS_ALL : CS_TRIGS | CS_NOTES); break;
+   case XO_MACHINE: cc_machine_put(x, t, (const XMachine *)(const void *)b); break;
+   case XO_TRACK: cc_seq_put(x, t, &((const XTrack *)(const void *)b)->seq, CS_ALL); cc_machine_put(x, t, &((const XTrack *)(const void *)b)->machine); break;
+   case XO_PATTERN:
+      if (!u->pat_raw[k]) u->pat_raw[k] = malloc(MX_PATTERN_SIZE);
+      if (u->pat_raw[k]) memcpy(u->pat_raw[k], b, MX_PATTERN_SIZE);
+      su_pat_take(u, k, b);
+      mx_told(u);
+      break;
+   default:
+      cc_seq_get(x, t, &q);
+      if (o == XO_ARP) { memcpy(q.arp, b, SU_ARP_PER); memcpy(q.rhythm, b + SU_ARP_PER, 16); }
+      else if (o == XO_TRANSPOSE) memcpy(q.transpose, b, 3);
+      else memcpy(o == XO_SWING ? &q.swing : &q.slide, b, 8);
+      cc_seq_put(x, t, &q, o == XO_ARP ? CS_ARP : o == XO_TRANSPOSE ? CS_TRANSPOSE : o == XO_SWING ? CS_SWING : CS_SLIDE);
+   }
+}
+/* An object cleared: its bytes as they are made empty, then put. */
+static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
+   XSeq q;
+   cc_seq_empty(&q);
+   switch (o) {
+   case XO_NOTE: memset(((XNote *)(void *)b)->lock, -1, MT_LOCKS); break;                 /* CLEAR NOTE LOCKS: the note and its trigs stay (0x234f9a) */
+   case XO_PAGE: memcpy(b, &q, sizeof q); break;
+   case XO_MELODY: {   /* CLEAR LOCKS (0x237192): the track's locks, slide, swing, transpose and arpeggiator */
+      XSeq *m = (XSeq *)(void *)b;
+      memcpy(m->lock, q.lock, sizeof q.lock);
+      m->slide = 0;
+      m->swing = 0;
+      memset(m->transpose, 0, 3);
+      memcpy(m->arp, q.arp, sizeof q.arp);
+      memcpy(m->rhythm, q.rhythm, sizeof q.rhythm);
+      cc_put(x, o, where, b, true);
+      return;
+   }
+   case XO_MACHINE: cc_machine_empty(x, (XMachine *)(void *)b); break;
+   case XO_TRACK: memcpy(&((XTrack *)(void *)b)->seq, &q, sizeof q); break;                 /* CLEAR TRACK: its steps; the machine stays (0x2354ec) */
+   case XO_PATTERN: { const uint8_t kit = b[XP_KIT]; mx_pattern_clear(b); b[XP_KIT] = kit; } break;   /* 0x22d0b8 keeps the pattern's kit */
+   case XO_ARP: memcpy(b, q.arp, SU_ARP_PER); memcpy(b + SU_ARP_PER, q.rhythm, 16); break;
+   default: memset(b, 0, xo_size[o]);
+   }
+   cc_put(x, o, where, b, true);
+}
+
+static uint8_t *cc_room(uint8_t **p, int o) { if (!*p) *p = calloc(1, xo_size[o]); return *p; }
+static void cc_say(Extra *x, const char *verb, int o) {
+   char text[24];
+   snprintf(text, sizeof text, "%s %s", verb, xo_name[o]);
+   mx_message(x, o == XO_NOTE && !strcmp(verb, "CLEAR") ? "CLEAR NOTE LOCKS" : o == XO_MELODY && !strcmp(verb, "CLEAR") ? "CLEAR LOCKS" : text);
+}
+/* One of the three done to an object, or undone. */
+static void cc_do(Extra *x, int act, int o, int where, bool undo) {
+   uint8_t *clip = cc_room(&x->clip[o], o), *old = cc_room(&x->undo[o], o), *now = malloc(xo_size[o]);
+   if (!clip || !old || !now) { free(now); return; }
+   if (undo) {
+      if (!x->undo_full[o]) mx_message(x, "CANT UNDO");
+      else { cc_put(x, o, where, old, true); cc_say(x, "UNDO", o); }
+   } else if (act == XA_COPY) { cc_get(x, o, where, clip); x->clip_full[o] = true; cc_say(x, "COPY", o); }
+   else if (act == XA_PASTE && !x->clip_full[o]) { char text[24]; snprintf(text, sizeof text, "%s NOT PASTED", xo_name[o]); mx_message(x, text); }
+   else {
+      cc_get(x, o, where, old);
+      x->undo_full[o] = true;
+      if (act == XA_PASTE) {
+         if (o == XO_MELODY) { cc_get(x, o, where, now); cc_clear(x, o, where, now); }   /* PASTE MELODY clears the locks first (0x23c2ac) */
+         cc_put(x, o, where, clip, false);
+         cc_say(x, "PASTE", o);
+      } else { cc_get(x, o, where, now); cc_clear(x, o, where, now); cc_say(x, "CLEAR", o); }
+   }
+   free(now);
+   if (act != XA_COPY || undo) gr_changed(x, undo ? "Undo" : act == XA_PASTE ? "Paste" : "Clear");
+}
+
+/* The OS's count of what happened since the last of these (0x2574ce) and the action it was (0x26a300). */
+static int cc_since(Extra *x, int act) { if (x->cc_last != act) ++x->cc_count; return x->cc_count; }   /* 0x202ba4 */
+/* A settings window's object or a held trig's note, at once (0x202bc8, 0x20347c, 0x202e56). */
+static void cc_window(Extra *x, int act, int o, int where) {
+   if (act == XA_COPY) { cc_do(x, act, o, where, false); return; }
+   const bool undo = cc_since(x, act) == 0;
+   cc_do(x, act, o, where, undo);
+   if (!x->cc_count) ++x->cc_count; else x->cc_count = 0;
+   x->cc_last = act;
+}
+/* The track page with SCALE held, and SUPER COPY's choice when its key is let go (0x222e1c). */
+static void cc_super(Extra *x, int act, int o, int where) {
+   const int k = mx_pattern_now(x);
+   const bool undo = act != XA_COPY && cc_since(x, act) == 0 && k == x->cc_pattern;
+   cc_do(x, act, o, where, undo);
+   if (undo) { x->cc_pattern = -1; ++x->cc_count; }
+   else if (act != XA_COPY) { x->cc_pattern = k; x->cc_count = 0; }
+   x->cc_last = act;
+}
+/* What REC, PLAY or STOP mean as COPY, CLEAR or PASTE just now, or false: they are the transport's. */
+static bool cc_key(Extra *x, int b, bool down) {
+   static const int scope[4] = {XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN};
+   const int act = b == XB_REC ? XA_COPY : b == XB_PLAY ? XA_CLEAR : XA_PASTE;
+   if (!down) {   /* SUPER COPY is done when its key is let go */
+      if (!x->cc_armed || x->cc_key != b) return false;
+      x->cc_armed = false;
+      mx_win_shut_one(x, W_SUPER);
+      cc_super(x, x->cc_act, scope[x->cc_scope], 0);
+      return true;
+   }
+   const int w = mx_top(x), obj = w == W_ARP ? XO_ARP : w == W_TRANSPOSE ? XO_TRANSPOSE : w == W_SWING ? XO_SWING : w == W_SLIDE ? XO_SLIDE : -1;
+   if (x->held_step >= 0) { x->drop = 0; cc_window(x, act, XO_NOTE, x->held_step); return true; }
+   if (x->down[XB_SCALE]) {
+      if (!(x->rec & (XR_GRID | XR_LIVE))) return true;
+      x->scale_alone = false;
+      cc_super(x, act, XO_PAGE, x->spage);
+      return true;
+   }
+   if (!x->down[XB_FUNCTION]) return false;
+   if (obj >= 0) { cc_window(x, act, obj, 0); return true; }
+   x->cc_scope = w == W_EDIT ? 0 : x->rec & (XR_GRID | XR_LIVE) ? 2 : 3;
+   x->cc_act = act;
+   x->cc_key = b;
+   x->cc_armed = true;
+   x->cc_since = x->now;
+   cc_say(x, act != XA_COPY && (x->cc_last == act ? x->cc_count : x->cc_count + 1) == 0 && mx_pattern_now(x) == x->cc_pattern ? "UNDO" : act == XA_COPY ? "COPY" : act == XA_CLEAR ? "CLEAR" : "PASTE", scope[x->cc_scope]);
+   return true;
+}
+/* SUPER COPY's box, which opens when the key is held 1.2 s: UP and DOWN choose, EXIT/NO calls it off. */
+static void super_draw(Extra *x, uint8_t *l) {
+   static const char *const row[4] = {"MACHINE", "MELODY", "TRACK", "PATTERN"};
+   static const char *const verb[3] = {"COPY", "CLEAR", "PASTE"};
+   xd_menu(l, 34, 12, 60, 42, verb[x->cc_act]);
+   for (int i = 0; i < 4; ++i) {
+      if (i == x->cc_scope) xf_fill(l, 38, 23 + 7 * i, 52, 7, 1);
+      xd_tiny_mid(l, 128, 24 + 7 * i, row[i], i != x->cc_scope);
+   }
+}
+static bool super_button(Extra *x, int b, bool down) {
+   if (b != XB_UP && b != XB_DOWN && b != XB_NO) return false;
+   if (!down) return true;
+   if (b == XB_NO) { x->cc_armed = false; mx_win_close(x); }
+   else x->cc_scope = (int)clamp(x->cc_scope + (b == XB_DOWN ? 1 : -1), 0, 3);
+   return true;
+}
+static void cc_tick(Extra *x) {
+   if (x->cc_armed && mx_top(x) != W_SUPER && x->now - x->cc_since >= 1.2) { x->msg_until = 0; mx_win_open(x, W_SUPER); }
+}
+static void cc_free(Extra *x) { for (int o = 0; o < XO_COUNT; ++o) { free(x->clip[o]); free(x->undo[o]); } }

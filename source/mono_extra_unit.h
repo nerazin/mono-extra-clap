@@ -47,6 +47,13 @@ typedef struct Extra {
    int st_keys, st_trigs;             /* keys down while a step is entered (0x2bff0a), TRIG keys held (0x2bff0e) */
    int in_down[SU_TRACKS];            /* keys down from outside, a track */
    int erase_from;                    /* LIVE RECORDING with EXIT/NO held: the last step emptied, -1 none */
+   /* COPY, CLEAR, PASTE and UNDO (mono_extra_copy.h) */
+   uint8_t *clip[16], *undo[16];      /* each object's copy and what it was before the last clear or paste */
+   bool clip_full[16], undo_full[16];
+   int cc_last, cc_count, cc_pattern; /* the last of the three done (0x26a300), the OS's count since (0x2574ce), the pattern it was done to (0x257a54) */
+   bool cc_armed;                     /* SUPER COPY waits for its key to be let go (0x26ba8c) */
+   int cc_key, cc_act, cc_scope;      /* which key, which of the three (0x257a5c), which of its four objects (0x26bacc) */
+   double cc_since;
    char msg[24];                      /* a message shown for a moment (0x2014d2) */
    double msg_until;
    int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
@@ -373,6 +380,7 @@ static void mx_destroy(const clap_plugin_t *p) {
    if (x->gui) mx_gui_destroy(x->gui);
 #endif
    su_destroy(p);
+   cc_free(x);
    free(x);
 }
 static const clap_plugin_t *mx_new(const clap_host_t *host) {
@@ -388,7 +396,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    x->octave = 5;
    x->trigsel = 3;
    atomic_init(&x->trigsel_pub, 3);
-   x->live_step = x->erase_from = -1;
+   x->live_step = x->erase_from = x->cc_last = x->cc_pattern = -1;
    memset(x->live_key, -1, sizeof x->live_key);
    x->note_oct = 4;
    x->held_step = -1;

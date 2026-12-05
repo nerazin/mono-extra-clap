@@ -200,7 +200,7 @@ int main(int argc, char **argv) {
          }
          if (len) putchar('\n');
       }
-      else if (!strcmp(a, "echo")) fputs(rest + (*rest == ' '), stdout);
+      else if (!strcmp(a, "echo")) printf("== %s", rest + (*rest == ' '));   /* as the lab's harness prints it */
       else DIE("what is: %s", line);
    }
    p->deactivate(p);

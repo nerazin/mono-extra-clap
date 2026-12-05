@@ -52,7 +52,7 @@ static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 
 
 /* ---- windows ------------------------------------------------------------------------------------------------------- */
 
-enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_COUNT };
+enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT, W_COUNT };
 typedef struct {
    void (*draw)(Extra *x, uint8_t *lcd);
    bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
@@ -63,6 +63,9 @@ static int mx_top(const Extra *x) { return x->nwin ? x->win[x->nwin - 1] : W_NON
 static void mx_win_open(Extra *x, int w) { if (x->nwin < MX_WINDOWS && mx_top(x) != w) x->win[x->nwin++] = w; }
 static void mx_win_close(Extra *x) { if (x->nwin) --x->nwin; }
 static void mx_win_shut(Extra *x) { x->nwin = 0; }
+static void mx_win_shut_one(Extra *x, int w) {
+   for (int i = 0; i < x->nwin; ++i) if (x->win[i] == w) { memmove(x->win + i, x->win + i + 1, (size_t)(x->nwin - i - 1) * sizeof *x->win); --x->nwin; return; }
+}
 
 /* TRIG OCTAVE: shown for a moment when UP or DOWN moved it. */
 static void octave_draw(Extra *x, uint8_t *l) {
@@ -141,14 +144,16 @@ static void mx_message(Extra *x, const char *text) {
    x->msg_until = x->now + 1.2;
 }
 
+#include "mono_extra_grid.h"
+#include "mono_extra_rec.h"
+#include "mono_extra_copy.h"
+
 static const XWin mx_win[W_COUNT] = {
    [W_OCTAVE] = {octave_draw, octave_button, NULL},
    [W_TEMPO] = {tempo_draw, tempo_button, tempo_turn},
    [W_MSG] = {msg_draw, NULL, NULL},
+   [W_SUPER] = {super_draw, super_button, NULL},
 };
-
-#include "mono_extra_grid.h"
-#include "mono_extra_rec.h"
 
 /* ---- the keys on the main screen ------------------------------------------------------------------------------------ */
 
@@ -176,6 +181,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
       else mx_trig_play(x, i, down);
       return;
    }
+   if ((b == XB_REC || b == XB_PLAY || b == XB_STOP) && cc_key(x, b, down)) return;   /* COPY, CLEAR, PASTE */
    if (gr_button(x, b, down) || st_button(x, b, down)) return;
    if (b == XB_SCALE) {   /* alone, its release turns the track page the TRIG keys edit (0x21f31c) */
       if (down) x->scale_alone = !fn;
@@ -220,6 +226,8 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    Extra *x = mx_of(p);
    if (b < 0 || b >= XB_COUNT || x->down[b] == down) return;
    x->down[b] = down;
+   /* the keys that end an UNDO's chance (the OS's table 0x250517): TRIG, SCALE, TRIG SELECT, TRACK, PATTERN/SONG, YES, NO, the arrows, REC */
+   if (down && (b <= XB_TRIG16 || b == XB_SCALE || b == XB_TRIGSEL || b == XB_PATTERN || (b >= XB_YES && b <= XB_DOWN) || b == XB_REC)) ++x->cc_count;
    const int w = mx_top(x);
    if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;
    mx_main_button(x, b, down);
@@ -353,6 +361,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
    if (x->held && now - x->held_since >= 0.6) x->drop = 0;   /* held long: the trigs stay */
    xr_tick(x);
+   cc_tick(x);
    memset(out, 0, sizeof *out);
    mx_draw_main(x, out->lcd);
    for (int i = 0; i < x->nwin; ++i) mx_win[x->win[i]].draw(x, out->lcd);
