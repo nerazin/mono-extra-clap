@@ -562,9 +562,11 @@ static void su_sysex_drain(Super *u) {   /* main thread */
 
 static void su_deliver(Super *u, const M6Msg *m, int n);
 /* What the note handler is set to: the channels (base 1, as the unit's first), MULTI TRIG's mode and split, the track shown. */
+static int mx_base(const Super *u);   /* in mono_extra_unit.h */
+static bool mx_midi(Super *u, const uint8_t *data);
 static void su_cpu_sync(Super *u) {
    MonoSixHost *c = &u->cpu;
-   c->base = 0;
+   c->base = mx_base(u);   /* Mono Extra: GLOBAL's BASE CHANNEL; 0 elsewhere */
    c->auto_first = 1;
    c->multi_ch = (int)lrint(su_value(u, SU_MULTI_CH)) - 1;
    c->auto_ch = (int)lrint(su_value(u, SU_AUTO)) - 1;
@@ -1100,6 +1102,7 @@ static void su_event(Super *u, const clap_event_header_t *h) {
    if (key < 0) {   /* the joystick: a pitch bend right and left, controller 1 up, controller 2 down */
       const clap_event_midi_t *e = (const void *)h;
       if (h->type != CLAP_EVENT_MIDI) return;
+      if (mx_midi(u, e->data)) return;   /* Mono Extra: a program change */
       su_cpu_sync(u);
       if ((e->data[0] & 0xf0) == 0xe0) su_stick(u, channel, -1, (e->data[2] & 0x7f) * 2 + ((e->data[1] & 0x7f) >> 6));
       else if ((e->data[0] & 0xf0) == 0xb0 && (e->data[1] == 1 || e->data[1] == 2)) su_stick(u, channel, e->data[1] == 1 ? MT_JOY_U : MT_JOY_D, e->data[2] & 0x7f);

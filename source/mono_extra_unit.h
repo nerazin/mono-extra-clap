@@ -10,7 +10,7 @@
 #include "mono_extra_panel.h"
 #include "mono_extra_font.h"
 
-enum { MX_QUEUE = 64, MX_WINDOWS = 4 };
+enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108 };
 enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
@@ -64,6 +64,10 @@ typedef struct Extra {
    uint8_t kit_undo[MX_KIT_SIZE];     /* the UNDO KIT (0x7002e2), where it came from, whether there is one */
    uint8_t kit_undo_at;
    bool kit_undo_full;
+   /* GLOBAL (mono_extra_global.h) */
+   uint8_t glob[8][MX_SLOT];        /* the eight slots as the unit keeps them */
+   int slot, g_at, leaf;              /* the slot in use (0x71629c), the GLOBAL window's cursor, the settings page open */
+   int gm_row, gm_sub, gm_col;        /* its menu: the row, the row's entry, which of the two has the focus */
    /* COPY, CLEAR, PASTE and UNDO (mono_extra_copy.h) */
    uint8_t *clip[16], *undo[16];      /* each object's copy and what it was before the last clear or paste */
    bool clip_full[16], undo_full[16];
@@ -82,7 +86,11 @@ typedef struct Extra {
    _Atomic int trigsel_pub;           /* TRIG SELECT for the audio thread's recording */
    _Atomic int timing;                /* MULTI TRIG's TIMING (the kit's byte 0x2b7): 0 DIRECT, else 1/16 << (n - 1) */
    _Atomic int tempo;                 /* the unit's tempo, BPM x 24 (0x2bda82) */
-   _Atomic bool sync;                 /* GLOBAL > CONTROL IN: the host's transport and tempo are followed while it plays */
+   _Atomic bool sync, accept;         /* GLOBAL > CONTROL IN: TEMPO SYNC from outside (the host's tempo and clock), TRANSPORT accepted (its start and stop) */
+   _Atomic int base, span;            /* the tracks' first MIDI channel and how many have one */
+   _Atomic int auto_ch, map_ch;       /* the slot's auto track and MULTI MAP channels, -1 off */
+   _Atomic int prg_in;                /* the channel whose program changes pick a pattern, -1 none */
+   _Atomic int live;                  /* the slot in use, for the audio thread's look at the multi map */
    _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */
    _Atomic bool ext_pub;              /* it follows the host now */
    _Atomic double clock_pub;          /* MIDI clocks since the start */
@@ -90,6 +98,8 @@ typedef struct Extra {
    int run;
    double pos;                        /* MIDI clocks since the start */
    bool follow, apart;                /* following the host; STOP was pressed while it played: stopped until it starts anew or PLAY */
+   bool host_was;                     /* the host played at the last block */
+   int8_t auto_to[128];               /* where each key of the slot's auto track channel went, for its note-off; -1 */
    int live_step;                     /* LIVE RECORDING: the step last recorded on, */
    bool live_fresh;                   /* nothing on it yet (0x2bc28c), */
    int8_t live_key[SU_TRACKS];        /* and each track's last key (0x29cd5c) */
@@ -185,6 +195,20 @@ static const clap_plugin_gui_t mx_gui_ext = {
 };
 #endif
 
+/* The tracks' first channel, for the note handler (su_cpu_sync). */
+static int mx_base(const Super *u) { return u->extra ? atomic_load_explicit(&u->extra->base, memory_order_relaxed) : 0; }
+/* A MIDI message that is not a note, before SUPER looks at it: a program change on the channel CONTROL IN names picks
+ * the pattern (0x24b1a0). True: it was taken. */
+static bool mx_midi(Super *u, const uint8_t *data) {
+   Extra *x = u->extra;
+   if (!x || (data[0] & 0xf0) != 0xc0 || (data[0] & 0x0f) != atomic_load_explicit(&x->prg_in, memory_order_relaxed)) return false;
+   atomic_store_explicit(&u->value[SU_PAT_NUMBER], to_bits(data[1] & 15), memory_order_relaxed);
+   su_set(u, SU_PAT_BANK, (data[1] & 0x7f) >> 4);
+   atomic_store(&u->stale, true);
+   if (u->host->request_callback) u->host->request_callback(u->host);
+   return true;
+}
+
 /* ---- the transport, on the audio thread ------------------------------------------------------------------------- */
 
 /* Every sound off (STOP pressed while stopped, 0x2389ca): the keys forgotten, every envelope released. */
@@ -205,8 +229,14 @@ static void mx_all_off(Super *u) {
  * Else the keys: PLAY starts, pauses and goes on, STOP stops and rewinds, STOP again silences (0x22556a, 0x224e98). */
 static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_event_transport_t *tr) {
    const clap_event_transport_t *h = pr->transport;
-   const bool host = h && (h->flags & CLAP_TRANSPORT_IS_PLAYING) && (h->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) && atomic_load_explicit(&x->sync, memory_order_relaxed);
+   const bool plays = h && (h->flags & CLAP_TRANSPORT_IS_PLAYING) && (h->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
+   const bool sync = atomic_load_explicit(&x->sync, memory_order_relaxed), accept = atomic_load_explicit(&x->accept, memory_order_relaxed);
+   const bool host = plays && sync && accept;   /* its clock and its transport both: its place is the unit's */
    if (!host) x->apart = false;
+   if (accept && !sync && plays != x->host_was) {   /* its start and stop alone, at the unit's own tempo (0x24acb0, 0x24abb4) */
+      if (plays) { x->pos = 0; x->run = 1; } else if (x->run == 1) x->run = 2;
+   }
+   x->host_was = plays;
    for (uint32_t tail = atomic_load_explicit(&x->q_tail, memory_order_relaxed); tail != atomic_load_explicit(&x->q_head, memory_order_acquire); atomic_store_explicit(&x->q_tail, ++tail, memory_order_release)) {
       const uint32_t q = atomic_load_explicit(&x->q[tail % MX_QUEUE], memory_order_relaxed);
       switch (q >> 24) {
@@ -239,6 +269,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
    } else {
       if (was && x->run == 1) x->run = 2;   /* the host stopped: the unit waits where it is */
       memset(tr, 0, sizeof *tr);
+      if (plays && sync && (h->flags & CLAP_TRANSPORT_HAS_TEMPO) && isfinite(h->tempo)) atomic_store_explicit(&x->tempo, tick_of(h->tempo), memory_order_relaxed);   /* its clock alone: its tempo */
       tr->tempo = atomic_load_explicit(&x->tempo, memory_order_relaxed) / 24.0;
       tr->flags = CLAP_TRANSPORT_HAS_TEMPO | (x->run ? CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE : 0);
       tr->song_pos_beats = (clap_beattime)llround(x->pos / 24.0 * CLAP_BEATTIME_FACTOR);
@@ -285,14 +316,16 @@ static clap_process_status mx_process(const clap_plugin_t *p, const clap_process
 
 /* ---- state: "MXTR", a version, the size of the front end's part, that part; then Super's state --------------------- */
 
-enum { MX_STATE = 1, MX_PART = 16 };
+enum { MX_STATE = 1, MX_HEAD = 16, MX_PART = MX_HEAD + 8 * MX_SLOT };
 static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32_t context) {
    const Extra *x = mx_of(p);
    const bool preset = context == CLAP_STATE_CONTEXT_FOR_PRESET;
    const int tempo = atomic_load(&x->tempo);
-   uint8_t b[8 + MX_PART] = "MXTR";
+   uint8_t *b = calloc(1, 8 + MX_PART);
+   if (!b) return false;
+   memcpy(b, "MXTR", 4);
    b[4] = MX_STATE;
-   b[7] = MX_PART;   /* the part's size, big-endian over three bytes */
+   b[5] = (uint8_t)(MX_PART >> 16); b[6] = (uint8_t)(MX_PART >> 8); b[7] = (uint8_t)MX_PART;   /* the part's size, big-endian over three bytes */
    uint8_t *d = b + 8;
    d[0] = (uint8_t)atomic_load(&x->master);
    d[1] = (uint8_t)(preset ? 0 : x->gui_w >> 8);   /* the editor's width is the project's */
@@ -305,8 +338,12 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    d[8] = (uint8_t)x->octave;
    d[9] = (uint8_t)x->trigsel;
    d[10] = (uint8_t)x->song;
-   d[11] = (uint8_t)atomic_load(&x->sync);
-   return put(st, b, sizeof b) && su_save_for(p, st, context);
+   d[11] = (uint8_t)x->slot;
+   d[12] = x->midi_mute;
+   memcpy(d + MX_HEAD, x->glob, 8 * MX_SLOT);
+   const bool ok = put(st, b, 8 + MX_PART) && su_save_for(p, st, context);
+   free(b);
+   return ok;
 }
 static bool mx_take(const clap_istream_t *st, uint8_t *b, uint64_t n) {
    for (uint64_t got = 0; got < n;) {
@@ -324,7 +361,7 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    uint8_t *d = malloc(size + 1);
    if (!d || size < MX_PART || !mx_take(st, d, size)) { free(d); return false; }
    const int word = d[3] << 8 | d[4];
-   if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 6 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 1
+   if (d[0] > 127 || word < 720 || word > 7200 || d[5] >= SU_TRACKS || d[6] > 6 || d[7] > 1 || d[8] < 1 || d[8] > 9 || d[9] > 3 || d[10] > 1 || d[11] > 7 || d[12] > 0x3f
        || !su_load_for(p, st, context)) { free(d); return false; }
    atomic_store(&x->master, d[0]);
 #ifndef MT_CHECK
@@ -339,7 +376,10 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    x->trigsel = d[9];
    atomic_store(&x->trigsel_pub, d[9]);
    x->song = d[10];
-   atomic_store(&x->sync, d[11]);
+   x->slot = d[11];
+   x->midi_mute = d[12];
+   memcpy(x->glob, d + MX_HEAD, 8 * MX_SLOT);
+   gl_apply(x);
    mx_win_shut(x);
    gr_let_go(x);
    xr_live(x, false);
@@ -371,6 +411,8 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
          out[i] = u->kit_now[a - 0x700028];
       }
       else if (a >= 0x70059c && a < 0x70059c + SU_KITS * MX_KIT_SIZE) { const uint32_t k = (a - 0x70059c) / MX_KIT_SIZE; if (u->kit_has[k]) out[i] = u->kit[k][(a - 0x70059c) % MX_KIT_SIZE]; }
+      else if (a >= 0x71629c && a < 0x7162a0) out[i] = (int16_t)(a == 0x71629f ? x->slot : 0);
+      else if (a >= 0x7162a0 && a < 0x7162a0 + 8 * MX_SLOT) out[i] = x->glob[(a - 0x7162a0) / MX_SLOT][(a - 0x7162a0) % MX_SLOT];
       else if (a >= 0x716ae4 && a < 0x716ae4 + UI_PATTERNS * MX_PATTERN_SIZE) {
          const int k = (int)((a - 0x716ae4) / MX_PATTERN_SIZE);
          if (have != k) { su_pat_image(u, k, image); have = k; }
@@ -410,7 +452,8 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    x->p = p;
    atomic_init(&x->master, 127);
    atomic_init(&x->tempo, 2893);   /* as the unit's EMPTY RESET leaves it: 120.5 */
-   atomic_init(&x->sync, true);
+   memset(x->auto_to, -1, sizeof x->auto_to);
+   for (int i = 0; i < 8; ++i) gl_default(x->glob[i]);
    x->octave = 5;
    x->trigsel = 3;
    atomic_init(&x->trigsel_pub, 3);
@@ -427,6 +470,9 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    su_kit_walk(u, u->kit_now, true);
    atomic_store(&u->changed, false);
    for (int k = 0; k < UI_PATTERNS; ++k) for (int t = 0; t < SU_TRACKS; ++t) atomic_store(&u->swing[k][t], 0xaaaaaaaaull);
+   gl_apply(x);
+   atomic_store(&u->changed, false);
+   atomic_store(&u->stale, false);
    u->plugin.get_extension = mx_extension;
    u->plugin.destroy = mx_destroy;
    u->plugin.process = mx_process;

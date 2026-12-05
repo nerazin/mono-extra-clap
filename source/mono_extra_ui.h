@@ -53,7 +53,7 @@ static void mx_tempo(Extra *x, int word) { atomic_store(&x->tempo, word < 720 ? 
 /* ---- windows ------------------------------------------------------------------------------------------------------- */
 
 enum { W_NONE, W_OCTAVE, W_TEMPO, W_MSG, W_SUPER, W_ARP, W_TRANSPOSE, W_SWING, W_SLIDE, W_EDIT,
-       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_MUTE, W_SCALE, W_MENV, W_COUNT };
+       W_KIT, W_KIT_LOAD, W_KIT_SAVE, W_KIT_NAME, W_MULTI, W_ASSIGN, W_TRIG, W_MUTE, W_SCALE, W_MENV, W_GLOBAL, W_GMENU, W_GLEAF, W_COUNT };
 typedef struct {
    void (*draw)(Extra *x, uint8_t *lcd);
    bool (*button)(Extra *x, int b, bool down);   /* true: the key was the window's */
@@ -151,6 +151,7 @@ static void mx_message(Extra *x, const char *text) {
 #include "mono_extra_kitwin.h"
 #include "mono_extra_kit.h"
 #include "mono_extra_fn.h"
+#include "mono_extra_global.h"
 
 static const XWin mx_win[W_COUNT] = {
    [W_OCTAVE] = {octave_draw, octave_button, NULL},
@@ -172,6 +173,9 @@ static const XWin mx_win[W_COUNT] = {
    [W_MUTE] = {mute_draw, mute_button, mute_turn},
    [W_SCALE] = {scale_draw, scale_button, scale_turn},
    [W_MENV] = {menv_draw, menv_button, menv_turn},
+   [W_GLOBAL] = {global_draw, global_button, NULL},
+   [W_GMENU] = {gmenu_draw, gmenu_button, NULL},
+   [W_GLEAF] = {gleaf_draw, gleaf_button, gleaf_turn},
 };
 /* One of the FUNCTION windows in place of whatever is open. */
 static void fn_open(Extra *x, int w) {
@@ -238,7 +242,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_UP) octave_move(x, 1);
    else if (b == XB_DOWN) octave_move(x, -1);
    else if (b == XB_TEMPO) { if (fn) tempo_tap(x); else mx_win_open(x, W_TEMPO); }
-   else if (b == XB_KIT && !fn) { x->kit_at = 0; mx_win_open(x, W_KIT); }
+   else if (b == XB_KIT) { mx_win_shut(x); if (fn) { x->g_at = x->slot; mx_win_open(x, W_GLOBAL); } else { x->kit_at = 0; mx_win_open(x, W_KIT); } }
    else if ((b == XB_PLAY || b == XB_STOP || b == XB_REC) && !fn && !x->down[XB_SCALE]) xr_key(x, b);
    else if (b == XB_TRIGSEL && !fn) { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); }
    else if (b == XB_PATTERN && fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY));

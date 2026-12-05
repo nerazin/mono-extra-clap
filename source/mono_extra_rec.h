@@ -19,7 +19,18 @@ static bool mx_note_in(Super *u, int channel, int key, int vel, int src) {
    if (!x || (src & 7)) return false;
    if (src == M6_SRC_MIDI && channel == c->multi_ch) return false;
    if (src == M6_SRC_MIDI && channel == c->auto_ch) t = c->shown;
-   else if (channel >= c->base && channel < c->base + SU_TRACKS) t = channel - c->base;
+   else if (channel >= c->base && channel < c->base + SU_TRACKS) {
+      t = channel - c->base;
+      if (src == M6_SRC_MIDI && t >= atomic_load_explicit(&x->span, memory_order_relaxed)) return true;   /* past CHANNEL SPAN: no track's channel */
+   }
+   else if (src == M6_SRC_MIDI && channel == atomic_load_explicit(&x->auto_ch, memory_order_relaxed)) {
+      /* the slot's auto track channel: to the track in focus, and the note-off where its note-on went (0x24c3fa) */
+      const int to = vel ? c->base + c->shown : x->auto_to[key & 127];
+      if (to < 0) return true;
+      x->auto_to[key & 127] = (int8_t)(vel ? to : -1);
+      su_note(u, to, key, vel, M6_SRC_AUTO);
+      return true;
+   }
    else return false;
    const uint32_t head = atomic_load_explicit(&x->in_head, memory_order_relaxed);
    if (head - atomic_load_explicit(&x->in_tail, memory_order_acquire) < MX_QUEUE) {
