@@ -141,7 +141,7 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
    if (atomic_load_explicit(&x->mslide[k][m], memory_order_relaxed) >> step & 1)   /* a step of the slide track: its locks move on to their next values, as a track's (mt_slide_set) */
       for (int i = 0; i < MS_PARAMS; ++i) {
          int8_t column[MT_STEPS];
-         if (atomic_load_explicit(&q->lock[step][i], memory_order_relaxed) < 0) continue;
+         if (i == MS_PCHG || atomic_load_explicit(&q->lock[step][i], memory_order_relaxed) < 0) continue;   /* a program change does not slide (the manual) */
          for (int s = 0; s < MT_STEPS; ++s) column[s] = atomic_load_explicit(&q->lock[s][i], memory_order_relaxed);
          mt_slide_set(&t->slide[i], column, step, pat_length(&u->track[0]->ui.pat[k]), mt_clocks[ss_lead(u)->seq.speed],
                       atomic_load_explicit(&u->scene[k][SU_SCENE_V10 - 1], memory_order_relaxed), atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed));
@@ -158,16 +158,37 @@ static void ms_stop(Extra *x, Super *u) {
       m6_arp_reset(x->mcpu, m);
    }
 }
-/* A note from outside on a MIDI track's channel (0x24c3fa): out again on that channel, or into the track's arpeggiator. */
+/* A key of a MIDI track: from outside on its channel (0x24c3fa), or a TRIG key in MIDI SEQ mode. It goes out on the
+ * channel, or into the track's arpeggiator; the main thread is told (a held trig in GRID RECORDING takes the note, STEP
+ * RECORDING writes it); and LIVE RECORDING writes it on the step being recorded, as a track's note (0x2387e2).
+ * Not compared with the unit: its routine for a MIDI track's recorded note (0x23ca80) was not read. */
+static void ms_key(Extra *x, Super *u, int m, int key, int vel) {
+   M6Msg msg[M6_OUT];
+   const Plugin *lead = ss_lead(u);
+   if (x->mcpu->arp_set[lead->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
+   else mx_out(u, 3, 0x90 | ms_ch(x, m), key, vel);
+   const uint32_t head = atomic_load_explicit(&x->in_head, memory_order_relaxed);
+   if (head - atomic_load_explicit(&x->in_tail, memory_order_acquire) < MX_QUEUE) {
+      atomic_store_explicit(&x->in[head % MX_QUEUE], (uint32_t)(m + 8) << 16 | (uint32_t)key << 8 | (uint32_t)vel, memory_order_relaxed);   /* from 8 up: a MIDI track */
+      atomic_store_explicit(&x->in_head, head + 1, memory_order_release);
+   }
+   if (!atomic_load_explicit(&u->track[0]->ui.rec, memory_order_relaxed) || lead->seq_clock == SEQ_STOPPED) return;
+   MtPattern *q = &x->mpat[m][lead->seq.pat];
+   const int step = lead->seq.rec;
+   if (step != x->live_step) { x->live_step = step; x->live_fresh = true; }
+   if (!vel) return;
+   gr_add(q, step, GR_ALL);
+   gr_remove(q, step, GR_OFF);
+   if (x->live_fresh) { x->live_fresh = false; gr_no_notes(q, step); gr_set(q, step, 0, key); }
+   else {
+      bool there = false;
+      for (int k = 0; gr_note(q, step, k) >= 0; ++k) there |= gr_note(q, step, k) == key;
+      if (!there) gr_append(q, step, key);
+   }
+}
 static bool ms_note_in(Super *u, int channel, int key, int vel) {
    Extra *x = u->extra;
-   for (int m = 0; m < SU_TRACKS; ++m) {
-      if (ms_ch(x, m) != channel) continue;
-      M6Msg msg[M6_OUT];
-      if (x->mcpu->arp_set[ss_lead(u)->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
-      else mx_out(u, 3, 0x90 | channel, key, vel);
-      return true;
-   }
+   for (int m = 0; m < SU_TRACKS; ++m) if (ms_ch(x, m) == channel) { ms_key(x, u, m, key, vel); return true; }
    return false;
 }
 /* Each clock of the first of the tracks (seq_run): the notes' lengths run down; step: the step that begins, -1 none.
@@ -253,9 +274,9 @@ static void ms_trig_play(Extra *x, int i, bool down) {
    if (down) {
       x->trig_key[i] = (int8_t)clamp(12 * x->octave + i, 0, 127);
       x->trig_track[i] = (int8_t)x->track;
-      mx_ask(x, MXQ_MIDI, 0x90 | ms_ch(x, x->track), x->trig_key[i], x->down[XB_FUNCTION] ? 127 : 80);
+      mx_ask(x, MXQ_MNOTE, x->track, x->trig_key[i], x->down[XB_FUNCTION] ? 127 : 80);
    } else if (x->trig_key[i] >= 0) {
-      mx_ask(x, MXQ_MIDI, 0x90 | ms_ch(x, x->trig_track[i]), x->trig_key[i], 0);
+      mx_ask(x, MXQ_MNOTE, x->trig_track[i], x->trig_key[i], 0);
       x->trig_key[i] = -1;
    }
 }

@@ -167,7 +167,8 @@ static void sg_stop(Extra *x, Super *u) {
       sg_timeline(x, u);
       atomic_store(&x->sg_row, 0);
       atomic_store(&x->sg_pos, 0);
-   }
+      x->spp_out = 0;
+   } else { const int r = atomic_load(&x->sg_row); if (r < SG_ROWS && x->sg_at[r] >= 0) x->spp_out = x->sg_at[r]; }   /* the row's place goes out as a song position */
    if (x->run) { x->run = 0; x->pos = 0; } else mx_all_off(u);
    x->parked = false;
    x->sg_clock = -1;
@@ -193,6 +194,7 @@ static void sg_goto(Extra *x, Super *u, int row) {
    atomic_store(&x->sg_reps, sg_s(x, r, R_REP));
    sg_timeline(x, u);
    atomic_store(&x->sg_pos, row < SG_ROWS ? x->sg_at[row] : -1);
+   if (row < SG_ROWS && x->sg_at[row] >= 0) x->spp_out = x->sg_at[row];
    sg_apply(x, u, r, true);
    if (sg_pat(x, r) < 0x80) sg_select(x, u, r);
    atomic_store(&x->sg_state, 2);

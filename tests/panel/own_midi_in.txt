@@ -1,0 +1,25 @@
+echo an NRPN sets track 1's AMP ATK to 32, a controller its FILT BASE to 50
+midi b0 63 00
+midi b0 62 08
+midi b0 06 20
+midi b0 48 32
+run 2048
+ram 700041 1
+ram 700049 1
+echo an NRPN sets MIDI track 1's CC 1, which goes out
+midi b0 62 3c
+midi b0 06 11
+run 2048
+midiout
+echo a tempo edited with FUNCTION held waits for the key
+tap TEMPO
+press FUNCTION
+enc LEVEL 5
+ram 700000 4
+release FUNCTION
+ram 700000 4
+tap NO
+echo SONG MODE: STOP while stopped sends the stop and the song's place
+tap PATTERN
+tap STOP
+midiout

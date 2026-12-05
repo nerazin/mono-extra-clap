@@ -1,0 +1,11 @@
+== an NRPN sets track 1's AMP ATK to 32, a controller its FILT BASE to 50
+00700041: 20
+00700049: 32
+== an NRPN sets MIDI track 1's CC 1, which goes out
+b9 01 11
+== a tempo edited with FUNCTION held waits for the key
+00700000: 00 00 0b 4d
+00700000: 00 00 0b c5
+== SONG MODE: STOP while stopped sends the stop and the song's place
+fc 00 00
+f2 00 00

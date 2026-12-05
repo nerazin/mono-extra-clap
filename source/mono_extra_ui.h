@@ -106,20 +106,22 @@ static void tempo_draw(Extra *x, uint8_t *l) {
    char s[8];
    int bpm, tenth;
    static const int help[3] = {XI_LEVEL, XI_ARROWS, XI_FUNCTION};
-   mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+   mx_tempo_shown(x->tempo_wait ? x->tempo_wait : atomic_load(&x->tempo), &bpm, &tenth);
    xd_window(l, 30, 10, 66, 40);
    xd_mid(l, 126, 16, "TEMPO", XF_FONT_WIDE, 1);
    snprintf(s, sizeof s, "%d.%d", bpm, tenth);
    xd_mid(l, 126, 26, s, XF_FONT_HUGE, 1);
    xd_helps(l, 126, 41, help, 3);
 }
+/* With FUNCTION held the change waits for the key to be let go (the manual; the OS's rule was not read). */
 static void tempo_step(Extra *x, int dbpm, int dtenth) {
    int bpm, tenth;
-   mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+   mx_tempo_shown(x->tempo_wait ? x->tempo_wait : atomic_load(&x->tempo), &bpm, &tenth);
    tenth += dtenth;
    bpm += dbpm + (tenth >= 10) - (tenth < 0);
    tenth = (tenth + 10) % 10;
-   mx_tempo(x, mx_tempo_word(bpm, tenth));
+   const int word = mx_tempo_word(bpm, tenth);
+   if (x->down[XB_FUNCTION]) x->tempo_wait = word < 720 ? 720 : word > 7200 ? 7200 : word; else mx_tempo(x, word);
 }
 static bool tempo_button(Extra *x, int b, bool down) {
    if (!down) return b == XB_UP || b == XB_DOWN;
@@ -243,7 +245,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
          else { mx_pattern(x, k); mx_ask(x, MXQ_UNCHAIN, 0, 0, 0); x->first_trig = i; }
       }
       else if ((x->rec & XR_GRID) || (!down && x->key_step[i] >= 0)) gr_trig(x, i, down);
-      else if ((x->rec & XR_STEP) && !x->midi && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
+      else if ((x->rec & XR_STEP) && !(down && fn) && !(!down && x->trig_key[i] >= 0)) st_trig(x, i, down);
       else if (x->midi) ms_trig_play(x, i, down);
       else mx_trig_play(x, i, down);
       return;
@@ -256,6 +258,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
       else if (x->scale_alone && (x->rec & (XR_GRID | XR_STEP))) x->spage = x->spage + 1 > (pat_length(gr_pat(x)) - 1) / 16 ? 0 : x->spage + 1;
       return;
    }
+   if ((b == XB_LEFT || b == XB_RIGHT) && fn && (x->rec & XR_GRID)) { if (down) gr_rotate(x, b == XB_RIGHT ? 1 : -1); return; }
    if (b == XB_LEFT || b == XB_RIGHT) {   /* the tempo a hundredth slower or faster while held */
       /* shortcut: 1% at once and 1% more each tenth of a second to 10%, where the unit has a ramp of its own (0x2016f2, not measured) */
       if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); x->nudge_at = x->now; x->nudge_by = b == XB_LEFT ? -1 : 1; mx_tempo(x, x->nudge_from * (1000 + 10 * x->nudge_by) / 1000); }
@@ -312,6 +315,7 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    /* the keys that end an UNDO's chance (the OS's table 0x250517): TRIG, SCALE, TRIG SELECT, TRACK, PATTERN/SONG, YES, NO, the arrows, REC */
    if (down && (b <= XB_TRIG16 || b == XB_SCALE || b == XB_TRIGSEL || b == XB_PATTERN || (b >= XB_YES && b <= XB_DOWN) || b == XB_REC)) ++x->cc_count;
    if (!down && b - XB_TRIG1 == x->first_trig) x->first_trig = -1;
+   if (!down && b == XB_FUNCTION && x->tempo_wait) { mx_tempo(x, x->tempo_wait); x->tempo_wait = 0; }   /* a tempo that waited for FUNCTION to go */
    const int w = mx_top(x);
    if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;
    mx_main_button(x, b, down);
@@ -505,6 +509,17 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    else if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
    else if (x->rec & XR_GRID) gr_leds(x, out->led);
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
+   if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything (the manual, 9) */
+      if (!x->down[XB_BANK_A + k]) continue;
+      for (int i = 0; i < 16; ++i) {
+         const int pat = 16 * (4 * x->group + k) + i;
+         bool has = false;
+         for (int t = 0; t < SU_TRACKS && !has; ++t)
+            for (int m = 0; m < UI_MASKS && !has; ++m) has = pat_mask(&mx_tr(x, t)->ui.pat[pat], m) || pat_mask(&x->mpat[t][pat], m);
+         out->led[XL_TRIG1 + i] = has ? 2 : 0;
+      }
+      break;
+   }
    out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;
    /* REC (0x224e62): steady in GRID RECORDING, a flash a beat in LIVE, a double flash in STEP */
    out->led[XL_REC] = x->rec & XR_STEP ? fmod(now, 1.0) < 0.1 || (fmod(now, 1.0) >= 0.2 && fmod(now, 1.0) < 0.3) : x->rec & XR_LIVE ? beat : x->rec & XR_GRID ? 1 : 0;

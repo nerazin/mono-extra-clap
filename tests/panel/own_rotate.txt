@@ -1,0 +1,22 @@
+tap REC
+tap TRIG1
+tap TRIG4
+echo trigs on steps 1 and 4
+ram 716ae4 8
+ram 716d88 4
+press FUNCTION
+tap RIGHT
+release FUNCTION
+echo a step later
+ram 716ae4 8
+ram 716d88 5
+press FUNCTION
+tap LEFT
+tap LEFT
+release FUNCTION
+echo two steps earlier: round the sixteen
+ram 716ae4 8
+ram 716d88 4
+press BANKA
+leds
+release BANKA

@@ -36,7 +36,7 @@ typedef struct {
    int late;                  /* a step that waits for its swing, -1 none */
    double late_at;
 } MsTrack;
-enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI, MXQ_MPARAM };   /* what the main thread asks of the audio thread */
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI, MXQ_MPARAM, MXQ_MNOTE };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -117,6 +117,7 @@ typedef struct Extra {
    double cc_since;
    char msg[24];                      /* a message shown for a moment (0x2014d2) */
    double msg_until;
+   int tempo_wait;                    /* a tempo edited with FUNCTION held, taken when the key goes; 0 none */
    int first_trig;                    /* the TRIG key that picked a pattern and is still down: more of them chain (0x2579ec), -1 none */
    double nudge_at;                   /* when LEFT or RIGHT last moved the tempo, and by how many hundredths so far */
    int nudge_by;
@@ -181,6 +182,8 @@ typedef struct Extra {
    /* audio thread: MIDI out (mono_extra_out.h) */
    MxOut mo[MX_OUT];
    int mo_n;
+   int nrpn_hi, nrpn_lo;              /* the NRPN being addressed on the base channel (controllers 99 and 98) */
+   int spp_out;                       /* a song position to send after the transport's own message, -1 none */
    int prg_sent;                      /* the pattern last sent as a program change */
    bool panel_note;                   /* the note being handed in is the panel's own */
    /* audio thread: the transport */
@@ -295,6 +298,46 @@ static int mx_base(const Super *u) { return u->extra ? atomic_load_explicit(&u->
  * the pattern (0x24b1a0). True: it was taken. */
 static bool mx_midi(Super *u, const uint8_t *data) {
    Extra *x = u->extra;
+   if (x && (data[0] & 0xf0) == 0xb0 && (data[0] & 15) == atomic_load_explicit(&x->base, memory_order_relaxed) && (data[1] == 99 || data[1] == 98 || data[1] == 6)) {
+      /* An NRPN on the base channel (the manual's appendix B; written from its table, the OS's handler 0x24bb50 not read
+         for it): 99 the track or the command, 98 the parameter, 6 the value, which does it. */
+      const int v = data[2] & 127;
+      M6Msg m[M6_OUT];
+      if (data[1] == 99) { x->nrpn_hi = v; return true; }
+      if (data[1] == 98) { x->nrpn_lo = v; return true; }
+      su_cpu_sync(u);
+      if (x->nrpn_hi < SU_TRACKS) {
+         const int t = x->nrpn_hi, y = x->nrpn_lo;
+         Plugin *s = u->track[t];
+         const int id = y < 0x38 ? y : y == 127 ? P_LEVEL : -1, to = id < 0 ? -1 : id < P_LEVEL ? su_lock_of(id, v) : v;
+         if (id >= 0 && to >= 0 && to <= hi_of(id)) { set_value(s, id, to); atomic_fetch_or_explicit(&s->ui_flag[id], (uint8_t)UI_DIRTY, memory_order_acq_rel); }
+         else if (y >= 0x38 && y < 0x40) { u->kit_now[XK_PAGES + XK_PER * t + 56 + y - 0x38] = (uint8_t)v; u->frame = 0; ms_param(x, u, t, y - 0x38); }   /* the MIDI page */
+         else if (y >= 0x40 && y < 0x44) { atomic_store_explicit(&u->value[SU_MENV + y - 0x40], to_bits(v), memory_order_relaxed); atomic_store(&u->stale, true); if (u->host->request_callback) u->host->request_callback(u->host); }
+         else if (y == 0x44) u->kit_now[XK_PAGES + 64 + 4] = (uint8_t)v;   /* MULTI ENV's PORT */
+      }
+      else if (x->nrpn_hi >= 0x70 && x->nrpn_hi < 0x70 + SU_TRACKS) {   /* a track's pitch alone */
+         const int t = x->nrpn_hi - 0x70, note = m6_moved(&u->cpu, t, v);
+         if (note >= 0) su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_PITCH, t, note, 0, M6_SRC_MIDI, v));
+      }
+      else if (x->nrpn_hi == 0x7e && v < SU_TRACKS) su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_CUT, v, 0, 0, M6_SRC_MIDI, 0));   /* its AMP envelope released */
+      else if (x->nrpn_hi == 0x7f && (v >> 3) < SU_TRACKS)   /* its trigs: %XXXXALF */
+         su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_TRIGS, v >> 3, (v >> 2 & 1) | (v & 1) << 1 | (v >> 1 & 1) << 2, 0, M6_SRC_MIDI, 0));
+      return true;
+   }
+   if (x && (data[0] & 0xf0) == 0xb0 && data[1] == 120) {   /* all notes off on a track's channel */
+      const int t = (data[0] & 15) - atomic_load_explicit(&x->base, memory_order_relaxed);
+      M6Msg m[M6_OUT];
+      if (t < 0 || t >= SU_TRACKS) return false;
+      su_cpu_sync(u);
+      Plugin *s = u->track[t];
+      for (int i = 0; i < MT_VOICES; ++i) { s->voice[i].pending = (s->voice[i].pending & ~(unsigned)PEND_ON) | PEND_OFF; s->voice[i].gate = false; }
+      u->cpu.count[t] = u->cpu.keys[t] = 0;
+      u->cpu.top[t] = -1;
+      memset(u->cpu.in[t], 0, sizeof u->cpu.in[t]);
+      memset(u->cpu.held[t], 0, sizeof u->cpu.held[t]);
+      if (u->cpu.arp[t].mode) su_deliver(u, m, m6_arp_quiet(&u->cpu, t, m, 0));
+      return true;
+   }
    if (x && (data[0] & 0xf0) == 0xb0) {   /* a parameter's controller on a track's channel (the manual's appendix B; 1-3 are SUPER's) */
       const int t = (data[0] & 15) - atomic_load_explicit(&x->base, memory_order_relaxed), id = mx_cc_id(data[1]);
       if (t < 0 || t >= SU_TRACKS || t >= atomic_load_explicit(&x->span, memory_order_relaxed) || id < 0) return false;
@@ -351,6 +394,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          x->panel_note = false;
          break;
       case MXQ_MPARAM: u->frame = 0; ms_param(x, u, (int)(q >> 16 & 7) % SU_TRACKS, (int)(q >> 8 & 7)); break;   /* a knob of the MIDI page was turned */
+      case MXQ_MNOTE: u->frame = 0; ms_key(x, u, (int)(q >> 16 & 7) % SU_TRACKS, (int)(q >> 8 & 0x7f), (int)(q & 0x7f)); break;   /* a TRIG key in MIDI SEQ mode */
       case MXQ_MIDI: u->frame = 0; mx_out(u, (q >> 16 & 0xf0) == 0xc0 || (q >> 16 & 0xf0) == 0xd0 ? 2 : 3, (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f)); break;
       case MXQ_PLAY:
          if (host) { x->apart = false; break; }
@@ -377,7 +421,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          break;
       case MXQ_STOP:   /* q's low bits: SONG TRN or SONG XTRA is open, where STOP does not send a stopped song back to its first row (0x224e98) */
          if (host && !x->apart) { x->apart = true; x->run = 0; x->parked = false; if (x->sg_mode) atomic_store(&x->sg_state, 0); }
-         else if (x->sg_mode) { if (x->run || !(q & 1)) sg_stop(x, u); }
+         else if (x->sg_mode) { if (!x->run) stop_again = true; if (x->run || !(q & 1)) sg_stop(x, u); }
          else {   /* a chain goes back to its first pattern; stopped already, it ends (0x2389ca) */
             if (x->sg_kept) { sg_free(x, u); mx_pick(u, u->track[0]->seq.pat); }   /* and a pattern that waited no longer does (0x248f94) */
             if (!x->run) stop_again = true;
@@ -682,6 +726,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    atomic_init(&x->sg_jump, -1);
    atomic_init(&x->ch_pub, -1);
    x->ss_again = SS_NONE;
+   x->spp_out = -1;
    x->mpat = calloc(SU_TRACKS, sizeof *x->mpat);
    x->mcpu = malloc(sizeof *x->mcpu);
    if (!x->mpat || !x->mcpu) { free(x->mpat); free(x->mcpu); su_destroy(p); free(x); return NULL; }

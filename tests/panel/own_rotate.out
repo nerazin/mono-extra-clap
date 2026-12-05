@@ -1,0 +1,10 @@
+== trigs on steps 1 and 4
+00716ae4: 00 00 00 00 00 00 00 09
+00716d88: 30 ff ff 30
+== a step later
+00716ae4: 00 00 00 00 00 00 00 12
+00716d88: ff 30 ff ff 30
+== two steps earlier: round the sixteen
+00716ae4: 00 00 00 00 00 00 80 04
+00716d88: ff ff 30 ff
+TRACK1:red TRACK2:green TRACK3:green TRACK4:green TRACK5:green TRACK6:green TRIG1:red SYN PAGE1 TS-AMP TS-FILT TS-LFO A-D REC PATTERN 

@@ -119,8 +119,9 @@ static void st_move(Extra *x, int by) {   /* 0x247610: the cursor, round the pat
 /* A note played (0x247434) and let go (0x24799e). The first key makes the cursor's step a trig with that note and no
  * locks, more keys held with it its chord; with a TRIG key held only the note changes. When the last key goes the cursor
  * moves on. */
-static void st_note(Extra *x, int t, int key, bool on) {
-   MtPattern *q = pat_shown(mx_tr(x, t));
+static void st_note(Extra *x, int t, int key, bool on) {   /* t from 8 up: a MIDI track */
+   MtPattern *q = t >= 8 ? &x->mpat[t - 8][mx_pattern_now(x)] : pat_shown(mx_tr(x, t));
+   if (t >= 8) atomic_store_explicit(&q->length, (int8_t)pat_length(pat_shown(mx_tr(x, 0))), memory_order_relaxed);
    if (x->cursor >= pat_length(q)) x->cursor = 0;
    const int s = x->cursor;
    if (!on) {
@@ -137,7 +138,7 @@ static void st_note(Extra *x, int t, int key, bool on) {
    }
    if (!gr_append(q, s, key)) mx_message(x, "NOTE MEMORY FULL");
    ++x->st_keys;
-   mt_ui_pattern_changed(&mx_tr(x, t)->plugin, "Step");
+   if (t >= 8) su_state_changed(mx_su(x), "Step"); else mt_ui_pattern_changed(&mx_tr(x, t)->plugin, "Step");
 }
 /* ENTER/YES empties the cursor's step, EXIT/NO makes it a NOTE OFF; the cursor moves on (0x24771c, 0x247826). */
 static void st_clear(Extra *x, bool off) {
@@ -184,17 +185,19 @@ static void st_leds(const Extra *x, uint8_t *led) {
 static void xr_tick(Extra *x) {
    for (uint32_t tail = atomic_load_explicit(&x->in_tail, memory_order_relaxed); tail != atomic_load_explicit(&x->in_head, memory_order_acquire); atomic_store_explicit(&x->in_tail, ++tail, memory_order_release)) {
       const uint32_t e = atomic_load_explicit(&x->in[tail % MX_QUEUE], memory_order_relaxed);
-      const int t = (int)(e >> 16 & 7), key = (int)(e >> 8 & 0x7f), vel = (int)(e & 0x7f);
+      const int at = (int)(e >> 16 & 15), t = at & 7, key = (int)(e >> 8 & 0x7f), vel = (int)(e & 0x7f);   /* from 8 up: a MIDI track's key */
       if (t >= SU_TRACKS) continue;
       const int before = x->in_down[t];
       x->in_down[t] = vel ? before + 1 : before > 0 ? before - 1 : 0;
+      if ((at >= 8) != x->midi) { if (at >= 8 && (x->rec & XR_LIVE)) su_state_changed(mx_su(x), "Record"); continue; }   /* the other kind of track than the one the panel edits */
+      if (at >= 8 && (x->rec & XR_LIVE)) su_state_changed(mx_su(x), "Record");
       if ((x->rec & XR_GRID) && x->held_step >= 0 && t == x->track && vel) {   /* a held trig takes the note (0x24c3fa) */
          MtPattern *q = gr_pat(x);
          if (!before) gr_no_notes(q, x->held_step);
          if (!gr_append(q, x->held_step, key)) mx_message(x, "NOTE MEMORY FULL");
          x->drop = 0;
          gr_changed(x, "Note");
-      } else if (x->rec & XR_STEP) st_note(x, t, key, vel != 0);
+      } else if (x->rec & XR_STEP) st_note(x, at, key, vel != 0);
    }
    /* LIVE RECORDING with EXIT/NO held (0x2310c0): each step passed loses the trigs TRIG SELECT shows, its NOTE OFF and its locks */
    const Plugin *p = mx_tr(x, x->track);

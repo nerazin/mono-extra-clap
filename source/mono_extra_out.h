@@ -50,7 +50,9 @@ static void mx_out_transport(Extra *x, Super *u, bool stop_again) {
    if (!x->follow && atomic_load_explicit(&x->out_transport, memory_order_relaxed)) {
       if (x->run == 1 && x->run_was != 1) mx_out(u, 1, x->run_was == 2 ? 0xfb : 0xfa, 0, 0);
       else if ((x->run != 1 && x->run_was == 1) || stop_again) mx_out(u, 1, 0xfc, 0, 0);
+      if (x->spp_out >= 0) mx_out(u, 3, 0xf2, x->spp_out & 127, x->spp_out >> 7 & 127);   /* the song's place, in sixteenths (0x23f104, 0x23f18a) */
    }
+   x->spp_out = -1;
    const int prg = atomic_load_explicit(&x->out_prg, memory_order_relaxed), wanted = 16 * (int)lrint(su_value(u, SU_PAT_BANK)) + (int)lrint(su_value(u, SU_PAT_NUMBER));
    if (prg && wanted != x->prg_sent) mx_out(u, 2, 0xc0 | (prg == 1 ? u->cpu.base : prg - 2) % 16, wanted, 0);
    x->prg_sent = wanted;

@@ -198,6 +198,30 @@ static void gr_let_go(Extra *x) {
    x->chord_at = 0;
    memset(x->key_step, -1, sizeof x->key_step);
 }
+/* FUNCTION + LEFT or RIGHT with no trig held: the track's trigs, notes and locks a step earlier or later, round the
+ * pattern's length (the manual's "rotate"; not read in the OS, not compared with the unit). */
+static void gr_rotate(Extra *x, int dir) {
+   MtPattern *q = gr_pat(x);
+   const int n = pat_length(q);
+   uint8_t pitch[MT_STEPS], chord[MT_STEPS][UI_CHORD];
+   int8_t lock[MT_STEPS][MT_LOCKS];
+   for (int m = 0; m < UI_MASKS; ++m) {
+      const uint64_t all = n < 64 ? (1ull << n) - 1 : ~0ull, v = pat_mask(q, m) & all;
+      atomic_store(&q->mask[m], (pat_mask(q, m) & ~all) | ((dir > 0 ? v << 1 | v >> (n - 1) : v >> 1 | (v & 1) << (n - 1)) & all));
+   }
+   for (int s = 0; s < n; ++s) {
+      pitch[s] = atomic_load(&q->pitch[s]);
+      for (int c = 0; c < UI_CHORD; ++c) chord[s][c] = atomic_load(&q->chord[s][c]);
+      for (int i = 0; i < MT_LOCKS; ++i) lock[s][i] = atomic_load(&q->lock[s][i]);
+   }
+   for (int s = 0; s < n; ++s) {
+      const int to = ((s + dir) % n + n) % n;
+      atomic_store(&q->pitch[to], pitch[s]);
+      for (int c = 0; c < UI_CHORD; ++c) atomic_store(&q->chord[to][c], chord[s][c]);
+      for (int i = 0; i < MT_LOCKS; ++i) atomic_store(&q->lock[to][i], lock[s][i]);
+   }
+   gr_changed(x, "Rotate");
+}
 /* The other keys while a trig is held; false: not the grid's. */
 static bool gr_button(Extra *x, int b, bool down) {
    if (x->held_step < 0) return false;
