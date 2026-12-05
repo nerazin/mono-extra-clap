@@ -47,6 +47,12 @@ static void gl_apply(Extra *x) {
    atomic_store(&x->sync, g[G_SYNC] != 0);
    atomic_store(&x->accept, g[G_TRANSPORT] != 0);
    atomic_store(&x->prg_in, g[G_PRG_IN] == 0 ? -1 : g[G_PRG_IN] == 1 ? g[G_BASE] : g[G_PRG_IN] - 2);
+   atomic_store(&x->out_seq, g[G_OUT_SEQ] % 3);
+   atomic_store(&x->out_arp, g[G_OUT_ARP] % 3);
+   atomic_store(&x->out_key, g[G_OUT_KEY] % 3);
+   atomic_store(&x->out_transport, g[G_OUT_TRANSPORT] != 0);
+   atomic_store(&x->out_clock, g[G_OUT_CLOCK] != 0);
+   atomic_store(&x->out_prg, g[G_OUT_PRG]);
    atomic_store(&x->live, x->slot);
 }
 static void gl_changed(Extra *x) { gl_apply(x); su_state_changed(mx_su(x), "Global"); }

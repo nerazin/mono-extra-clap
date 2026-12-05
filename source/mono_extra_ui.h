@@ -23,6 +23,17 @@ static void mx_ask(Extra *x, int what, int a, int b, int c) {
    atomic_store_explicit(&x->q_head, head + 1, memory_order_release);
 }
 
+/* A parameter's MIDI controller (the manual's appendix B): the level 7; SYN and AMP 48-63, FILT and EFX 72-87, LFO1
+ * 88-95, LFO2 and LFO3 104-119. And back: -1 none (10 is AMP's PAN too). */
+static int mx_cc_of(int id) { return id == P_LEVEL ? 7 : id < 16 ? 48 + id : id < 32 ? 56 + id : id < 40 ? 56 + id : 64 + id; }
+static int mx_cc_id(int cc) {
+   return cc == 7 ? P_LEVEL : cc == 10 ? P_AMP + 6 : cc >= 48 && cc < 64 ? cc - 48 : cc >= 72 && cc < 96 ? cc - 56 : cc >= 104 && cc < 120 ? cc - 64 : -1;
+}
+/* A knob turned on the panel goes out as its controller on the track's channel, with the value as the unit has it. */
+static void mx_cc_out(Extra *x, int t, int id) {
+   const int v = (int)lrint(mx_get(x, t, id)), n = id >= P_LFO && id < P_LEVEL ? lfo_size[(id - P_LFO) % 8] : 0;
+   if (t < atomic_load(&x->span)) mx_ask(x, MXQ_MIDI, 0xb0 | ((atomic_load(&x->base) + t) & 15), mx_cc_of(id), n ? lfo_raw((id - P_LFO) % 8, v) : v);
+}
 static int mx_param(int page, int k) { return page < 4 ? 8 * page + k : P_LFO + 8 * (page - 4) + k; }   /* a data page's knob */
 static int mx_pattern_now(const Extra *x) { return atomic_load_explicit(&mx_tr(x, 0)->ui.cur, memory_order_relaxed); }
 static int mx_pattern_next(const Extra *x) { return atomic_load_explicit(&mx_tr(x, 0)->ui.next, memory_order_relaxed); }
@@ -264,12 +275,19 @@ static void mx_main_button(Extra *x, int b, bool down) {
 }
 static void mx_main_turn(Extra *x, int knob, int clicks) {
    const int t = x->track;
-   if (knob == XN_LEVEL) { mx_put(x, t, P_LEVEL, clamp(lrint(mx_get(x, t, P_LEVEL)) + clicks, 0, 127)); return; }
+   if (knob == XN_LEVEL) {
+      const int was = (int)lrint(mx_get(x, t, P_LEVEL));
+      mx_put(x, t, P_LEVEL, clamp(was + clicks, 0, 127));
+      if ((int)lrint(mx_get(x, t, P_LEVEL)) != was) mx_cc_out(x, t, P_LEVEL);
+      return;
+   }
    const int k = knob - XN_DATA_A, id = mx_param(x->page, k);
    const int at = x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
    if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
-   mx_put(x, t, id, clamp(lrint(mx_get(x, t, id)) + clicks, lo_of(id), hi_of(id)));
+   const int was = (int)lrint(mx_get(x, t, id));
+   mx_put(x, t, id, clamp(was + clicks, lo_of(id), hi_of(id)));
+   if ((int)lrint(mx_get(x, t, id)) != was) mx_cc_out(x, t, id);
    if ((x->rec & XR_LIVE) && atomic_load(&x->run_pub) == 1 && id < MT_LOCKS) mt_ui_rec_turn(&mx_tr(x, t)->plugin, id, mx_get(x, t, id));   /* and a lock on the step passed (0x23136e) */
    x->shown_until[k] = x->now + 3.0;
 }

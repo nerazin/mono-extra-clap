@@ -13,11 +13,14 @@ enum { XR_GRID = 1, XR_LIVE = 2, XR_STEP = 4 };   /* Extra.rec */
  * The first note on a step replaces the step's notes; more on the same step are its chord. The unit has one "nothing on
  * this step yet" for all six tracks (0x2bc28c), and so has this. No NOTE OFF is recorded. */
 static bool ss_note(Super *u, int channel, int key, int vel);   /* in mono_extra_start.h */
+static bool mx_out_note(Super *u, int channel, int key, int vel, int src);   /* in mono_extra_out.h */
 static bool mx_note_in(Super *u, int channel, int key, int vel, int src) {
    Extra *x = u->extra;
    const MonoSixHost *c = &u->cpu;
    int t;
-   if (!x || (src & 7)) return false;
+   if (!x) return false;
+   if (mx_out_note(u, channel, key, vel, src)) return true;   /* CONTROL OUT1: out only */
+   if (src & 7) return false;
    if (src == M6_SRC_MIDI && ss_note(u, channel, key, vel)) return true;   /* SEQ START, SEQ TRNSP, MULTI MAP */
    if (src == M6_SRC_MIDI && channel == c->multi_ch) return false;
    if (src == M6_SRC_MIDI && channel == c->auto_ch) t = c->shown;

@@ -83,6 +83,7 @@ typedef struct {
    /* audio thread */
    bool active, direct;
    uint32_t latency, blocks;
+   uint32_t frame;                    /* Mono Extra: the sample of the block being made, for what goes out of MIDI */
    bool halt;                         /* Mono Extra: the song ended in this block: the sequencers run no further */
    int pos;
    MonoSix six;
@@ -1126,6 +1127,8 @@ static void su_event(Super *u, const clap_event_header_t *h) {
 }
 
 static void mx_clock(Super *u, uint32_t frames, bool *playing, double *beat, double *per_frame);   /* in mono_extra_unit.h */
+static void mx_out_tick(Super *u);   /* in mono_extra_out.h */
+static void mx_out_flush(Super *u, const clap_output_events_t *out);
 static clap_process_status su_process(const clap_plugin_t *p, const clap_process_t *pr) {
    Super *u = p->plugin_data;
    if (!u->active || !pr || pr->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
@@ -1144,6 +1147,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
    for (uint32_t n = 0; n < pr->frames_count; ++n) {
       /* shortcut: no seq_ahead here, so a PATTERN change on the very sample its step starts is late by the unit's rule;
        * give each track its own view of the events if that matters. */
+      u->frame = n;
       if (playing)
          for (int t = 0; t < SU_TRACKS; ++t)
             if (!u->halt && (!u->poly || t == u->poly_track)) seq_advance(u->track[t], (beat + n * per_frame) * 24.0, per_frame * 24.0);   /* POLY: the poly track's alone (0x2313c4) */
@@ -1158,6 +1162,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
       if (playing) { const double c = floor((beat + n * per_frame) * 24.0); tick = c != u->arp_clock; u->arp_clock = c; }
       else { u->arp_clock = (u->arp_clock < 0 || u->arp_clock >= 1 ? 0 : u->arp_clock) + per_frame * 24.0; tick = u->arp_clock >= 1; }
       if (tick) {
+         mx_out_tick(u);
          M6Msg m[M6_OUT];
          int k = 0;
          for (int t = 0; t < SU_TRACKS; ++t) if (u->cpu.arp[t].mode) k = m6_arp_clock(&u->cpu, t, m, k);
@@ -1179,6 +1184,7 @@ static clap_process_status su_process(const clap_plugin_t *p, const clap_process
    for (; next < count; ++next) su_event(u, ev->get(ev, next));
    for (int t = 0; t < SU_TRACKS; ++t) ui_flush(u->track[t], pr->out_events);
    su_ui_flush(u, pr->out_events);
+   mx_out_flush(u, pr->out_events);   /* Mono Extra: the block's MIDI out */
    const uint32_t answer = atomic_load_explicit(&u->sx_out_size, memory_order_acquire);
    if (answer && pr->out_events && pr->out_events->try_push) {   /* a dump that was asked for: the host copies it */
       const clap_event_midi_sysex_t e = {{sizeof e, pr->frames_count ? pr->frames_count - 1 : 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI_SYSEX, 0}, 0, u->sx_out, answer};

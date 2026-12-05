@@ -35,7 +35,7 @@ static uint8_t midi_out[4096][3];
 static int midi_n;
 static bool out_push(const clap_output_events_t *o, const clap_event_header_t *h) {
    (void)o;
-   if (h->type == CLAP_EVENT_MIDI && midi_n < 4096) memcpy(midi_out[midi_n++], ((const clap_event_midi_t *)h)->data, 3);
+   if (h->type == CLAP_EVENT_MIDI && ((const clap_event_midi_t *)h)->data[0] != 0xf8 && midi_n < 4096) memcpy(midi_out[midi_n++], ((const clap_event_midi_t *)h)->data, 3);   /* the clock is left out, as the unit's harness leaves it */
    return true;
 }
 static const clap_output_events_t out_events = {NULL, out_push};

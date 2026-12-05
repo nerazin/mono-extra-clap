@@ -10,8 +10,9 @@
 #include "mono_extra_panel.h"
 #include "mono_extra_font.h"
 
-enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOTS = 24 };
-enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN };   /* what the main thread asks of the audio thread */
+enum { MX_QUEUE = 64, MX_WINDOWS = 4, MX_SLOT = 0x108, SG_SIZE = 0x12d0, SG_SLOTS = 24, MX_OUT = 512 };
+typedef struct { uint32_t time; uint8_t b[3], n; } MxOut;   /* a MIDI message out: its sample in the block, its bytes */
+enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI };   /* what the main thread asks of the audio thread */
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -98,6 +99,9 @@ typedef struct Extra {
    _Atomic bool sync, accept;         /* GLOBAL > CONTROL IN: TEMPO SYNC from outside (the host's tempo and clock), TRANSPORT accepted (its start and stop) */
    _Atomic int base, span;            /* the tracks' first MIDI channel and how many have one */
    _Atomic int auto_ch, map_ch;       /* the slot's auto track and MULTI MAP channels, -1 off */
+   _Atomic int out_seq, out_arp, out_key;   /* CONTROL OUT1: 0 INT, 1 OUT, 2 INT + OUT */
+   _Atomic bool out_transport, out_clock;   /* CONTROL OUT2 */
+   _Atomic int out_prg;               /* a pattern's program change out: 0 off, 1 the base channel, else the channel + 2 */
    _Atomic int prg_in;                /* the channel whose program changes pick a pattern, -1 none */
    _Atomic int live;                  /* the slot in use, for the audio thread's look at the multi map */
    _Atomic int run_pub;               /* the transport as the audio thread has it: 0 stopped, 1 playing, 2 paused (0x2bc2a0) */
@@ -134,6 +138,11 @@ typedef struct Extra {
    int ss_tr[SU_TRACKS];              /* the transposes that wait (0x2bda12) */
    int ss_pat, ss_of, ss_end, ss_at;  /* the pattern that waits (0x2bda2a, -1 none), its steps (end 0: the whole), where to begin anew (0x2bda4a, -1 play on) */
    bool parked;                       /* paused, and the tracks begin anew when it goes on */
+   /* audio thread: MIDI out (mono_extra_out.h) */
+   MxOut mo[MX_OUT];
+   int mo_n;
+   int prg_sent;                      /* the pattern last sent as a program change */
+   bool panel_note;                   /* the note being handed in is the panel's own */
    /* audio thread: the transport */
    int run;
    double pos;                        /* MIDI clocks since the start */
@@ -150,6 +159,7 @@ static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->
 #include "mono_extra_lcd.h"
 #include "mono_extra_ui.h"
 #include "mono_extra_start.h"
+#include "mono_extra_out.h"
 
 /* ---- the editor ------------------------------------------------------------------------------------------------ */
 
@@ -242,6 +252,16 @@ static int mx_base(const Super *u) { return u->extra ? atomic_load_explicit(&u->
  * the pattern (0x24b1a0). True: it was taken. */
 static bool mx_midi(Super *u, const uint8_t *data) {
    Extra *x = u->extra;
+   if (x && (data[0] & 0xf0) == 0xb0) {   /* a parameter's controller on a track's channel (the manual's appendix B; 1-3 are SUPER's) */
+      const int t = (data[0] & 15) - atomic_load_explicit(&x->base, memory_order_relaxed), id = mx_cc_id(data[1]);
+      if (t < 0 || t >= SU_TRACKS || t >= atomic_load_explicit(&x->span, memory_order_relaxed) || id < 0) return false;
+      const int v = id < P_LEVEL ? su_lock_of(id, data[2] & 127) : data[2] & 127;
+      Plugin *s = u->track[t];
+      if (v < 0 || v > hi_of(id)) return true;
+      set_value(s, id, v);
+      atomic_fetch_or_explicit(&s->ui_flag[id], (uint8_t)UI_DIRTY, memory_order_acq_rel);   /* the host is told at the block's end */
+      return true;
+   }
    if (!x || (data[0] & 0xf0) != 0xc0 || (data[0] & 0x0f) != atomic_load_explicit(&x->prg_in, memory_order_relaxed)) return false;
    if (x->ch_on && x->run == 1) return true;   /* a playing chain keeps its order (0x233cf8) */
    if (x->sg_kept) sg_free(x, u);
@@ -277,10 +297,17 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
       if (plays) { x->pos = 0; x->run = 1; } else if (x->run == 1) x->run = 2;
    }
    x->host_was = plays;
+   bool stop_again = false;   /* STOP pressed while stopped: its message goes out again */
    for (uint32_t tail = atomic_load_explicit(&x->q_tail, memory_order_relaxed); tail != atomic_load_explicit(&x->q_head, memory_order_acquire); atomic_store_explicit(&x->q_tail, ++tail, memory_order_release)) {
       const uint32_t q = atomic_load_explicit(&x->q[tail % MX_QUEUE], memory_order_relaxed);
       switch (q >> 24) {
-      case MXQ_NOTE: su_cpu_sync(u); su_note(u, u->cpu.base + (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f), M6_SRC_AUTO); break;
+      case MXQ_NOTE:
+         su_cpu_sync(u);
+         x->panel_note = true;
+         su_note(u, u->cpu.base + (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f), M6_SRC_AUTO);
+         x->panel_note = false;
+         break;
+      case MXQ_MIDI: u->frame = 0; mx_out(u, (q >> 16 & 0xf0) == 0xc0 || (q >> 16 & 0xf0) == 0xd0 ? 2 : 3, (int)(q >> 16 & 0xff), (int)(q >> 8 & 0x7f), (int)(q & 0x7f)); break;
       case MXQ_PLAY:
          if (host) { x->apart = false; break; }
          if (x->sg_mode) {   /* a playing song pauses (0x23f0f4), else SONG PLAY */
@@ -309,6 +336,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
          else if (x->sg_mode) { if (x->run || !(q & 1)) sg_stop(x, u); }
          else {   /* a chain goes back to its first pattern; stopped already, it ends (0x2389ca) */
             if (x->sg_kept) { sg_free(x, u); mx_pick(u, u->track[0]->seq.pat); }   /* and a pattern that waited no longer does (0x248f94) */
+            if (!x->run) stop_again = true;
             if (x->run) {
                x->run = 0; x->pos = 0; x->parked = false;
                if (x->ch_on) { mx_pick(u, x->ch_list[0]); x->ch_at = 1 % x->ch_n; }
@@ -350,6 +378,7 @@ static void mx_transport(Extra *x, Super *u, const clap_process_t *pr, clap_even
       if (h) { tr->tsig_num = h->tsig_num; tr->tsig_denom = h->tsig_denom; tr->flags |= h->flags & CLAP_TRANSPORT_HAS_TIME_SIGNATURE; }
    }
    if (x->run == 1 && !x->run_was && x->ch_on) x->ch_wait = 1;   /* a chain started: its next pattern waits once the first plays */
+   mx_out_transport(x, u, stop_again);
    x->run_was = x->run;
    atomic_store_explicit(&x->ch_pub, x->ch_on ? x->ch_list[x->ch_at] : -1, memory_order_relaxed);
    atomic_store_explicit(&x->run_pub, x->run, memory_order_relaxed);
