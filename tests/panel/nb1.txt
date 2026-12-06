@@ -1,0 +1,60 @@
+tap TRACK1
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap YES
+echo a
+ram 700033 0x2af
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap UP
+tap UP
+tap UP
+tap UP
+tap UP
+echo b
+ram 700033 0x2af
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap DOWN
+tap YES
+echo c
+ram 700033 0x2af
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+echo d
+ram 700033 0x2af
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap UP
+tap UP
+tap UP
+tap YES
+echo e
+ram 700033 0x2af
+tap DOWN
+tap DOWN
+tap DOWN
+tap YES
+echo f
+ram 700033 0x2af

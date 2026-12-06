@@ -53,6 +53,7 @@ static const mx_panel_ext_t *px;
 static double now, host_beat, host_bpm = 120;
 static int host_playing;
 static float peak[6];
+static FILE *rec;   /* "audio": outputs A and B go here */
 static XPanel panel;
 
 static void run(uint32_t frames) {
@@ -85,6 +86,7 @@ static void run(uint32_t frames) {
       if (p->process(p, &pr) == CLAP_PROCESS_ERROR) DIE("process failed");
       in_n = 0;
       for (int c = 0; c < 6; ++c) for (uint32_t k = 0; k < n; ++k) if (fabsf(o[c][k]) > peak[c]) peak[c] = fabsf(o[c][k]);
+      if (rec) for (uint32_t k = 0; k < n; ++k) for (int c = 0; c < 2; ++c) { const int32_t v = (int32_t)lrintf(o[c][k] * 8388608.0f); fwrite(&v, 4, 1, rec); }
       if (host_playing) host_beat += n * host_bpm / 60 / 44100;
       frames -= n;
       now += n / 44100.0;
@@ -175,6 +177,12 @@ int main(int argc, char **argv) {
       else if (!strcmp(a, "set") && sscanf(rest, "%d %lf", &n, &x) == 2) {
          in_ev[in_n++].v = (clap_event_param_value_t){{sizeof(clap_event_param_value_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, (clap_id)n, NULL, -1, -1, -1, -1, x};
          run(64);
+      }
+      else if (!strcmp(a, "audio") && sscanf(rest, "%d %511s", &n, b) == 2) {   /* as the lab's harness: N frames of A/B appended as int32 */
+         if (!(rec = fopen(b, "ab"))) DIE("cannot write %s", b);
+         run((uint32_t)n);
+         fclose(rec);
+         rec = NULL;
       }
       else if (!strcmp(a, "level")) { for (int c = 0; c < 6; ++c) { printf("%c %.0f  ", 'A' + c, peak[c] * 8388608.0); peak[c] = 0; } putchar('\n'); }
       else if (!strcmp(a, "save") || !strcmp(a, "load")) {

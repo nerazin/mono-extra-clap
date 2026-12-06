@@ -154,7 +154,14 @@ static bool edit_button(Extra *x, int b, bool down) {
          const int m = ed_family[x->row[0]].machine[x->row[1]];
          mx_set(x, SU_PER * t + SU_MACHINE, m);
          if (MT_FX(m)) { mx_put(x, t, P_AMP + 2, 64); mx_put(x, t, P_AMP + 3, 64); }   /* the unit's DEC and REL (0x24144e): an effect is opened by a trig as any machine */
-         if (MT_FX(m) && !(mx_su(x)->kit_now[XK_ROUTE + t] & (MK_AUX_IN | MK_BUS_IN))) mx_su(x)->kit_now[XK_ROUTE + t] |= MK_AUX_IN;   /* and the kit's byte says NEIBOR in so many bits, as the unit writes it */
+         if (MT_FX(m) && !(mx_su(x)->kit_now[XK_ROUTE + t] & (MK_AUX_IN | MK_BUS_IN))) {
+            mx_su(x)->kit_now[XK_ROUTE + t] |= MK_AUX_IN;   /* and the kit's byte says NEIBOR in so many bits, as the unit writes it */
+            mx_su(x)->kit_now[XK_BUS_SEL + (t < 4)] &= (uint8_t)~(3u << (2 * t & 7));   /* with no bus picked: a cleared kit has AB there for track 1 */
+         }
+         if (!MT_FX(m) && (mx_su(x)->kit_now[XK_ROUTE + t] & ~7)) {   /* any other machine has no input: the next effect here starts at NEIBOR again */
+            mx_set(x, SU_PER * t + SU_INPUT, 0);
+            mx_su(x)->kit_now[XK_ROUTE + t] &= 7;
+         }
       }
       x->col = 1;   /* and the cursor is in MACHINE, from MIX too, where YES does nothing else (seen on the unit) */
    }

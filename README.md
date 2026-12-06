@@ -37,9 +37,10 @@ are.
 The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts.
 
-This is 0.2.0, which adds the SID machine and the four DigiPRO machines. It
-passes its tests but has not yet been played in a host by anyone; read
-"Differences from the hardware" and "Accuracy" before relying on a detail.
+This is 0.2.1. 0.2.0 added the SID machine and the four DigiPRO machines;
+0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
+which earlier versions left silent. Read "Differences from the hardware" and
+"Accuracy" before relying on a detail.
 
 ## Controls
 
@@ -186,6 +187,9 @@ Different by design:
 
 - A new GLOBAL slot has TEMPO SYNC at EXT MIDI CLK and TRANSPORT at ACCEPT,
   where the unit's default is INTERNAL and IGNORE.
+- **Notes on MIDI channel 1 play the track in focus**, not always track 1
+  as on the unit: the host parameter AUTO TRACK CH is 1 unless set, and it
+  comes before a track's own channel. Channels 2-6 play their tracks.
 - The LCD's fonts and pictures are not the unit's. Layouts were measured on
   the unit's screens; some are approximate (the GLOBAL menu's spacing, the
   ARPEGGIATOR window, the pictures in the KIT and SONG windows). The song
@@ -206,6 +210,9 @@ Not built or simplified:
   for the last step of the row before.
 - **The tempo nudge** steps 1% each tenth of a second to 10%; the unit's own
   ramp was not measured.
+- **An effect makes a short sound when it is assigned** in EDIT KIT with
+  no note played; the unit stays silent until the track's first trig. Found
+  in 0.2.1's checks, not yet traced.
 - Bytes the unit leaves stale in unused places (a song row's 22nd byte, a
   name's tail, four bytes of a pattern) are zero here.
 
@@ -313,8 +320,23 @@ OS alone:
 - MULTI MAP's insert and delete of a range; HPF and LPF on ASSIGN's KEY tab.
 - Timing to the sample: the comparisons sampled state every few thousand
   samples, so a difference of a MIDI clock would not always show.
-- The audio of the complete emulated unit was not compared with the
-  plug-in's; the engine comparison above is against the DSP kernels.
+- The audio of the complete emulated unit was compared with the plug-in's
+  only for NEIBOR (below); the engine comparison above is against the DSP
+  kernels.
+
+**NEIBOR against the whole unit (0.2.1).** The lab's kernel harness runs one
+DSP, so what one DSP sends the other was read from the code, and one thing
+was read wrong: beside its three buses, the DSP of tracks 1-3 also sends
+track 3's output, which the other takes as track 4's NEIBOR input. With a
+BBOX on one track heard only through a THRU on another, on the emulated unit
+and in the plug-in by the same key script: tracks 2, 3, 4, 5 and 6 hear the
+track before them, track 1 hears track 3 (two blocks late, its own DSP's last
+track), and nothing hears track 6, the same on both. The sound's start falls
+on the same sample relative to the other pairs, and the two recordings differ
+by 36 dB below the signal, as they do for a track alone (that emulator
+resamples its output, so it gives no sample-exact reference). A path one
+block early or late differs by 11 dB. Not compared: the FX machines' other
+inputs (INP A/B, the buses) and RINGMOD's EXT on the whole unit.
 
 ## Build
 

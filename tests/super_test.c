@@ -7,7 +7,8 @@
  *  - the auto track channel, 1 unless set: its notes play the track shown, before that channel's own track; off, they
  *    do not; a note-off goes to the track its note-on went to, whatever is shown by then
  *  - OUT AB/CD/EF put a track on those outputs; 6xMONO puts track n alone on output n
- *  - NEIBOR: an FX machine on track 2 hears track 1; on track 4 it does not hear track 3 (another DSP)
+ *  - NEIBOR: an FX machine hears the track before it, on track 4 track 3 (the other DSP sends it) and on track 1
+ *    track 3 as well (its own DSP's last); nothing hears track 6
  *  - INP A+B: an FX machine passes the plug-in's input with no note
  *  - MACHINE renames a track's SYN knobs, sets them to the machine's defaults and tells the host
  *  - a parameter event reaches its own track only, and reads back
@@ -426,18 +427,32 @@ int main(int argc, char **argv) {
       CHECK(tail(2) < 1e-5, "its note-off reached it: %g", tail(2));
       done(p);
    }
-   {  /* NEIBOR: track 2 hears track 1; track 4 does not hear track 3 */
-      for (int t = 1; t < 4; t += 2) {
+   {  /* NEIBOR: the track before; tracks 4 and 1 hear track 3, as on the emulated unit; nothing hears track 6 */
+      static const int pair[9][3] = {{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 4, 1}, {4, 5, 1}, {2, 0, 1}, {5, 0, 0}, {5, 3, 0}, {5, 1, 0}};   /* source, effect, heard */
+      for (int i = 0; i < 9; ++i) {
+         const int from = pair[i][0], t = pair[i][1];
          const clap_plugin_t *p = create(44100);
          set(p, O(t, MACHINE), THRU);
          set(p, O(t, INPUT), 0);
          set(p, O(t, OUT_AB), 0);
          set(p, O(t, OUT_EF), 1);
-         set(p, O(t - 1, OUT_AB), 0);
-         render(p, t - 1, 60, 0);
-         CHECK(loud() == (t == 1 ? 0x30 : 0), "NEIBOR on track %d: outputs %x", t + 1, loud());
+         set(p, O(from, OUT_AB), 0);
+         render(p, from, 60, 0);
+         CHECK(loud() == (pair[i][2] ? 0x30 : 0), "NEIBOR on track %d, track %d playing: outputs %x", t + 1, from + 1, loud());
          done(p);
       }
+      /* and when: track 3 reaches track 4 as late as its buses reach the outputs, two blocks after track 4 reaches 5 */
+      int start[2];
+      for (int i = 0; i < 2; ++i) {
+         const clap_plugin_t *p = create(44100);
+         set(p, O(3 + i, MACHINE), THRU);
+         set(p, O(3 + i, INPUT), 0);
+         set(p, O(2 + i, OUT_AB), 0);
+         render(p, 2 + i, 60, 0);
+         for (start[i] = 0; start[i] < FRAMES && out[0][start[i]] == 0; ++start[i]) {}
+         done(p);
+      }
+      CHECK(start[0] == start[1] + 32 && start[0] < FRAMES, "track 3 into 4 starts at %d, track 4 into 5 at %d", start[0], start[1]);
    }
    {  /* the input through an FX machine, no note */
       const clap_plugin_t *p = create(44100);

@@ -2,8 +2,9 @@
  *
  * The unit has two DSPs of three tracks each. Kernel B runs tracks 1-3 into
  * its three bus buffers (AB, CD, EF), cleared at each block, and sends them
- * to kernel A with each track's mono sum. Kernel A's tracks 4-6 add to what B
- * sent; A then applies AB=MIX or 6xMONO and plays the buses.
+ * to kernel A with its aux buffer (track 3's output) and each track's mono
+ * sum. Kernel A's tracks 4-6 add to what B sent; A then applies AB=MIX or
+ * 6xMONO and plays the buses.
  *
  * Per track (P:$113-$131, $2ed-$31f, $143-$218, $b3e-$b49 in kernel A):
  *   - the input: the aux buffer (word 37 bit 4), which holds the track before's
@@ -119,17 +120,20 @@ static void mk_modes(uint32_t route, int32_t bus[3][MK_BUS], const int32_t *bmon
 }
 
 /* ---- the two kernels joined ---------------------------------------------------
- * Read from the kernels' DMA set-up, not run (the emulator has no second DSP):
- * A, after its first track, toggles a port C pin and arms a DMA from its serial
- * receiver into the bus buffers of its NEXT block, then into the mono buffer
- * its 6xMONO reads at the end of THIS block (P:$189, $259). B waits for that
- * pin, sends the block it has just finished (buses, then mono sums; P:$193,
- * $211) and starts its next one. So B's buses reach the outputs two blocks
- * after A's of the same block words, and B's mono sums one block after.
+ * Read from the kernels' DMA set-up (the lab's kernel harness has no second
+ * DSP; the whole emulated unit has): A, after its first track, toggles a port
+ * C pin and arms a DMA from its serial receiver into the bus buffers and the
+ * aux buffer of its NEXT block (four rows of 32 words), then into the mono
+ * buffer its 6xMONO reads at the end of THIS block (P:$189, $259). B waits
+ * for that pin, sends the block it has just finished (buses, aux buffer, then
+ * mono sums; P:$193, $211) and starts its next one. So B's buses reach the
+ * outputs two blocks after A's of the same block words, track 3 reaches track
+ * 4 as late, and B's mono sums come one block after.
  * How the main CPU times the two DSPs' block words is not known. */
 typedef struct {
    MonoKernel b, a;                         /* tracks 1-3, tracks 4-6 */
    int32_t sent[2][3][MK_BUS];              /* B's buses of the last block and of the one before */
+   int32_t aux[2][MK_BUS];                  /* and its aux buffer, track 3's output: the DMA's fourth row (B P:$19b, A P:$197) */
    int32_t bmono[MK_TRACKS * MT_FRAMES];    /* B's mono sums of the last block */
 } MonoSix;
 
@@ -143,11 +147,15 @@ static void m6_reset(MonoSix *s, MonoTrack *const track[2 * MK_TRACKS]) {
 static void m6_block(MonoSix *s, const int32_t w[2 * MK_TRACKS][MT_WORDS], const int32_t *adc, int32_t bus[3][MK_BUS]) {
    int32_t mono[MK_TRACKS * MT_FRAMES];
    memcpy(bus, s->sent[1], sizeof s->sent[1]);
+   memcpy(s->a.aux[s->a.at], s->aux[1], sizeof s->aux[1]);   /* so track 4's NEIBOR is track 3, as late as B's buses */
    mk_block(&s->a, w + MK_TRACKS, adc, bus, mono);
    mk_modes((uint32_t)w[2 * MK_TRACKS - 1][W_ROUTE], bus, s->bmono, mono);
    memcpy(s->sent[1], s->sent[0], sizeof s->sent[0]);
    memset(s->sent[0], 0, sizeof s->sent[0]);
+   memcpy(s->aux[1], s->aux[0], sizeof s->aux[0]);
+   const int32_t *aux = s->b.aux[s->b.at];
    mk_block(&s->b, w, adc, s->sent[0], s->bmono);
+   memcpy(s->aux[0], aux, sizeof s->aux[0]);
 }
 
 #endif
