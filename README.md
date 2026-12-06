@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.4.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.4.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -51,8 +51,11 @@ Track and Mono Super do; the menu hides them. 0.4.1 draws the list knobs
 (an LFO's TRIG and MULT, SID's and DPRO's lists and switches) as the unit
 does, a slotted disc turned to the entry, and refines the screen: drawn
 icons for the KIT and SONG menus and the ASSIGN window, real tabs, lighter
-type, everything on the main screen on one grid. Read "Differences from the
-hardware" and "Accuracy" before relying on a detail.
+type, everything on the main screen on one grid. 0.4.2 turns an LFO's list
+knobs (PAGE, DEST, TRIG, WAVE, MULT) as the unit does, an entry every four
+clicks, and lets a list knob's clicks toward its next entry go as the unit
+does. Read "Differences from the hardware" and "Accuracy" before relying on a
+detail.
 
 ## Controls
 
@@ -371,9 +374,25 @@ rows short on either side; they and the dials' end marks are the unit's now.
 A dial's pointer is still the plug-in's (a dot where the unit draws a slightly
 larger one). The banks of DPRO WAVE, DDRW and DENS (32 and 64 entries) show
 a list's sheet, where the unit draws a picture of its own that was not
-copied. Found on the way and not changed: on the unit an LFO's list knob
-(PAGE, DEST, TRIG, WAVE, MULT) takes about four clicks an entry; here it
-takes one.
+copied.
+
+**List knobs (0.4.2).** On the emulated unit an LFO's list knob was turned a
+click at a time, up and down, past both ends, on LFO1 to 3 and another track,
+and as a lock on a held trig, with the kit's and the pattern's bytes read
+after each click. It goes as SYN's lists do: the first click leaves the knob
+on the middle of its entry (that is the kit's byte), every fourth click moves
+it an entry. The clicks short of an entry are the knob's: they are dropped
+when it rests about half a second, when a page key, a TRACK key or TEMPO is
+pressed, and when a trig is pressed while recording (each hold of a trig for
+locks starts from none); a trig played, FUNCTION, REC, STOP, YES, NO, the
+arrows, BANK GROUP, another knob and the KIT menu keep them. 200 readings in
+four sweeps, the same (now key scripts `lc1` to `lc4`), and 44 single cases,
+the same but three that rest 0.483 s (below).
+The unit drops the clicks after 0.464 to 0.494 s of rest, by the phase of its
+own timer; here after 0.48 s, so a rest of 0.47 to 0.49 s may go either way.
+SID's and the DigiPRO machines' lists keep or drop their clicks by the same
+rule now; before, they kept them for ever. An LFO list's lock is stored on its
+entry's middle, as the unit's knob leaves it; before, on the entry's start.
 
 **The screen in colour (0.4.0).** The 1-bit LCD the plug-in draws is the same
 as 0.3.0's: the 39 key scripts were run with an LCD snapshot after every key,

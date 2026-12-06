@@ -303,7 +303,9 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
    const int was = (int)lrint(mx_get(x, t, id));
-   mx_put(x, t, id, mx_turned(x, t, id, was, clicks));
+   mx_put(x, t, id, mx_turned(x, k, t, id, was, clicks, false));
+   if (mx_lfo_list(id))   /* the kit has the knob's place, as the unit writes it: its entry's middle, from the first click */
+      mx_su(x)->kit_now[XK_PAGES + XK_PER * t + id] = (uint8_t)mx_list_mid((int)lrint(mx_get(x, t, id)), mx_lfo_list(id));
    if ((int)lrint(mx_get(x, t, id)) != was) mx_cc_out(x, t, id);
    if ((x->rec & XR_LIVE) && atomic_load(&x->run_pub) == 1 && id < MT_LOCKS) mt_ui_rec_turn(&mx_tr(x, t)->plugin, id, mx_get(x, t, id));   /* and a lock on the step passed (0x23136e) */
    x->shown_until[k] = x->now + 3.0;
@@ -316,6 +318,10 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    /* the keys that end an UNDO's chance (the OS's table 0x250517): TRIG, SCALE, TRIG SELECT, TRACK, PATTERN/SONG, YES, NO, the arrows, REC */
    if (down && (b <= XB_TRIG16 || b == XB_SCALE || b == XB_TRIGSEL || b == XB_PATTERN || (b >= XB_YES && b <= XB_DOWN) || b == XB_REC)) ++x->cc_count;
    if (!down && b - XB_TRIG1 == x->first_trig) x->first_trig = -1;
+   /* what clears the DATA ENTRY knobs' clicks toward a list's next entry (seen on the unit; a trig, FUNCTION, REC, STOP,
+      YES, NO, the arrows, BANK GROUP and the KIT menu keep them) */
+   if (down && ((b >= XB_TRACK1 && b <= XB_TRACK6) || b == XB_PAGE_PREV || b == XB_PAGE_NEXT || (b >= XB_PAGE_SYN && b <= XB_PAGE_LFO3) || b == XB_TEMPO
+                || (b >= XB_TRIG1 && b <= XB_TRIG16 && (x->rec & (XR_GRID | XR_STEP))))) mx_knobs_fresh(x);
    if (!down && b == XB_FUNCTION && x->tempo_wait) { mx_tempo(x, x->tempo_wait); x->tempo_wait = 0; }   /* a tempo that waited for FUNCTION to go */
    const int w = mx_top(x);
    if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;

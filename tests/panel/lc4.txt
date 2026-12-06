@@ -1,0 +1,122 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+enc C 2
+run 4410
+enc C 2
+echo run 4410
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+run 19000
+enc C 2
+echo run 19000
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+run 20000
+enc C 2
+echo run 20000
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+run 44100
+enc C 2
+echo run 44100
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap TRIG1
+enc C 2
+echo tap TRIG1
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+echo tap PAGENEXT|tap PAGEPREV
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap TRACK1
+enc C 2
+echo tap TRACK1
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap FUNCTION
+enc C 2
+echo tap FUNCTION
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap TEMPO
+tap NO
+enc C 2
+echo tap TEMPO|tap NO
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap REC
+tap REC
+enc C 2
+echo tap REC|tap REC
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap STOP
+enc C 2
+echo tap STOP
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap YES
+enc C 2
+echo tap YES
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap UP
+tap DOWN
+enc C 2
+echo tap UP|tap DOWN
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap BANKGROUP
+tap BANKGROUP
+enc C 2
+echo tap BANKGROUP|tap BANKGROUP
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+enc E 1
+enc C 2
+echo enc E 1
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV
+enc C 2
+tap KIT
+tap NO
+enc C 2
+echo tap KIT|tap NO
+ram 700059 8
+tap PAGENEXT
+tap PAGEPREV

@@ -442,7 +442,7 @@ static void su_pat_give(const Super *u, int k, uint8_t *b) {
             const int v = id < UI_LOCKS ? atomic_load_explicit(&q->lock[i][id], memory_order_relaxed) : midi ? mx_ms_lock(u, k, t, id - UI_LOCKS, i) : -1, n = id >= P_LFO && id < UI_LOCKS ? lfo_size[(id - P_LFO) % 8] : 0;
             uint8_t *byte = b + XP_LOCKS + 64 * slot + i;
             if (old >= 0 && !midi && (id >= UI_LOCKS || su_lock_of(id, was[64 * old + i]) == v)) *byte = was[64 * old + i];
-            else *byte = (uint8_t)(v < 0 ? 0xff : n ? lfo_raw((id - P_LFO) % 8, v) : v);
+            else *byte = (uint8_t)(v < 0 ? 0xff : n && u->extra ? 128 * v / n + 64 / n : n ? lfo_raw((id - P_LFO) % 8, v) : v);   /* Mono Extra: an LFO's list lock where the unit's knob leaves it, its entry's middle */
          }
          ++slot;
       }

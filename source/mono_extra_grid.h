@@ -243,17 +243,32 @@ static const uint8_t mx_list_n[MT_MACHINES][8] = {
    {0}, {0, 0, 2}, {0}, {0, 0, 0, 0, 0, 0, 2}, {33, 33, 33}, {24, 0, 0, 0, 24}, {24, 0, 24, 0, 24}, {0},   /* SIN, NOIS, SAW, PULS, ENS, STAT, PAR, DYN */
    {0}, {0}, {0}, {0}, {0}, {0}, {0},                                                                     /* the FX machines */
    {0, 0, 2, 0, 21}, {0, 0, 2, 5, 4, 2}, {32, 0, 0, 2, 3}, {0}, {64, 0, 64}, {33, 33, 33, 64}};           /* VO-6, SID, WAVE, BBOX, DDRW, DENS */
+/* An LFO's knob that is a list (PAGE, DEST, TRIG, WAVE, MULT): its length; 0 for the others. Its parameter is the entry,
+ * where the kit keeps the knob's place, 0-127, as for SYN's lists. */
+static int mx_lfo_list(int id) {
+   const int f = id >= P_LFO && id < P_LEVEL ? (id - P_LFO) % 8 : -1;
+   return f >= L_PAGE && f <= L_MULT ? lfo_size[f] : 0;
+}
+static int mx_list_mid(int e, int n) { return 128 * e / n + 64 / n; }   /* where a list knob is left in its entry */
 /* A knob turned by clicks from `was`: its new value. A number goes a click at a time. A list goes an entry every four
- * clicks (the clicks short of that are kept) and is left on the middle of its entry, floor(128 k / n) + floor(64 / n):
- * measured on the unit for lists of 2, 4, 5, 33 and 64. */
-static int mx_turned(Extra *x, int t, int id, int was, int clicks) {
-   const int n = id < P_AMP ? mx_list_n[mx_tr(x, t)->machine][id] : 0;
+ * clicks and is left on the middle of its entry, floor(128 k / n) + floor(64 / n): measured on the unit for lists of 2, 4,
+ * 5, 33 and 64, and for the LFOs' (5, 7, 8, 9, 11; lab/extra/lfo_clicks), whose value here is the entry itself. The clicks
+ * short of an entry are the knob's (k, DATA ENTRY A-H), kept while it turns the same thing (a lock is another) with less
+ * than about half a second (0.48 s) between clicks; a page, a TRACK key, TEMPO or a trig held for locks clears them (mx_knobs_fresh). */
+static void mx_knobs_fresh(Extra *x) { memset(x->knob_acc, 0, sizeof x->knob_acc); }
+static int mx_turned(Extra *x, int k, int t, int id, int was, int clicks, bool lock) {
+   const int lfo = mx_lfo_list(id), n = id < P_AMP ? mx_list_n[mx_tr(x, t)->machine][id] : lfo;
    if (!n) return (int)clamp(was + clicks, lo_of(id), hi_of(id));
-   int8_t *acc = &x->list_acc[t][id];
+   int8_t *acc = &x->knob_acc[k];
+   const int16_t what = (int16_t)(256 * t + id + (lock ? 0x4000 : 0));
+   if (x->knob_for[k] != what || x->now - x->knob_at[k] >= 0.48) *acc = 0;   /* measured: gone after 0.464 to 0.494 s by the unit's tick (lab/extra/lfo_clicks/ph) */
+   x->knob_for[k] = what;
+   x->knob_at[k] = x->now;
    const int all = *acc + clicks, steps = all / 4;
    *acc = (int8_t)(all - 4 * steps);
+   if (lfo) return (int)clamp(was + steps, 0, n - 1);
    const int e = (int)clamp(((was * n) >> 7) + steps, 0, n - 1);
-   return 128 * e / n + 64 / n;
+   return mx_list_mid(e, n);
 }
 static void gr_turn(Extra *x, int k, int clicks, int s) {
    MtPattern *q = gr_pat(x);
@@ -261,7 +276,7 @@ static void gr_turn(Extra *x, int k, int clicks, int s) {
    const int id = mx_param(x->page, k);
    if (hidden(p->machine, id)) return;
    const int was = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed);
-   const int v = mx_turned(x, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks);   /* a list's lock is taken to turn as the list does */
+   const int v = mx_turned(x, k, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks, true);   /* a list's lock is taken to turn as the list does */
    x->drop = 0;   /* the held trigs stay (0x21a326) */
    if (!gr_lock(x, id, s, v)) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
    if (!(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);

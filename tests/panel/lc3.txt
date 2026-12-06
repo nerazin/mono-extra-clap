@@ -1,0 +1,41 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+enc C 2
+echo main2
+ram 700059 8
+tap REC
+tap TRIG1
+press TRIG1
+enc C 1
+release TRIG1
+echo lock1
+ram 71703b 4
+press TRIG1
+enc C 2
+release TRIG1
+echo lock3
+ram 71703b 4
+press TRIG1
+enc C 1
+release TRIG1
+echo lock4
+ram 71703b 4
+press TRIG1
+enc C 3
+release TRIG1
+echo lock7
+ram 71703b 4
+press TRIG1
+enc C -1
+release TRIG1
+echo lock6
+ram 71703b 4
+tap REC
+enc C 2
+echo main4
+ram 700059 8
+enc C 1
+echo main5
+ram 700059 8

@@ -1,0 +1,16 @@
+== main2
+00700059: 00 40 0c 00 01 40 00 00
+== lock1
+0071703b: 0c ff ff ff
+== lock3
+0071703b: 0c ff ff ff
+== lock4
+0071703b: 0c ff ff ff
+== lock7
+0071703b: 0c ff ff ff
+== lock6
+0071703b: 0c ff ff ff
+== main4
+00700059: 00 40 0c 00 01 40 00 00
+== main5
+00700059: 00 40 0c 00 01 40 00 00

@@ -1,0 +1,426 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+echo start
+ram 700059 8
+enc C 1
+echo C+1
+ram 700059 8
+enc C 1
+echo C+2
+ram 700059 8
+enc C 1
+echo C+3
+ram 700059 8
+enc C 1
+echo C+4
+ram 700059 8
+enc C 1
+echo C+5
+ram 700059 8
+enc C 1
+echo C+6
+ram 700059 8
+enc C 1
+echo C+7
+ram 700059 8
+enc C 1
+echo C+8
+ram 700059 8
+enc C 1
+echo C+9
+ram 700059 8
+enc C 1
+echo C+10
+ram 700059 8
+enc C 1
+echo C+11
+ram 700059 8
+enc C 1
+echo C+12
+ram 700059 8
+enc C 1
+echo C+13
+ram 700059 8
+enc C 1
+echo C+14
+ram 700059 8
+enc C -1
+echo C-1
+ram 700059 8
+enc C -1
+echo C-2
+ram 700059 8
+enc C -1
+echo C-3
+ram 700059 8
+enc C -1
+echo C-4
+ram 700059 8
+enc C -1
+echo C-5
+ram 700059 8
+enc C -1
+echo C-6
+ram 700059 8
+enc C -1
+echo C-7
+ram 700059 8
+enc C -1
+echo C-8
+ram 700059 8
+enc C -1
+echo C-9
+ram 700059 8
+enc C -1
+echo C-10
+ram 700059 8
+enc C -1
+echo C-11
+ram 700059 8
+enc C -1
+echo C-12
+ram 700059 8
+enc C -1
+echo C-13
+ram 700059 8
+enc C -1
+echo C-14
+ram 700059 8
+enc E 1
+echo E+1
+ram 700059 8
+enc E 1
+echo E+2
+ram 700059 8
+enc E 1
+echo E+3
+ram 700059 8
+enc E 1
+echo E+4
+ram 700059 8
+enc E 1
+echo E+5
+ram 700059 8
+enc E 1
+echo E+6
+ram 700059 8
+enc E 1
+echo E+7
+ram 700059 8
+enc E 1
+echo E+8
+ram 700059 8
+enc E 1
+echo E+9
+ram 700059 8
+enc E 1
+echo E+10
+ram 700059 8
+enc E 1
+echo E+11
+ram 700059 8
+enc E 1
+echo E+12
+ram 700059 8
+enc E 1
+echo E+13
+ram 700059 8
+enc E 1
+echo E+14
+ram 700059 8
+enc E -1
+echo E-1
+ram 700059 8
+enc E -1
+echo E-2
+ram 700059 8
+enc E -1
+echo E-3
+ram 700059 8
+enc E -1
+echo E-4
+ram 700059 8
+enc E -1
+echo E-5
+ram 700059 8
+enc E -1
+echo E-6
+ram 700059 8
+enc E -1
+echo E-7
+ram 700059 8
+enc E -1
+echo E-8
+ram 700059 8
+enc E -1
+echo E-9
+ram 700059 8
+enc E -1
+echo E-10
+ram 700059 8
+enc E -1
+echo E-11
+ram 700059 8
+enc E -1
+echo E-12
+ram 700059 8
+enc E -1
+echo E-13
+ram 700059 8
+enc E -1
+echo E-14
+ram 700059 8
+enc A 1
+echo A+1
+ram 700059 8
+enc A 1
+echo A+2
+ram 700059 8
+enc A 1
+echo A+3
+ram 700059 8
+enc A 1
+echo A+4
+ram 700059 8
+enc A 1
+echo A+5
+ram 700059 8
+enc A 1
+echo A+6
+ram 700059 8
+enc A 1
+echo A+7
+ram 700059 8
+enc A 1
+echo A+8
+ram 700059 8
+enc A 1
+echo A+9
+ram 700059 8
+enc A 1
+echo A+10
+ram 700059 8
+enc A 1
+echo A+11
+ram 700059 8
+enc A 1
+echo A+12
+ram 700059 8
+enc A 1
+echo A+13
+ram 700059 8
+enc A 1
+echo A+14
+ram 700059 8
+enc A -1
+echo A-1
+ram 700059 8
+enc A -1
+echo A-2
+ram 700059 8
+enc A -1
+echo A-3
+ram 700059 8
+enc A -1
+echo A-4
+ram 700059 8
+enc A -1
+echo A-5
+ram 700059 8
+enc A -1
+echo A-6
+ram 700059 8
+enc A -1
+echo A-7
+ram 700059 8
+enc A -1
+echo A-8
+ram 700059 8
+enc A -1
+echo A-9
+ram 700059 8
+enc A -1
+echo A-10
+ram 700059 8
+enc A -1
+echo A-11
+ram 700059 8
+enc A -1
+echo A-12
+ram 700059 8
+enc A -1
+echo A-13
+ram 700059 8
+enc A -1
+echo A-14
+ram 700059 8
+enc D 1
+echo D+1
+ram 700059 8
+enc D 1
+echo D+2
+ram 700059 8
+enc D 1
+echo D+3
+ram 700059 8
+enc D 1
+echo D+4
+ram 700059 8
+enc D 1
+echo D+5
+ram 700059 8
+enc D 1
+echo D+6
+ram 700059 8
+enc D 1
+echo D+7
+ram 700059 8
+enc D 1
+echo D+8
+ram 700059 8
+enc D 1
+echo D+9
+ram 700059 8
+enc D 1
+echo D+10
+ram 700059 8
+enc D 1
+echo D+11
+ram 700059 8
+enc D 1
+echo D+12
+ram 700059 8
+enc D 1
+echo D+13
+ram 700059 8
+enc D 1
+echo D+14
+ram 700059 8
+enc D -1
+echo D-1
+ram 700059 8
+enc D -1
+echo D-2
+ram 700059 8
+enc D -1
+echo D-3
+ram 700059 8
+enc D -1
+echo D-4
+ram 700059 8
+enc D -1
+echo D-5
+ram 700059 8
+enc D -1
+echo D-6
+ram 700059 8
+enc D -1
+echo D-7
+ram 700059 8
+enc D -1
+echo D-8
+ram 700059 8
+enc D -1
+echo D-9
+ram 700059 8
+enc D -1
+echo D-10
+ram 700059 8
+enc D -1
+echo D-11
+ram 700059 8
+enc D -1
+echo D-12
+ram 700059 8
+enc D -1
+echo D-13
+ram 700059 8
+enc D -1
+echo D-14
+ram 700059 8
+enc B 1
+echo B+1
+ram 700059 8
+enc B 1
+echo B+2
+ram 700059 8
+enc B 1
+echo B+3
+ram 700059 8
+enc B 1
+echo B+4
+ram 700059 8
+enc B 1
+echo B+5
+ram 700059 8
+enc B 1
+echo B+6
+ram 700059 8
+enc B 1
+echo B+7
+ram 700059 8
+enc B 1
+echo B+8
+ram 700059 8
+enc B 1
+echo B+9
+ram 700059 8
+enc B 1
+echo B+10
+ram 700059 8
+enc B 1
+echo B+11
+ram 700059 8
+enc B 1
+echo B+12
+ram 700059 8
+enc B 1
+echo B+13
+ram 700059 8
+enc B 1
+echo B+14
+ram 700059 8
+enc B -1
+echo B-1
+ram 700059 8
+enc B -1
+echo B-2
+ram 700059 8
+enc B -1
+echo B-3
+ram 700059 8
+enc B -1
+echo B-4
+ram 700059 8
+enc B -1
+echo B-5
+ram 700059 8
+enc B -1
+echo B-6
+ram 700059 8
+enc B -1
+echo B-7
+ram 700059 8
+enc B -1
+echo B-8
+ram 700059 8
+enc B -1
+echo B-9
+ram 700059 8
+enc B -1
+echo B-10
+ram 700059 8
+enc B -1
+echo B-11
+ram 700059 8
+enc B -1
+echo B-12
+ram 700059 8
+enc B -1
+echo B-13
+ram 700059 8
+enc B -1
+echo B-14
+ram 700059 8

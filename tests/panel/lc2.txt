@@ -1,0 +1,81 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+enc C 30
+echo top
+ram 700059 8
+enc C -1
+echo C-1
+ram 700059 8
+enc C -1
+echo C-2
+ram 700059 8
+enc C -1
+echo C-3
+ram 700059 8
+enc C -1
+echo C-4
+ram 700059 8
+enc C -1
+echo C-5
+ram 700059 8
+enc C -1
+echo C-6
+ram 700059 8
+enc C -1
+echo C-7
+ram 700059 8
+enc C -1
+echo C-8
+ram 700059 8
+enc C -1
+echo C-9
+ram 700059 8
+enc E -40
+echo bottom
+ram 700059 8
+enc E 1
+echo E+1
+ram 700059 8
+enc E 1
+echo E+2
+ram 700059 8
+enc E 1
+echo E+3
+ram 700059 8
+enc E 1
+echo E+4
+ram 700059 8
+enc E 1
+echo E+5
+ram 700059 8
+tap PAGENEXT
+enc D 9
+enc A 5
+echo lfo2
+ram 700061 8
+tap PAGENEXT
+enc B -7
+enc E 4
+echo lfo3
+ram 700069 8
+tap TRACK2
+enc C 5
+enc B 3
+echo track2
+ram 7000a1 24
+tap TRACK1
+tap PAGEPREV
+tap PAGEPREV
+tap REC
+press TRIG1
+enc C 4
+enc E 9
+release TRIG1
+tap REC
+echo lock
+ram 716ae4 0x130
+ram 716d58 0x30
+ram 716d88 0x40
+ram 71703b 0x40
