@@ -1,0 +1,16 @@
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap DOWN
+tap YES
+tap TRACK2
+tap RIGHT
+tap DOWN
+tap YES
+tap LEFT
+tap LEFT
+tap DOWN
+tap TRACK3
+echo kit
+ram 700033 0x2af

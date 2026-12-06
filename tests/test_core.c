@@ -152,7 +152,12 @@ static uint32_t note_hash(void) {
 }
 
 static const uint32_t expect_track[MT_MACHINES] = {0xa26f567au, 0x8180bae7u, 0xb5c3f419u, 0xcafa0803u, 0x4ce5591du, 0xb9032731u, 0x6fc356dau, 0x99005988u,
-   0x7ffe5b3bu, 0xb27d9859u, 0xd5df00b7u, 0x269ef810u, 0x3013359au, 0xe2667fceu, 0x88c4c553u, 0x4278f15eu};
+   0x7ffe5b3bu, 0xb27d9859u, 0xd5df00b7u, 0x269ef810u, 0x3013359au, 0xe2667fceu, 0x88c4c553u, 0x4278f15eu,
+   0xfa80274au, 0xc99a9c14u, 0x4d41862cu, 0xa93000dbu, 0xb64eafcbu};   /* SID, WAVE, BBOX from the firmware (lab/dpro/golden.cpp). DDRW and DENS are not
+   * the firmware's: their interpolator's table is a formula's here, and these two are the core's own output, kept against a change. With the
+   * firmware's table in its place the firmware gives 0x4b75ab11 and 0x4c6452e1, and so does this code in the lab. */
+#define EXPECT_DPRO 0x3c9b8106u   /* the copied and generated tables of SID and the DigiPRO machines; lab/dpro/tabs.c compares them with the firmware's
+                                   * (all the same but the interpolator's, which is a formula's and near the firmware's) */
 #define EXPECT_TABLE 0x00e321fau
 #define EXPECT_HOST 0xe67ee683u
 #define EXPECT_HOST_ASSIGN 0xa3b94baau
@@ -1265,6 +1270,16 @@ int main(void) {
    uint32_t t = 2166136261u;
    for (int k = 0; k < 127; ++k) t = st_fnv(t, mt_fdecay[k]);
    if (t != EXPECT_TABLE) { printf("FAIL filter decay table: 0x%08x\n", t); bad = 1; }
+   {
+      uint32_t d = 2166136261u;
+      for (int k = 0; k < 4096; ++k) d = st_fnv(d, sid_mix[k]);
+      for (int k = 0; k < DP_ROM_WORDS; ++k) d = st_fnv(d, dp_rom_at(DP_ROM + (uint32_t)k));
+      for (int k = 0; k < 64 * 2048; ++k) d = st_fnv(d, dp_bank_at(DP_BANK + (uint32_t)k));
+      for (int r = 0; r < 10; ++r) for (int k = 0; k < 32; ++k) d = st_fnv(d, dp_fir[r][k]);
+      for (int r = 0; r < 3; ++r) for (int k = 0; k < 129; ++k) d = st_fnv(d, dp_ratio[r][k]);
+      for (int k = 0; k < 128; ++k) d = st_fnv(d, dp_rate[k]);
+      if (d != EXPECT_DPRO) { printf("FAIL SID and DigiPRO tables: 0x%08x\n", d); bad = 1; }
+   }
    const uint32_t hh = host_hash(0), ha = host_hash(1);
    if (hh != EXPECT_HOST) { printf("FAIL main CPU (LFOs, slew): 0x%08x\n", hh); bad = 1; }
    if (ha != EXPECT_HOST_ASSIGN) { printf("FAIL main CPU with KIT ASSIGN: 0x%08x\n", ha); bad = 1; }
@@ -1390,6 +1405,6 @@ int main(void) {
    efx_syn();
    more_values();
    bad |= units_bad;
-   puts(bad ? "FAILED" : "PASS: tables, main CPU and all sixteen tracks match the firmware's hashes; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
+   puts(bad ? "FAILED" : "PASS: tables, main CPU and nineteen tracks match the firmware's hashes and DDRW and DENS their own; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
    return bad;
 }

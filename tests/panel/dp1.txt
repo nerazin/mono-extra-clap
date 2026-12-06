@@ -1,0 +1,13 @@
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap DOWN
+tap YES
+tap NO
+tap NO
+enc A 30
+enc D 40
+enc E 70
+echo kit
+ram 700033 0x2af

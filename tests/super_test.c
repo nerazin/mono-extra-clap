@@ -1,7 +1,7 @@
 /* Mono Track SUPER, loaded from the built bundle like a host. What the comparison with the firmware cannot see (it takes
  * the plug-in's block words as given): which track a note, a parameter and a state reach, and where its sound comes out.
  * usage: super_test "build/Mono Extra.clap"
- *  - sixteen plug-ins; SUPER's parameters (six tracks' and its own) with unique ids, the track in each name; its own
+ *  - twenty-one single tracks and SUPER; SUPER's parameters (six tracks' and its own) with unique ids, the track in each name; its own
  *    all automatable, which is what Bitwig lists; no remote page holds a hidden one
  *  - a note plays the track of its channel, 1-6, and no other channel plays
  *  - the auto track channel, 1 unless set: its notes play the track shown, before that channel's own track; off, they
@@ -40,7 +40,7 @@ enum { NPARAM = 81, TRACKS = 6, STRIDE = 256, OWN = TRACKS * STRIDE, MACHINE = 0
        SCENE = 20 + 16 * TRACKS + ARP_PER * TRACKS + 16 * TRACKS,   /* a pattern's record: settings, swing masks, slide masks, arpeggiators, rhythm tracks */
        HEAD = 8 + 8 * OWNED + 2 + 128 * SCENE,   /* the parameters, the record's size, the records */
        AMP_DEC = 10, AMP_REL = 11, AMP_PORT = 15, LEVEL = 56, BEND = 59, BANK = 78, PAT_CHANGE = 79, NUMBER = 80, FRAMES = 22050 };
-enum { SAW = 2, PULS = 3, THRU = 8, VO6 = 15 };
+enum { SAW = 2, PULS = 3, THRU = 8, VO6 = 15, SID = 16, WAVE = 17, BBOX = 18, DDRW = 19, DENS = 20 };
 #define T(t, id) ((t) * STRIDE + (id))
 #define O(t, k) (OWN + (t) * PER + (k))
 
@@ -323,7 +323,7 @@ int main(int argc, char **argv) {
    const clap_plugin_entry_t *entry = dlsym(lib, "clap_entry");
    CHECK(entry && entry->init(argv[1]), "entry");
    factory = entry->get_factory("works.reconstruction.monoextra.tracks");
-   CHECK(factory && factory->get_plugin_count(factory) == 17, "seventeen plug-ins");
+   CHECK(factory && factory->get_plugin_count(factory) == 22, "twenty-two plug-ins");
 
    {  /* parameters */
       const clap_plugin_t *p = create(44100);
@@ -1243,7 +1243,8 @@ int main(int argc, char **argv) {
       CHECK(k[0] == 0xff && k[0x0b] == 90 && k[0x1c1] == 1 && k[0x11 + 8 + 2] == 64 && k[0x2b8] == 60, "nothing in the memory yet: a new kit");
       memcpy(k, "TEST", 5);
       k[0x1c1] = 4; k[0x0b] = 55; k[0x11] = 77; k[0x11 + 32 + 1] = 100;                 /* track 1: SAW, level 55, UNIL 77, LFO1 DEST the raw 100 */
-      k[0x1c1 + 1] = 6; k[0x0b + 1] = 80; k[0x11 + 72] = 99; k[0x11 + 72 + 8 + 2] = 101;   /* track 2: DPRO WAVE */
+      k[0x1c1 + 1] = 0; k[0x0b + 1] = 80; k[0x11 + 72] = 99; k[0x11 + 72 + 8 + 2] = 101;   /* track 2: GND GND, the one machine not built */
+      k[0x1c1 + 4] = 33; k[0x11 + 72 * 4 + 3] = 2 * 5; k[0x1c1 + 5] = 3; k[0x11 + 72 * 5 + 3] = 77;   /* track 5: DPRO DENS with the wave SAW; track 6: SID with WAVE MIX */
       k[0x1c1 + 2] = 13; k[0x1c7 + 2] = 2 | 0x08; k[0x1cf] = (uint8_t)(k[0x1cf] | 2 << 4);    /* track 3: REVERB on CD, reading BUS CD */
       k[0x2aa] &= (uint8_t)~8; k[0x2ad + 4] = 2; k[0x2ac] &= (uint8_t)~32; k[0x2b3 + 1] &= (uint8_t)~1;
       k[0x2b6] = 3; k[0x2b7] = 5; k[0x2b8] = 50; k[0x2b9] = 4;
@@ -1259,7 +1260,8 @@ int main(int argc, char **argv) {
       command(p, MX_LOAD_KIT, 9);
       CHECK(info_rescans, "a kit loaded: the host reads the parameters again");
       CHECK(get(p, O(0, MACHINE)) == SAW && get(p, T(0, LEVEL)) == 55 && get(p, T(0, 0)) == 77 && get(p, T(0, 33)) == 6, "track 1 of the kit: UNIL %g, LFO1 DEST %g", get(p, T(0, 0)), get(p, T(0, 33)));
-      CHECK(get(p, O(1, MACHINE)) == 0 && get(p, T(1, LEVEL)) == 0 && get(p, T(1, 0)) == 0 && get(p, T(1, 10)) == 101, "a DigiPRO track loads empty: machine %g, level %g, DEC %g", get(p, O(1, MACHINE)), get(p, T(1, LEVEL)), get(p, T(1, 10)));
+      CHECK(get(p, O(1, MACHINE)) == 0 && get(p, T(1, LEVEL)) == 0 && get(p, T(1, 0)) == 0 && get(p, T(1, 10)) == 101, "a GND GND track loads empty: machine %g, level %g, DEC %g", get(p, O(1, MACHINE)), get(p, T(1, LEVEL)), get(p, T(1, 10)));
+      CHECK(get(p, O(4, MACHINE)) == DENS && get(p, T(4, 3)) == 10 && get(p, O(5, MACHINE)) == SID && get(p, T(5, 3)) == 77, "the unit's machines 33 and 3 load as DENS and SID: %g %g", get(p, O(4, MACHINE)), get(p, O(5, MACHINE)));
       CHECK(get(p, O(2, MACHINE)) == 9 && get(p, O(2, INPUT)) == 5 && get(p, O(2, OUT_AB)) == 0 && get(p, O(2, OUT_CD)) == 1, "track 3: REVERB on CD from BUS CD: input %g", get(p, O(2, INPUT)));
       CHECK(get(p, T(3, 57)) == 0 && get(p, T(2, 57)) == 1 && get(p, OWN + TRIG_POS + 4) == 3 && get(p, OWN + PORTA + 5) == 0 && get(p, OWN + PORTA + 4) == 1
             && get(p, OWN + LEGATO + TRACKS) == 0 && get(p, OWN + LEGATO) == 1, "LP KEY, TRIG POS, KIT > TRIG of the kit");
@@ -1275,7 +1277,7 @@ int main(int argc, char **argv) {
       CHECK(loud() == 0, "track 2 is empty: outputs %x", loud());
       command(p, MX_SAVE_KIT, 10);
       kit_of(p, 10, got);
-      CHECK(!memcmp(k, got, MX_KIT_SIZE), "saved with nothing moved: the kit as it came, the DigiPRO machine, SEQ TRNSP and TIMING with it");
+      CHECK(!memcmp(k, got, MX_KIT_SIZE), "saved with nothing moved: the kit as it came, GND GND and the DigiPRO machine, SEQ TRNSP and TIMING with it");
       set(p, T(1, LEVEL), 100);   /* the empty track put to use: it is GND SIN in the kit now */
       set(p, T(0, 33), 2);
       set(p, OWN + MENV_ATK, 21);
@@ -1398,6 +1400,48 @@ int main(int argc, char **argv) {
       set(p, T(1, AMP_DEC), 127);
       render(p, 1, 48, 0);
       CHECK(loud() == 2 && tail(1) > 1e-3, "it speaks on its own output: outputs %x, %g", loud(), tail(1));
+      done(p);
+   }
+   {  /* SID and the DigiPRO machines: their names, their lists' texts, and each sounds */
+      static const char *const name[5] = {"SID 6581", "DPRO WAVE", "DPRO BBOX", "DPRO DDRW", "DPRO DENS"};
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+      clap_param_info_t pi;
+      char text[64];
+      double v = 0;
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      for (int m = SID; m <= DENS; ++m) {
+         set(p, O(1, MACHINE), m);
+         CHECK(params->value_to_text(p, O(1, MACHINE), m, text, sizeof text) && !strcmp(text, name[m - SID]), "machine %d in the list: %s", m, text);
+         set(p, T(1, AMP_DEC), 127);
+         p->reset(p);
+         render(p, 1, 48, 0);
+         CHECK(loud() == 2 && (m == BBOX || tail(1) > 1e-4), "%s sounds on its own output: outputs %x, %g", name[m - SID], loud(), tail(1));   /* the drum of BBOX has ended by then */
+      }
+      set(p, O(1, MACHINE), SID);
+      info(p, T(1, 3), &pi);
+      CHECK(!strcmp(pi.name, "2 WAVE") && get(p, T(1, 2)) == 96 && get(p, T(1, 6)) == 64, "SID's knobs: %s, PWRS %g, MFRQ %g", pi.name, get(p, T(1, 2)), get(p, T(1, 6)));
+      CHECK(params->value_to_text(p, T(1, 3), 25, text, sizeof text) && !strcmp(text, "TRI") && params->value_to_text(p, T(1, 3), 26, text, sizeof text) && !strcmp(text, "SAW")
+            && params->value_to_text(p, T(1, 3), 127, text, sizeof text) && !strcmp(text, "NOIS"), "SID's WAVE reads as the unit's list: %s", text);
+      CHECK(params->value_to_text(p, T(1, 4), 96, text, sizeof text) && !strcmp(text, "R+S") && params->value_to_text(p, T(1, 5), 64, text, sizeof text) && !strcmp(text, "PRCH")
+            && params->value_to_text(p, T(1, 2), 96, text, sizeof text) && !strcmp(text, "ON"), "MOD, MSRC and PWRS too: %s", text);
+      CHECK(params->text_to_value(p, T(1, 3), "MIX", &v) && v == 77 && params->text_to_value(p, T(1, 4), "sync", &v) && v == 64, "a list's entry typed: %g", v);
+      set(p, O(1, MACHINE), DDRW);
+      CHECK(params->value_to_text(p, T(1, 0), 2, text, sizeof text) && !strcmp(text, "HSIN") && params->value_to_text(p, T(1, 2), 127, text, sizeof text) && !strcmp(text, "FEM]"), "DDRW's waves by the Digibank's names: %s", text);
+      set(p, O(1, MACHINE), WAVE);
+      CHECK(params->value_to_text(p, T(1, 0), 127, text, sizeof text) && !strcmp(text, "S32") && params->value_to_text(p, T(1, 4), 43, text, sizeof text) && !strcmp(text, "SFRQ"), "WAVE's lists: %s", text);
+      /* SID on track 2 following track 1's pitch (MSRC PRCH, MOD SYNC): another note on track 1 changes track 2's sound */
+      set(p, O(1, MACHINE), SID);
+      set(p, T(1, 4), 64); set(p, T(1, 5), 64); set(p, T(1, AMP_DEC), 127);
+      double heard[2];
+      for (int k = 0; k < 2; ++k) {
+         p->reset(p);
+         note_now(p, 0, 36 + 19 * k, 1);
+         render(p, 1, 48, 0);
+         heard[k] = tail(1);
+      }
+      CHECK(heard[0] > 1e-4 && heard[1] > 1e-4 && fabs(heard[0] - heard[1]) > 1e-6, "SID synced to the track before it: %g and %g", heard[0], heard[1]);
       done(p);
    }
    {  /* another rate */

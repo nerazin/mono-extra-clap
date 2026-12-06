@@ -14,14 +14,32 @@ ported from the main OS routine by routine and was compared with the OS
 running in an emulator (see Accuracy for what was and was not).
 
 No firmware code is in this repository. Tables are generated from formulas at
-start-up, except the oscillators' band-limited impulse (515 words, used by
-SWAVE and RINGMOD), which no formula reproduces and which is copied from the
-firmware, as in Mono Super, Mono Track, Mono SWAVE and Mono Ringmod. The LCD's
-fonts and pictures are this project's own, drawn to the unit's layouts.
+start-up, except these, which are data no formula makes and are copied from
+the unit:
 
-This is 0.1.0. It passes its tests but has not yet been played in a host by
-anyone; read "Differences from the hardware" and "Accuracy" before relying on
-a detail.
+- the oscillators' band-limited impulse (515 words, used by SWAVE and
+  RINGMOD), as in Mono Super, Mono Track, Mono SWAVE and Mono Ringmod;
+- SID's combined waveform, the one its WAVE calls MIX (4096 bytes,
+  `source/cores/mono_sid_mix.h`);
+- DPRO WAVE's waveform memory and BBOX's 24 drum samples (71,520 words,
+  `source/cores/mono_dpro_rom.h`);
+- the factory Digibank, the 64 waveforms DDRW and DENS play (131,072 words,
+  `source/cores/mono_dpro_bank.h`).
+
+One table is a formula's and not the firmware's: the interpolator DDRW and
+DENS read their waves through (five taps, 32 phases). The firmware's is a sinc
+of cutoff 0.22 under a Kaiser window, cut to five samples, with a remainder of
+some hundred parts in five million that no rule was found for. Here it is
+that design alone, its window's length and beta fitted to the firmware's
+table. So **DDRW and DENS are not bit-exact**; see Accuracy for how far they
+are.
+
+The LCD's fonts and pictures are this project's own, drawn to the unit's
+layouts.
+
+This is 0.2.0, which adds the SID machine and the four DigiPRO machines. It
+passes its tests but has not yet been played in a host by anyone; read
+"Differences from the hardware" and "Accuracy" before relying on a detail.
 
 ## Controls
 
@@ -92,8 +110,29 @@ short:
 
 ### Machines
 
-GND SIN and NOIS; SWAVE SAW, PULS and ENS; FM+ STAT, PAR and DYN; VO VO-6; FX
-THRU, REVERB, CHORUS, DYNAMIX, RINGMOD, PHASER and FLANGER.
+GND SIN and NOIS; SWAVE SAW, PULS and ENS; SID 6581; DPRO WAVE, BBOX, DDRW and
+DENS; FM+ STAT, PAR and DYN; VO VO-6; FX THRU, REVERB, CHORUS, DYNAMIX, RINGMOD,
+PHASER and FLANGER. EDIT KIT lists them by family in the unit's order.
+
+- **SID 6581** runs twelve times oversampled: triangle, saw, pulse (PW, with
+  PWAD's sweep), the chip's combined waveform or noise, with ring modulation
+  and sync by MFRQ's oscillator or by the pitch of the track before (MSRC at
+  PRCH).
+- **DPRO WAVE** plays one of 32 waveforms; WP slides its window on into the
+  next one and WPM sweeps it; SYNC restarts it at SFRQ or at the pitch of the
+  track before.
+- **DPRO BBOX** plays one of 24 drum samples, picked by the note (two octaves
+  of them, repeating), with STRT, a pitch of its own (PTCH and the pitch's
+  modulation; it ignores PORT and TUNE) and RTRG's retriggers.
+- **DPRO DDRW** has two voices on Digibank waves, WAV1 and WAV2, detuned by
+  WID and mixed by MIX; a newly picked wave fades in over TIME, and BR1 and
+  BR2 clip the waves.
+- **DPRO DENS** has four voices of one Digibank wave at PCH2-4's intervals,
+  with ENS's chorus.
+
+The knobs that are lists on the unit (SID's WAVE, MOD and MSRC, WAVE's WAVE
+and SYNC, the Digibank's waves by their names) read as those entries under
+their dials and in the host; the unit's pictures for them are not drawn.
 
 ## How it behaves
 
@@ -126,8 +165,10 @@ THRU, REVERB, CHORUS, DYNAMIX, RINGMOD, PHASER and FLANGER.
 
 Left out on purpose:
 
-- **Machines not ported:** SID, the DigiPRO machines (WAVE, BBOX, DDRW, DENS)
-  and GND GND. They are not in EDIT KIT's list.
+- **GND GND**, the machine that makes no sound, is not in EDIT KIT's list; a
+  kit's track with it loads empty.
+- **The Digibank is the factory one.** The unit takes a user's own waveforms
+  by SysEx and from the +DRIVE; here the 64 are fixed.
 - **SFX-6 only:** its keyboard, joystick and MULTI TRIG key. ASSIGN has the
   VEL and KEY tabs only; MIDI bend and controllers 1 and 2 still move the
   stick through a kit's rows.
@@ -140,6 +181,9 @@ Left out on purpose:
 
 Different by design:
 
+- DDRW's and DENS's interpolator table is a formula's, not the firmware's;
+  the two machines are not bit-exact (see Accuracy).
+
 - A new GLOBAL slot has TEMPO SYNC at EXT MIDI CLK and TRANSPORT at ACCEPT,
   where the unit's default is INTERNAL and IGNORE.
 - The LCD's fonts and pictures are not the unit's. Layouts were measured on
@@ -150,6 +194,8 @@ Different by design:
 Not built or simplified:
 
 - **An LFO's MIDI page** (an LFO moving PB or a CC of a MIDI track).
+- **A lock on a list knob** is taken to turn as the knob does (four clicks
+  an entry); that was not compared.
 - **A MIDI track's step holds six notes at most**; the unit's list holds 400
   for the pattern.
 - **STEP RECORDING's chord list** cannot be edited with the arrows while a
@@ -175,15 +221,56 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | What | How much |
 |---|---|
 | The plug-in's six tracks against both kernels, every block word | 360,000 blocks, 6 seeds |
-| A single track's audio, each of the 16 machines | 15,000 blocks each |
+| A single track's audio, each of the 21 machines (DDRW and DENS with the firmware's table) | 15,000 blocks each; SID and the DigiPRO machines 95,000 each |
+| SID, WAVE and BBOX alone: every output sample and every word of their memory | 600,000 blocks |
+| Their whole tracks (filter, AMP, SRR, delay), any block words | 300,000 blocks |
+| DDRW and DENS the same ways, **with the firmware's interpolator table put in place of the formula's** (in the lab; that table is not in this repository) | 400,000 blocks alone, 200,000 as whole tracks |
+| The six tracks with those machines among them, SID and WAVE following the track before; DDRW and DENS with the firmware's table | 276,000 blocks, 9 seeds |
 | The note handler (0x24c3fa) | 30,000 events |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
 | Pattern dump, receive and clear | 300 patterns |
 
-The DSP cores, the six-track mix and the main-CPU host model are byte for
-byte Mono Super's files, whose own checks (kernel level, LFOs, slew, swing,
-slide) were not run again.
+The other DSP cores, the six-track mix and the main-CPU host model are Mono
+Super's files (the track and the mix changed only to take the new machines),
+whose own checks (kernel level, LFOs, slew, swing, slide) were not run again.
+
+**DDRW and DENS as they are here**, with the formula's table, against the
+firmware. The formula's weights are within 650 LSB of the firmware's (1,300 at
+the kernel's two end taps; the largest weight is 4,940,365), 217 rms. What
+that does to the sound, as the difference's level below the signal:
+
+| Where | DDRW | DENS |
+|---|---|---|
+| The machine's own output, random settings | 93 dB | 92 dB |
+| The whole track at a kit's defaults, and with other waves, detune, intervals and chorus | 93 to 95 dB | 89 to 92 dB |
+| The whole track with DIST, resonance and a long echo turned up | 77 dB | 69 dB |
+| The plug-in's single track, every knob moving at random | 67 to 79 dB | 66 to 77 dB |
+| The whole track with every block word at random, the extremes included | 69 to 90 dB | 58 to 72 dB |
+
+The clipper and a resonating filter enlarge a small difference, which is why
+the last three rows are lower. Everything else in the two machines (the levels'
+choice, the wave fades, the clipper of BR, the half-band filter, DENS's
+chorus) is the code that was bit-exact with the firmware's table.
+
+About the new machines, not verified:
+
+- **DDRW's WID above a knob's 127.** With such a word, which the unit's main
+  CPU never sends, the firmware reads past its tables; the plug-in holds the
+  last entry. Found in the lab with words set at random.
+
+- **The pitch a kernel's first track follows.** A SID or WAVE on track 1
+  follows track 6's pitch and on track 4 track 3's, which the main CPU fetches
+  from the other DSP and sends on. That is modelled a block late; the OS's own
+  timing of it was read, not traced. On tracks 2, 3, 5 and 6 the pitch comes
+  from the same DSP and was checked with it.
+- **BBOX with the pitch modulated far down** reads the DSP's memory outside
+  its table; the emulator returns zero there (the sample stands still) and so
+  does the plug-in. A unit may do otherwise.
+- **The Digibank** is what the unit's flash image holds and what the OS's
+  loader sends to the DSPs; it was not compared with a unit's sound.
+- The machines' level against the others on a real unit, and anything about
+  the analog side.
 
 **The front end against the whole unit.** The OS ran in an emulator of the
 complete unit; the same key presses, knob turns and MIDI went to it and to the
@@ -197,6 +284,8 @@ The LCD was compared by eye.
 | Copy, clear, paste and undo: note, page, machine, melody, track, pattern, SUPER COPY | same memory |
 | KIT: load, save, name, undo; MULTI TRIG, TRIG TRACK, ASSIGN, EDIT KIT | same memory |
 | ARPEGGIATOR, TRANSPOSE, SWING, SLIDE, MUTE, MULTI ENV, SCALE SETUP | same memory |
+| EDIT KIT with SID and the DigiPRO machines, its cursor from track to track, what an assign writes | same memory |
+| The knobs that are lists (four clicks an entry, the value its middle): lists of 2, 4, 5, 33 and 64 | same memory |
 | GLOBAL slots and their settings | same, but for the two CONTROL IN defaults |
 | Song editing; song playback with repeats, mutes, tempo, END | same memory and the same row, pattern and state at each sample |
 | LOOP, JUMP, HALT, a row asked for while playing, pattern mode during a song | same |

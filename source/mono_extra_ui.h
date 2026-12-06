@@ -302,7 +302,7 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
    const int was = (int)lrint(mx_get(x, t, id));
-   mx_put(x, t, id, clamp(was + clicks, lo_of(id), hi_of(id)));
+   mx_put(x, t, id, mx_turned(x, t, id, was, clicks));
    if ((int)lrint(mx_get(x, t, id)) != was) mx_cc_out(x, t, id);
    if ((x->rec & XR_LIVE) && atomic_load(&x->run_pub) == 1 && id < MT_LOCKS) mt_ui_rec_turn(&mx_tr(x, t)->plugin, id, mx_get(x, t, id));   /* and a lock on the step passed (0x23136e) */
    x->shown_until[k] = x->now + 3.0;
@@ -344,6 +344,7 @@ static void mx_machine_text(int m, char *out, size_t cap) {
 /* The unit's own text for a value: a list's entry, or the number its display gives. */
 static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t cap) {
    if (list_field(id) >= 0 && list_field(id) != L_SPD) { text_for(s, id, v, 0, out, cap, true); return; }
+   if (id < P_AMP && s->machine >= MT_SID && (syn_list(s->machine, id, &(const char *const *){NULL}) || is_onoff(s->machine, id))) { text_for(s, id, v, 0, out, cap, true); return; }   /* SID's and the DigiPRO machines' lists */
    const int n = (int)lrint(v);
    if (bipolar(s->machine, id)) snprintf(out, cap, "%+d", n - 64); else snprintf(out, cap, "%d", n);
    if (bipolar(s->machine, id) && n == 64) snprintf(out, cap, "0");
@@ -372,6 +373,13 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
       else if (field == L_WAVE) xd_wave(l, cx - 6, cy - 7, n);
       else xd_ball(l, cx, cy - (k < 4 ? 3 : 2), field == L_MULT ? 0 : n);
       xd_tiny_mid(l, 2 * cx, cy + (k < 4 ? 4 : 5), text, 1);
+      return;
+   }
+   if (id < P_AMP && s->machine >= MT_SID && (syn_list(s->machine, id, &(const char *const *){NULL}) || is_onoff(s->machine, id))) {
+      /* SID's and the DigiPRO machines' lists: a switch and the entry's name under it, where the unit has its picture of one */
+      xd_ball(l, cx, cy - (k < 4 ? 3 : 2), 3);
+      xd_tiny_mid(l, 2 * cx, cy + (k < 4 ? 4 : 5), text, 1);
+      if (lock >= 0) xf_invert(l, cx - 8, cy - 6, 17, k < 4 ? 19 : 16);
       return;
    }
    xf_pixel(l, cx, cy - 7, 1);

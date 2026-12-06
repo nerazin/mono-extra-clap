@@ -86,10 +86,12 @@ static void multi_open(Extra *x) {
 /* ---- EDIT KIT: a track's machine, by its family, and where its sound goes and comes from -------------------------- */
 
 typedef struct { const char *name; int n; int8_t machine[7]; const char *label[7]; } XFamily;
-/* The families and machines built here (no SID, no DPRO; GND's own GND is left out with them). */
+/* The families and their machines, in the unit's order (GND's own GND is left out). */
 static const XFamily ed_family[] = {
    {"GND", 2, {MT_SIN, MT_NOIS}, {"SIN", "NOIS"}},
    {"SWAVE", 3, {MT_SAW, MT_PULS, MT_ENS}, {"SAW", "PULS", "ENS"}},
+   {"SID", 1, {MT_SID}, {"6581"}},
+   {"DPRO", 4, {MT_WAVE, MT_BBOX, MT_DDRW, MT_DENS}, {"WAVE", "BBOX", "DDRW", "DENS"}},
    {"FM+", 3, {MT_STAT, MT_PAR, MT_DYN}, {"STAT", "PAR", "DYN"}},
    {"VO", 1, {MT_VO6}, {"VO-6"}},
    {"FX", 7, {MT_THRU, MT_REVERB, MT_CHORUS, MT_DYNAMIX, MT_RINGMOD, MT_PHASER, MT_FLANGER}, {"THRU", "REVERB", "CHORUS", "DYNAMIX", "RINGMOD", "PHASER", "FLANGER"}},
@@ -109,7 +111,7 @@ static void edit_draw(Extra *x, uint8_t *l) {
    const int t = x->track, machine = mx_tr(x, t)->machine;
    int fam, idx;
    char text[24];
-   if (x->ed_track != t) edit_open(x);   /* another track: its machine under the cursor */
+   /* another track: the cursors stay where they were, as on the unit (its machine is the one in ink) */
    ed_find(machine, &fam, &idx);
    snprintf(text, sizeof text, "EDIT KIT TRACK:%d", t + 1);
    xd_titled(l, 8, 3, 113, 59, text);
@@ -152,7 +154,9 @@ static bool edit_button(Extra *x, int b, bool down) {
          const int m = ed_family[x->row[0]].machine[x->row[1]];
          mx_set(x, SU_PER * t + SU_MACHINE, m);
          if (MT_FX(m)) { mx_put(x, t, P_AMP + 2, 64); mx_put(x, t, P_AMP + 3, 64); }   /* the unit's DEC and REL (0x24144e): an effect is opened by a trig as any machine */
+         if (MT_FX(m) && !(mx_su(x)->kit_now[XK_ROUTE + t] & (MK_AUX_IN | MK_BUS_IN))) mx_su(x)->kit_now[XK_ROUTE + t] |= MK_AUX_IN;   /* and the kit's byte says NEIBOR in so many bits, as the unit writes it */
       }
+      x->col = 1;   /* and the cursor is in MACHINE, from MIX too, where YES does nothing else (seen on the unit) */
    }
    else if (b == XB_LEFT) x->col = x->col > 0 ? x->col - 1 : 0;
    else if (b == XB_RIGHT) x->col = x->col < last ? x->col + 1 : last;

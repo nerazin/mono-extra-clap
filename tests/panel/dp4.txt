@@ -1,0 +1,35 @@
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap RIGHT
+tap DOWN
+tap DOWN
+tap YES
+tap NO
+tap NO
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A 1
+ram 700039 8
+enc A -12
+ram 700039 8
+enc B -200
+ram 700039 8
+enc C 200
+ram 700039 8

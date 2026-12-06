@@ -62,6 +62,12 @@ static const Machine machines[MT_MACHINES] = {
    {"works.reconstruction.monoextra.phaser", "Mono Track FX PHASER", "MTPH", {"CNTR", "DEP", "SPD", "MIX", "FB", "WID", "-", "INP"}, {64, 64, 64, 127, 45, 0, 127, 64}, 0x40, 0x91},
    {"works.reconstruction.monoextra.flanger", "Mono Track FX FLANGER", "MTFL", {"DEL", "DEP", "SPD", "MIX", "FB", "WID", "-", "INP"}, {64, 64, 64, 127, 45, 0, 127, 64}, 0x40, 0x90},
    {"works.reconstruction.monoextra.vo6", "Mono Track VO-6", "MTV6", {"VOC1", "VOC2", "V-SW", "VOIC", "CONS", "CLEN", "CVOL", "TUNE"}, {64, 64, 96, 0, 0, 64, 64, 64}, 0, 0x80},
+   /* Mono Extra: SID and the DigiPRO machines, their names, defaults and flags from the OS's machine records (0x257fce + 0xb0 x its place) */
+   {"works.reconstruction.monoextra.sid", "Mono Track SID 6581", "MTSD", {"PW", "PWAD", "PWRS", "WAVE", "MOD", "MSRC", "MFRQ", "TUNE"}, {0, 0, 96, 0, 0, 0, 64, 64}, 0, 0xc0},
+   {"works.reconstruction.monoextra.wave", "Mono Track DPRO WAVE", "MTDW", {"WAVE", "WP", "WPM", "WPRS", "SYNC", "SFRQ", "-", "TUNE"}, {0, 0, 0, 96, 0, 0, 0, 64}, 0x40, 0x80},
+   {"works.reconstruction.monoextra.bbox", "Mono Track DPRO BBOX", "MTDB", {"PTCH", "STRT", "-", "-", "RTRG", "RTIM", "-", "-"}, {64, 0, 0, 0, 0, 0, 0, 0}, 0xcc, 0},
+   {"works.reconstruction.monoextra.ddrw", "Mono Track DPRO DDRW", "MTDD", {"WAV1", "MIX", "WAV2", "TIME", "BR1", "WID", "BR2", "TUNE"}, {0, 64, 0, 0, 0, 0, 0, 64}, 0, 0x82},
+   {"works.reconstruction.monoextra.dens", "Mono Track DPRO DENS", "MTDE", {"PCH2", "PCH3", "PCH4", "WAVE", "-", "CHRL", "CHRW", "TUNE"}, {63, 63, 63, 0, 0, 0, 0, 64}, 0x10, 0x80},
 };
 static const char *const page_name[4] = {"SYN", "AMP", "FILT", "EFX"};
 static const char *const knob_label[3][8] = {
@@ -92,10 +98,11 @@ static const char *const features[MT_MACHINES][4] = {
    SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH,
    FX(CLAP_PLUGIN_FEATURE_FILTER), FX(CLAP_PLUGIN_FEATURE_REVERB), FX(CLAP_PLUGIN_FEATURE_CHORUS), FX(CLAP_PLUGIN_FEATURE_COMPRESSOR),
    FX(CLAP_PLUGIN_FEATURE_DISTORTION), FX(CLAP_PLUGIN_FEATURE_PHASER), FX(CLAP_PLUGIN_FEATURE_FLANGER), SYNTH,
+   SYNTH, SYNTH, SYNTH, SYNTH, SYNTH,
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.1.0"
+#define MT_VERSION "0.2.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -103,6 +110,7 @@ static const char *const features[MT_MACHINES][4] = {
 static const clap_plugin_descriptor_t descriptors[MT_MACHINES] = {
    DESCRIPTOR(0), DESCRIPTOR(1), DESCRIPTOR(2), DESCRIPTOR(3), DESCRIPTOR(4), DESCRIPTOR(5), DESCRIPTOR(6), DESCRIPTOR(7),
    DESCRIPTOR(8), DESCRIPTOR(9), DESCRIPTOR(10), DESCRIPTOR(11), DESCRIPTOR(12), DESCRIPTOR(13), DESCRIPTOR(14), DESCRIPTOR(15),
+   DESCRIPTOR(16), DESCRIPTOR(17), DESCRIPTOR(18), DESCRIPTOR(19), DESCRIPTOR(20),
 };
 
 #define NATIVE 44100.0
@@ -1270,7 +1278,7 @@ static bool bipolar(int m, int id) {
    return id < P_LFO && (knob_bipolar[id / 8 - 1] >> (id % 8) & 1);
 }
 /* ENS's PCH2-4: the step of ms_ens_steps a knob value selects, and its interval in semitones */
-static bool is_ens_pitch(int m, int id) { return m == MT_ENS && id >= P_SYN && id < P_SYN + 3; }
+static bool is_ens_pitch(int m, int id) { return (m == MT_ENS || m == MT_DENS) && id >= P_SYN && id < P_SYN + 3; }   /* Mono Extra: DENS has ENS's PCH2-4 */
 static int ens_step(double v) {
    int k = (int)(lrint(clamp(v, 0, 127) * 65536.0) >> 16), s = 0;
    while (k >= ms_ens_steps[s].run) k -= ms_ens_steps[s++].run;
@@ -1282,7 +1290,29 @@ static double ens_semitones(int s) {
 /* SYN knobs the unit shows as words or ratios (the main OS's knob descriptors at
  * 0x258f58): STON and PWRS as OFF/ON; FM+ STAT's and PAR's xFRQ as one of the 24
  * listed ratios, DYN's 1FRQ (2 x knob) and 2FRQ (4 x knob^2) as the ratio. */
-static bool is_onoff(int m, int id) { return (m == MT_NOIS && id == P_SYN + 2) || (m == MT_PULS && id == P_SYN + 6) || (m == MT_VO6 && id == P_SYN + MV_VSW); }
+static bool is_onoff(int m, int id) {
+   return (m == MT_NOIS && id == P_SYN + 2) || (m == MT_PULS && id == P_SYN + 6) || (m == MT_VO6 && id == P_SYN + MV_VSW) || (m == MT_SID && id == P_SYN + 2) || (m == MT_WAVE && id == P_SYN + 3);
+}
+/* Mono Extra: the lists of SID's and the DigiPRO machines' knobs, as the OS's machine records name them (0x259360..); an entry is
+ * the knob's share of the list, which is also where the DSP's own thresholds lie. The Digibank's names are the factory waves', from
+ * the unit's flash; six of them end in letters its font draws at the three codes after Z. */
+static const char *const sid_wave[5] = {"TRI", "SAW", "PULS", "MIX", "NOIS"}, *const sid_mod[4] = {"OFF", "RING", "SYNC", "R+S"}, *const sid_msrc[2] = {"MFRQ", "PRCH"};
+static const char *const dpro_sync[3] = {"OFF", "SFRQ", "PRCH"};
+static const char *const dpro_wave[32] = {"S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16",
+   "S17", "S18", "S19", "S20", "S21", "S22", "S23", "S24", "S25", "S26", "S27", "S28", "S29", "S30", "S31", "S32"};
+static const char *const dpro_bank[64] = {"SINE", "HSIN", "TRI", "ZOID", "SQR", "SAW", "ISAW", "RND", "SYN1", "SYN2", "SYN3", "SYN4", "SYN5", "SYN6", "SYN7", "SYN8",
+   "ORG1", "ORG2", "ORG3", "ORG4", "ORG5", "ORG6", "ORG7", "ORG8", "ORG9", "ORGA", "ORGB", "ORGC", "ORGD", "ELP1", "ELP2", "ELP3",
+   "STR1", "STR2", "STR3", "STR4", "STR5", "STR6", "STR7", "STR8", "WND1", "WND2", "WND3", "WND4", "WND5", "WND6", "WND7", "WND8",
+   "MALA", "MALO", "MALU", "MAL[", "MALE", "MALI", "MAL\\", "MAL]", "FEMA", "FEMO", "FEMU", "FEM[", "FEME", "FEMI", "FEM\\", "FEM]"};
+static int syn_list(int m, int id, const char *const **names) {
+   if (m == MT_SID && id == P_SYN + 3) { *names = sid_wave; return 5; }
+   if (m == MT_SID && id == P_SYN + 4) { *names = sid_mod; return 4; }
+   if (m == MT_SID && id == P_SYN + 5) { *names = sid_msrc; return 2; }
+   if (m == MT_WAVE && id == P_SYN + 0) { *names = dpro_wave; return 32; }
+   if (m == MT_WAVE && id == P_SYN + 4) { *names = dpro_sync; return 3; }
+   if ((m == MT_DDRW && (id == P_SYN + 0 || id == P_SYN + 2)) || (m == MT_DENS && id == P_SYN + 3)) { *names = dpro_bank; return 64; }
+   return 0;
+}
 /* VO-6's CONS: one of its 21 by the knob (mv_index), named as the unit names them. */
 static const char *const vo6_cons[21] = {"-", "B", "D", "F", "G", "H", "J", "K", "L", "M", "N", "P", "R", "RR", "S", "SJ", "T", "TJ", "TH", "V", "Z"};
 static bool is_cons(int m, int id) { return m == MT_VO6 && id == P_SYN + MV_CONS; }
@@ -1490,6 +1520,11 @@ static void text_for(const Plugin *s, int id, double v, double by, char *out, ui
       else if (ms_ens_steps[st].semi) snprintf(out, cap, "%+d st", ms_ens_steps[st].semi);
       else snprintf(out, cap, "OFF");
    } else if (is_onoff(m, id)) snprintf(out, cap, "%s", knob_word(v) >= 0x400000 ? "ON" : "OFF");
+   else if (syn_list(m, id, &(const char *const *){NULL})) {
+      const char *const *names;
+      const int n = syn_list(m, id, &names);
+      snprintf(out, cap, "%s", names[(int)(((int64_t)knob_word(v) * n) >> 23)]);
+   }
    else if (is_cons(m, id)) snprintf(out, cap, "%s", vo6_cons[mv_index(knob_word(v))]);
    else if (is_listed(m, id)) ratio_text(out, cap, mf_ratio_of(knob_word(v)) / 1048576.0, true);
    else if (is_dyn_ratio(m, id)) {
@@ -1576,6 +1611,11 @@ static bool value_of(const Plugin *s, int id, const char *text, double by, doubl
    if (is_onoff(m, id)) {
       if (!strcasecmp(text, "on")) { *v = 127; return true; }
       if (!strcasecmp(text, "off")) { *v = 0; return true; }
+   }
+   {   /* a list's entry: the first knob value of it */
+      const char *const *names = NULL;
+      const int n = syn_list(m, id, &names), i = n ? match(text, names, n) : -1;
+      if (i >= 0) { *v = (128 * i + n - 1) / n; return true; }
    }
    if (is_cons(m, id)) {   /* the first knob value of that consonant */
       const int i = match(text, vo6_cons, 21);
@@ -2228,6 +2268,10 @@ static const clap_plugin_gui_t gui_ext = {
 
 /* ---- factory and entry ----------------------------------------------------- */
 
+#ifdef MT_CHECK
+/* The lab's harnesses put the firmware's own interpolator table here, to compare the rest of DDRW and DENS bit for bit. */
+void mt_check_fir(const int32_t t[10][32]) { mt_tables(); memcpy(dp_fir, t, sizeof dp_fir); }
+#endif
 static uint32_t factory_count(const clap_plugin_factory_t *f) { (void)f; return MT_MACHINES + 1; }
 static const clap_plugin_descriptor_t *factory_desc(const clap_plugin_factory_t *f, uint32_t i) {
    (void)f;

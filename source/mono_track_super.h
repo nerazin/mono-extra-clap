@@ -204,11 +204,11 @@ static uint32_t su_route(const Super *u, int t) {
  * parameters and SAVE the parameters into one. What a kit holds that Mono Super has no parameter for (its name, the
  * MIDI tracks' page, TIMING, MULTI MODE's two sequencer modes) stays in the image the parameters came from and goes
  * back out with them: a byte is written only when its parameter no longer says what the byte says.
- * A track whose machine is not built here (GND GND, SID 6581, the four DigiPRO ones) loads empty: GND SIN at level 0,
+ * A track whose machine is not built here (GND GND) loads empty: GND SIN at level 0,
  * with the kit's other pages. Saved untouched, it is the kit's machine again.
  * Not as the unit: a loaded kit's values move at once, through the knobs' slew, where the unit holds each track's
  * back until its next note; MULTI ENV is one for the six (track 1's is taken, all six written). */
-static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11};   /* the unit's numbers */
+static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11, 3, 6, 7, 32, 33};   /* the unit's numbers */
 /* A new kit, as the unit makes it (0x24333a). */
 static void su_kit_new(uint8_t *b) {
    static const uint8_t page[9][8] = {{0, 0, 0, 0, 0, 0, 0, 64}, {0, 0, 64, 64, 64, 64, 64, 0}, {0, 127, 0, 0, 0, 32, 64, 64}, {64, 64, 0, 64, 64, 28, 0, 127},
@@ -847,6 +847,10 @@ static void su_block(Super *u) {
       memcpy(v->track.ext, u->ext, sizeof u->ext);
       (t < MK_TRACKS ? u->six.b.track : u->six.a.track)[t % MK_TRACKS] = &v->track;
    }
+   /* Mono Extra: a kernel's first track is sent the other kernel's last track's pitch (the OS peeks its X:$701), which SID's and
+    * WAVE's PRCH follow there: track 1 hears track 6, track 4 track 3. Taken a block late; the OS's own timing is not traced. */
+   w[0][39] = u->six.a.track[MK_TRACKS - 1]->pitch;
+   w[MK_TRACKS][39] = u->six.b.track[MK_TRACKS - 1]->pitch;
    m6_block(&u->six, (const int32_t (*)[MT_WORDS])w, u->adc, bus);
 #ifdef MT_CHECK
    if (mt_super_hook) mt_super_hook((const int32_t (*)[MT_WORDS])w, u->adc, (const int32_t (*)[MK_BUS])bus);

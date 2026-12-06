@@ -57,9 +57,9 @@
 #define N 88200
 enum { SYN = 0, AMP = 8, FILT = 16, EFX = 24, DTIM = 27, LFO = 32, LEVEL = 56, LPKEY, HPKEY, BEND, MTUNE, POLY, TRIG_SYN, TRIG_FILT, TRIG_LFO, LOCK_END, ASSIGN,   /* ASSIGN: VEL 1, VEL 2, KEY 1, KEY 2, each PAGE DEST ADD */
        BANK = ASSIGN + 12, PAT_NOW, NUMBER };
-#define MACHINES 16
+#define MACHINES 21
 static const char *const ids[MACHINES] = {"sin", "nois", "saw", "puls", "ens", "fmstat", "fmpar", "fmdyn",
-   "thru", "reverb", "chorus", "dynamix", "ringmod", "phaser", "flanger", "vo6"};
+   "thru", "reverb", "chorus", "dynamix", "ringmod", "phaser", "flanger", "vo6", "sid", "wave", "bbox", "ddrw", "dens"};
 #define FX0 8   /* the first FX machine */
 #define FX1 15  /* one past the last */
 #define IS_FX(m) ((m) >= FX0 && (m) < FX1)
@@ -423,7 +423,7 @@ int main(int argc, char **argv) {
    const clap_plugin_entry_t *entry = dlsym(lib, "clap_entry");
    CHECK(entry && entry->init(path), "entry");
    factory = entry->get_factory("works.reconstruction.monoextra.tracks");
-   CHECK(factory && factory->get_plugin_count(factory) == MACHINES + 1, "sixteen machines and SUPER (tests/super_test.c)");
+   CHECK(factory && factory->get_plugin_count(factory) == MACHINES + 1, "twenty-one machines and SUPER (tests/super_test.c)");
 
    static const char *const pages[8] = {"SYN", "AMP", "FILT", "EFX", "LFO1", "LFO2", "LFO3", "TRACK"};
    for (int m = 0; m < MACHINES; ++m) {
@@ -774,7 +774,7 @@ int main(int argc, char **argv) {
             const clap_plugin_params_t *pe = e->get_extension(e, CLAP_EXT_PARAMS);
             for (int id = 0; id < LFO; ++id) {
                CHECK(pe->value_to_text(e, id, 20, t, sizeof t), "text");
-               const bool ens = m == 4 && id < 3;
+               const bool ens = (m == 4 || m == 20) && id < 3;   /* the intervals of ENS and of DENS */
                for (int k = 0; k <= 1270 && !ens && id != DTIM && (id < 8 || m == 0); ++k) {   /* three digits, also where they round up */
                   static const char *const four[] = {"(10.00 ", "(100.0 m", "(100.0 H", "(1000 m", "(1000 H", "(10.00:"};
                   char u[CLAP_NAME_SIZE];
@@ -784,8 +784,9 @@ int main(int argc, char **argv) {
                   for (int n = 0; n < 6; ++n) CHECK(!strstr(u, four[n]), "machine %d knob %d: '%s'", m, id, u);
                }
                const bool page = id >= AMP && id != AMP + 6 && id != FILT + 2 && id != FILT + 3;   /* all but PAN, HPQ, LPQ */
+               static const uint8_t late[6] = {0x80, 0x80, 0x80, 0, 0x80, 0xe0};   /* VO-6, SID, WAVE, BBOX, DDRW: TUNE alone; DENS: CHRL, CHRW and TUNE */
                static const uint8_t synth[8] = {0x80, 0x03, 0xf7, 0xbf, 0xf8, 0xee, 0xea, 0xee};   /* all but STON, PWRS, the ratios and intervals, UNIX on SAW, SUB on PULS */
-               CHECK(ens || !strchr(t, '(') == !(page || (IS_FX(m) && id < 8 && has[m - FX0][id]) || (!IS_FX(m) && id < 8 && (m == 15 ? 0x80 : synth[m]) >> id & 1)), "machine %d knob %d: '%s'", m, id, t);
+               CHECK(ens || !strchr(t, '(') == !(page || (IS_FX(m) && id < 8 && has[m - FX0][id]) || (!IS_FX(m) && id < 8 && (m >= 15 ? late[m - 15] : synth[m]) >> id & 1)), "machine %d knob %d: '%s'", m, id, t);
             }
             e->destroy(e);
          }

@@ -237,13 +237,31 @@ static bool gr_button(Extra *x, int b, bool down) {
    return true;
 }
 /* A DATA ENTRY knob with a trig held (0x2103be): the held step's lock; a step with no trig becomes a trigless one. */
+/* How many entries each machine's SYN knobs have where the unit shows a list (0: a number), from the OS's machine records
+ * (0x257fce + 0xb0 x place, +0x42), in mono_track.h's order. */
+static const uint8_t mx_list_n[MT_MACHINES][8] = {
+   {0}, {0, 0, 2}, {0}, {0, 0, 0, 0, 0, 0, 2}, {33, 33, 33}, {24, 0, 0, 0, 24}, {24, 0, 24, 0, 24}, {0},   /* SIN, NOIS, SAW, PULS, ENS, STAT, PAR, DYN */
+   {0}, {0}, {0}, {0}, {0}, {0}, {0},                                                                     /* the FX machines */
+   {0, 0, 2, 0, 21}, {0, 0, 2, 5, 4, 2}, {32, 0, 0, 2, 3}, {0}, {64, 0, 64}, {33, 33, 33, 64}};           /* VO-6, SID, WAVE, BBOX, DDRW, DENS */
+/* A knob turned by clicks from `was`: its new value. A number goes a click at a time. A list goes an entry every four
+ * clicks (the clicks short of that are kept) and is left on the middle of its entry, floor(128 k / n) + floor(64 / n):
+ * measured on the unit for lists of 2, 4, 5, 33 and 64. */
+static int mx_turned(Extra *x, int t, int id, int was, int clicks) {
+   const int n = id < P_AMP ? mx_list_n[mx_tr(x, t)->machine][id] : 0;
+   if (!n) return (int)clamp(was + clicks, lo_of(id), hi_of(id));
+   int8_t *acc = &x->list_acc[t][id];
+   const int all = *acc + clicks, steps = all / 4;
+   *acc = (int8_t)(all - 4 * steps);
+   const int e = (int)clamp(((was * n) >> 7) + steps, 0, n - 1);
+   return 128 * e / n + 64 / n;
+}
 static void gr_turn(Extra *x, int k, int clicks, int s) {
    MtPattern *q = gr_pat(x);
    const Plugin *p = mx_tr(x, x->track);
    const int id = mx_param(x->page, k);
    if (hidden(p->machine, id)) return;
    const int was = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed);
-   const int v = (int)clamp((was >= 0 ? was : lrint(value(p, id))) + clicks, lo_of(id), hi_of(id));
+   const int v = mx_turned(x, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks);   /* a list's lock is taken to turn as the list does */
    x->drop = 0;   /* the held trigs stay (0x21a326) */
    if (!gr_lock(x, id, s, v)) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
    if (!(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);

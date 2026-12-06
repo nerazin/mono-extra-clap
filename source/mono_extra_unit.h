@@ -56,6 +56,7 @@ typedef struct Extra {
    bool song;                         /* song mode */
    int win[MX_WINDOWS], nwin;         /* the windows open over the main screen, the last on top */
    double popup_until;                /* when a window that only shows something goes */
+   int8_t list_acc[6][8];             /* a list knob's clicks toward its next entry, by track and SYN knob */
    double shown_until[8];             /* how long each DATA ENTRY knob's value is written under its dial */
    int8_t trig_key[16], trig_track[16];   /* the note each held TRIG key plays and on which track, -1 none */
    /* GRID RECORDING (mono_extra_grid.h) */

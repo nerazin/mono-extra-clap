@@ -1,0 +1,13 @@
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap DOWN
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+echo kit
+ram 700033 0x2af
+tap NO
+tap NO

@@ -38,11 +38,14 @@
 #include "cores/mono_ringmod.h"
 #include "cores/mono_chorus.h"
 #include "cores/mono_vo6.h"
+#include "cores/mono_dpro.h"   /* Mono Extra: SID and the DigiPRO machines (with cores/mono_sid.h) */
 
 #define MT_FRAMES 16
 
 enum { MT_SIN, MT_NOIS, MT_SAW, MT_PULS, MT_ENS, MT_STAT, MT_PAR, MT_DYN,
-       MT_THRU, MT_REVERB, MT_CHORUS, MT_DYNAMIX, MT_RINGMOD, MT_PHASER, MT_FLANGER, MT_VO6, MT_MACHINES };
+       MT_THRU, MT_REVERB, MT_CHORUS, MT_DYNAMIX, MT_RINGMOD, MT_PHASER, MT_FLANGER, MT_VO6,
+       MT_SID, MT_WAVE, MT_BBOX, MT_DDRW, MT_DENS, MT_MACHINES };
+#define MT_KNOBS_INIT(m) ((m) == MT_VO6 || (m) == MT_DDRW)   /* a synth machine whose init routine reads its knobs */
 #define MT_FX(m) ((m) >= MT_THRU && (m) <= MT_FLANGER)   /* an FX machine: it processes the track's input */
 
 /* The block words a track uses (Monomachine main CPU -> DSP). */
@@ -63,8 +66,9 @@ enum {
  * X:$50b (the headroom in front of the clipper) and whether it is mono (X:$50f
  * set: the right EQ and filter are skipped and AMP takes the left for both). */
 static const int32_t mt_headroom[MT_MACHINES] = {0x200000, 0x200000, 0x0a05bc, 0x19999a, 0x280000, 0x200000, 0x200000, 0x200000,
-   0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x19999a};
-static const uint8_t mt_stereo[MT_MACHINES] = {0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0};
+   0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x19999a,
+   0x200000, DP_WAVE_LEVEL, 0x200000, 0x200000, DP_DENS_LEVEL};   /* SID, BBOX and DDRW leave the kernel's own $20 */
+static const uint8_t mt_stereo[MT_MACHINES] = {0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0};
 
 typedef struct {
    int machine;
@@ -78,6 +82,13 @@ typedef struct {
    MonoRingmod ringmod;
    MonoChorus chorus;
    MonoVo6 vo6;
+   MonoSid sid;
+   MonoWave wave;
+   MonoBbox bbox;
+   MonoDdrw ddrw;
+   MonoDens dens;               /* its chorus is ENS's, in sw */
+   int32_t pitch;               /* the pitch index of the last block, X:(r6-$27): the next track's SID or WAVE can follow it */
+   int32_t neighbour;           /* X:(r6-1), the track before's pitch index in this block; 0 on a kernel's first track and on a track alone */
    int init;                    /* an FX machine's init routine is still to run (it reads the SYN words) */
    int32_t in[2][MT_FRAMES];    /* an FX machine's input for the next block, and RINGMOD's EXT */
    int32_t ext[2][MT_FRAMES];
@@ -97,13 +108,25 @@ static int32_t mt_fdecay[129];  /* the filter envelope's fall per block (Y:$141a
 
 static void mt_tables(void) {
    mc_tables(); md_tables(); sr_tables(); mf_tables(); ms_tables(); mg_tables();
-   mp_tables(); mfl_tables(); mx_tables(); mr_tables(); mq_tables(); mh_tables(); mv_tables();
+   mp_tables(); mfl_tables(); mx_tables(); mr_tables(); mq_tables(); mh_tables(); mv_tables(); dp_tables();
    for (int k = 0; k < 127; ++k) {   /* 1/64 x e^(-c k), to six decimals */
       const int64_t micro = (int64_t)floor(15625.0 * exp(-0.05647235686528125 * k) + 0.5);
       mt_fdecay[k] = (int32_t)((micro * 8388608 + 500000) / 1000000);
    }
    mt_fdecay[127] = 0;
    mt_fdecay[128] = 0x4000;
+}
+
+/* The init routines of SID, WAVE, BBOX and DENS (DDRW's waits for its knobs). They set only some of their words: the
+ * rest are whatever the track's memory held, here what the machine itself left there last, or zeros. */
+static void mt_dpro_init(MonoTrack *t) {
+   switch (t->machine) {
+   case MT_SID: sid_init(&t->sid); break;
+   case MT_WAVE: dw_init(&t->wave); break;
+   case MT_BBOX: db_init(&t->bbox); break;
+   case MT_DENS: de_init(&t->dens); ms_init(&t->sw, MS_ENS); break;   /* the chorus's words as ENS's init sets them */
+   default: break;
+   }
 }
 
 /* A machine just assigned, its note at `word`. */
@@ -115,7 +138,8 @@ static void mt_reset(MonoTrack *t, int machine, int32_t word) {
    sr_reset(&t->srr);
    mf_pitch_reset(&t->glide, word);
    mf_pitch_reset(&t->trn, 0);
-   if (MT_FX(machine) || machine == MT_VO6) t->init = 1;   /* VO-6's init reads its knobs too */
+   if (MT_FX(machine) || MT_KNOBS_INIT(machine)) t->init = 1;   /* VO-6's and DDRW's inits read their knobs too */
+   else if (machine >= MT_SID) mt_dpro_init(t);
    else if (machine >= MT_STAT) mf_init(&t->fm, machine - MT_STAT);
    else if (machine >= MT_SAW) ms_init(&t->sw, machine - MT_SAW);
    else mg_init(&t->gnd, machine);
@@ -129,9 +153,10 @@ static void mt_reset(MonoTrack *t, int machine, int32_t word) {
 static void mt_assign(MonoTrack *t, int machine, int32_t word) {
    t->machine = machine;
    t->glide.now = mc_w(word) + (t->glide.now & 0xffffff);   /* X:(r6-$20) alone: the low word stays */
-   t->init = MT_FX(machine) || machine == MT_VO6;
+   t->init = MT_FX(machine) || MT_KNOBS_INIT(machine);
    if (t->init) return;
-   if (machine >= MT_STAT) mf_init(&t->fm, machine - MT_STAT);
+   if (machine >= MT_SID) mt_dpro_init(t);
+   else if (machine >= MT_STAT) mf_init(&t->fm, machine - MT_STAT);
    else if (machine >= MT_SAW) ms_init(&t->sw, machine - MT_SAW);
    else mg_init(&t->gnd, machine);
 }
@@ -303,12 +328,21 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
    const int32_t tune = w[W_ROUTE] & 0x18 ? 0x400000 : syn[7];
    const int32_t pitch = mf_pitch(&t->glide, &t->trn, w[W_PITCH], tune, w[W_PORT], w[W_TICK], w[W_PMOD], w[W_MTUNE], w[W_TRN], w[W_MPORT]);
 
+   t->pitch = pitch;
+
    /* the machine */
    int32_t x[2][MT_FRAMES];
    if (MT_FX(m)) mt_fx(t, syn, pitch, x);
    else if (m == MT_VO6) {
       if (t->init) { mv_init(&t->vo6, syn); t->init = 0; }
       mv_block(&t->vo6, syn, ms_freq(pitch), t->amp.level, trig, x[0]);
+   }
+   else if (m >= MT_SID) switch (m) {   /* the trig routine first (P:$ff), then the audio routine */
+   case MT_SID: if (trig) sid_trig(&t->sid, syn); sid_block(&t->sid, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;
+   case MT_WAVE: if (trig) dw_trig(&t->wave, syn); dw_block(&t->wave, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;
+   case MT_BBOX: if (trig) db_trig(&t->bbox, syn, w[W_PITCH]); db_block(&t->bbox, syn, w[W_PMOD], x[0]); break;   /* its own pitch: the note at the trig, and word 30 */
+   case MT_DDRW: if (t->init) { dd_init(&t->ddrw, syn); t->init = 0; } dd_block(&t->ddrw, syn, ms_freq(pitch), w[W_TICK], x[0]); break;
+   default: de_block(&t->dens, syn, ms_freq(pitch), x[0]); break;
    }
    else if (m >= MT_STAT) mf_block(&t->fm, syn, pitch, trig, x[0]);
    else if (m >= MT_SAW) ms_block(&t->sw, syn, pitch, trig, x[0]);
@@ -320,6 +354,7 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
    int32_t hp, lp, low[2][MT_FRAMES];
    const int32_t *l6d = NULL, *lad = NULL;
    if (MT_FX(m)) mt_fx_low(t, &l6d, &lad);
+   if (m == MT_SID) l6d = t->sid.y6d;   /* SID's samples lie over Y:$6d.. */
    mt_positions(w, t->fenv, pitch, &hp, &lp);
    mt_filter(t, w, hp, lp, x, low, l6d, lad);
 
@@ -331,7 +366,7 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
 
    /* SRR, then ENS's chorus (its hook, P:$97c) */
    sr_srr(&t->srr, w[W_SRR], y);
-   if (m == MT_ENS) {
+   if (m == MT_ENS || m == MT_DENS) {
       int32_t pan[2];
       ms_pan(w[W_PAN], pan);
       ms_chorus(&t->sw, syn, pan, y);

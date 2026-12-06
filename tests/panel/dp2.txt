@@ -1,0 +1,58 @@
+tap KIT
+tap DOWN
+tap YES
+tap DOWN
+tap DOWN
+tap YES
+tap NO
+tap NO
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D 1
+enc E 1
+enc F 1
+enc C 1
+ram 700039 8
+enc D -1
+enc E -1
+enc F -1
+enc C -1
+ram 700039 8
+enc D -1
+enc E -1
+enc F -1
+enc C -1
+ram 700039 8
+enc D -1
+enc E -1
+enc F -1
+enc C -1
+ram 700039 8
+enc D 3
+ram 700039 8
+enc D -2
+ram 700039 8
