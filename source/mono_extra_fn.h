@@ -341,7 +341,9 @@ static void menv_draw(Extra *x, uint8_t *l) {
    }
    xf_text(l, 31, 36, "MULTI", XF_FONT_BOLD, 1);
    xf_text(l, 31, 45, "ENV", XF_FONT_BOLD, 1);
+   xg_begin(l, XG_ICON, 54, 45, 25, 8, XJ_ENVELOPE);
    xf_line(l, 54, 52, 60, 46, 1); xf_line(l, 60, 46, 66, 50, 1); xf_line(l, 66, 50, 78, 52, 1);   /* an envelope's shape */
+   xg_end();
 }
 static bool menv_button(Extra *x, int b, bool down) {
    if (b != XB_NO) return false;

@@ -373,6 +373,14 @@ static void mx_precise_text(const Plugin *s, int id, double v, char *out, size_t
    }
    snprintf(out, cap, "%s", unit);
 }
+/* A SID or DigiPRO list knob, or a switch: its entry and how many there are (0 if neither). */
+static int mx_syn_switch(const Plugin *s, int id, double v, int *entry) {
+   if (id >= P_AMP || s->machine < MT_SID) return 0;
+   const int n = syn_list(s->machine, id, &(const char *const *){NULL});
+   if (n) { *entry = (int)(((int64_t)knob_word(v) * n) >> 23); return n; }
+   if (is_onoff(s->machine, id)) { *entry = knob_word(v) >= 0x400000; return 2; }
+   return 0;
+}
 static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const Plugin *s = mx_tr(x, x->track);
    XGCell *c = xg_on && xg_lcd == l ? &xg_on->cell[k] : NULL;   /* the editor's copy */
@@ -400,14 +408,15 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
       snprintf(c->name, sizeof c->name, "%s", last ? last + 1 : name);
       snprintf(c->number, sizeof c->number, "%s", text);
       mx_precise_text(s, id, v, c->precise, sizeof c->precise);
+      int entry = 0, n;
       if (field >= 0 && field != L_SPD && field != L_INTL && field != L_DPTH) {
          c->kind = XGC_LIST;
          c->picture = field == L_PAGE || field == L_DEST ? XG_SHEET : field == L_WAVE ? XG_WAVE : XG_BALL;
-         c->pic_arg = (uint8_t)(field == L_DEST ? 1 : field == L_PAGE ? 0 : field == L_MULT ? 0 : (int)lrint(v));
-      } else if (id < P_AMP && s->machine >= MT_SID && (syn_list(s->machine, id, &(const char *const *){NULL}) || is_onoff(s->machine, id))) {
+         c->pic_arg = (uint8_t)(field == L_DEST ? 1 : field == L_PAGE ? 0 : field == L_WAVE ? (int)lrint(v) : xd_switch_at((int)lrint(v), lfo_size[field]));
+      } else if ((n = mx_syn_switch(s, id, v, &entry))) {
          c->kind = XGC_LIST;
-         c->picture = XG_BALL;
-         c->pic_arg = 3;
+         c->picture = n > 7 ? XG_SHEET : XG_BALL;
+         c->pic_arg = (uint8_t)(n > 7 ? 1 : xd_switch_at(entry, n) | (n == 2 ? XG_BALL_01 : 0) | (n == 3 ? XG_BALL_TICK : 0));
       }
    }
    if (x->song) {   /* SONG MODE: the value as a number, the song's panel taking the dials' room */
@@ -419,13 +428,15 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
       const int n = (int)lrint(v);
       if (field == L_PAGE || field == L_DEST) xd_sheet(l, cx - 5, cy - 8, field == L_DEST);
       else if (field == L_WAVE) xd_wave(l, cx - 6, cy - 7, n);
-      else xd_ball(l, cx, cy - (k < 4 ? 3 : 2), field == L_MULT ? 0 : n);
+      else xd_switch(l, cx, cy - (k < 4 ? 3 : 2), n, lfo_size[field]);   /* TRIG's modes, MULT */
       xd_tiny_mid(l, 2 * cx, cy + (k < 4 ? 4 : 5), text, 1);
       return;
    }
-   if (id < P_AMP && s->machine >= MT_SID && (syn_list(s->machine, id, &(const char *const *){NULL}) || is_onoff(s->machine, id))) {
-      /* SID's and the DigiPRO machines' lists: a switch and the entry's name under it, where the unit has its picture of one */
-      xd_ball(l, cx, cy - (k < 4 ? 3 : 2), 3);
+   int entry, n;
+   if ((n = mx_syn_switch(s, id, v, &entry))) {
+      /* SID's and the DigiPRO machines' lists: the switch, or for the banks of waves a list's sheet, and the entry's name */
+      if (n > 7) xd_sheet(l, cx - 5, cy - (k < 4 ? 9 : 8), 1);
+      else xd_switch(l, cx, cy - (k < 4 ? 3 : 2), entry, n);
       xd_tiny_mid(l, 2 * cx, cy + (k < 4 ? 4 : 5), text, 1);
       if (lock >= 0) xf_invert(l, cx - 8, cy - 6, 17, k < 4 ? 19 : 16);
       return;

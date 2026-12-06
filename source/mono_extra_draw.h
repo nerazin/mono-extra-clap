@@ -21,7 +21,8 @@ enum {
    XG_DOTS,      /* a dotted line, from x, y to w, h (one of them the same) */
    XG_DIAL,      /* a knob's dial: middle x, y, a = its value x 100, 0 to 12700 */
    XG_RING,      /* the dial's circle alone, middle x, y */
-   XG_BALL,      /* a circle with a pattern, middle x, y; a: the pattern */
+   XG_BALL,      /* a list knob's disc with its slot, middle x, y; a: its place 0-6 (south-west, then 45 degrees on clockwise),
+                    + XG_BALL_01 its 0 and 1 written beside it, + XG_BALL_TICK a tick over it */
    XG_SHEET,     /* a list's picture, 11 square at x, y; a: a line picked out */
    XG_WAVE,      /* an LFO's wave, 13 x 9 at x, y; a: XL wave */
    XG_SIGN,      /* the transport's sign, 5 square at x, y; a: XS_ */
@@ -31,15 +32,20 @@ enum {
    XG_ROW,       /* a list's row, x, y the text's top left, w wide; a: 1 the entry in use, 2 the cursor on it; text */
    XG_TRI,       /* a filled triangle in x, y, w, h pointing a: 0 right, 1 left, 2 up, 3 down; +4 an outline */
    XG_INFINITY,  /* the sign of infinity, 9 x 4 at x, y */
+   XG_ICON,      /* a picture, in x, y, w, h; a: XJ_.. */
+   XG_TABS,      /* a strip of tabs, x, y, w, h */
+   XG_TAB,       /* a tab on it, x, y, w, h; a: 1 the one open; text */
    XG_MAIN,      /* the main screen, as XGraph.main and .cell say */
    XG_COUNT
 };
+enum { XG_BALL_01 = 8, XG_BALL_TICK = 16 };
+enum { XJ_LOAD, XJ_SAVE, XJ_MULTI, XJ_EDIT, XJ_ASSIGN, XJ_TRIG, XJ_CLEAR, XJ_VELOCITY, XJ_KEYS, XJ_ENVELOPE, XJ_CHIP };   /* XG_ICON's */
 enum { XI_LEVEL, XI_ARROWS, XI_FUNCTION, XI_TRIGS, XI_KNOBS };   /* XG_HELP's pictures: LEVEL, the arrows, FUNCTION, TRIG keys, DATA ENTRY */
 enum { XS_STOP, XS_PLAY, XS_PAUSE, XS_REC };                      /* XG_SIGN's */
 
 /* The LCD's fonts (mono_extra_font.h); then the tiny one a pixel further apart, and a pixel wider. */
 enum { XF_FONT_SMALL, XF_FONT_TINY, XF_FONT_BIG, XF_FONT_WIDE, XF_FONT_BOLD, XF_FONT_HUGE };
-enum { XG_FONT_LABEL = 16, XG_FONT_FAT };
+enum { XG_FONT_LABEL = 16, XG_FONT_FAT, XG_CENTRED = 0x40, XG_BOLD = 0x80 };   /* + XG_CENTRED: placed by its middle; + XG_BOLD: drawn twice a pixel apart */
 
 /* What a part of the screen is, for its colours. */
 enum {

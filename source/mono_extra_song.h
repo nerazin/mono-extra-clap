@@ -408,8 +408,12 @@ static void song_draw(Extra *x, uint8_t *l) {
    static const uint8_t at[4] = {14, 44, 72, 100}, icon[4] = {23, 52, 80, 107};
    xd_titled(l, 8, 16, 112, 34, "SONG");
    for (int i = 0; i < 4; ++i) {
-      if (i == 3) { xf_frame(l, icon[i] - 5, 24, 10, 13, 1); xf_fill(l, icon[i] + 2, 24, 3, 3, 0); xf_line(l, icon[i] + 1, 24, icon[i] + 4, 27, 1); }   /* CLR: an empty sheet */
-      else kit_icon(l, icon[i], 23, i == 2 ? 3 : i);
+      if (i == 3) {   /* CLR: an empty sheet */
+         xg_begin(l, XG_ICON, icon[i] - 8, 23, 16, 14, XJ_CLEAR | (i == x->sw_at) << 8);
+         xf_frame(l, icon[i] - 5, 24, 10, 13, 1); xf_fill(l, icon[i] + 2, 24, 3, 3, 0); xf_line(l, icon[i] + 1, 24, icon[i] + 4, 27, 1);
+         xg_end();
+      }
+      else kit_icon(l, icon[i], 23, i == 2 ? 3 : i, i == x->sw_at);
       if (i == x->sw_at) xf_fill(l, at[i] - 2, 40, xd_label_w(name[i]) + 4, 7, 1);
       xd_label(l, at[i], 41, name[i], i != x->sw_at);
    }
@@ -504,7 +508,13 @@ static void se_for_ever(uint8_t *l, int x0, int y) {   /* a LOOP with no count: 
    xf_pixel(l, x0 + 3, y + 2, 1); xf_pixel(l, x0 + 5, y + 2, 1);
    xg_end();
 }
-static void se_bold(uint8_t *l, int x0, int y, const char *s, int ink) { xd_tiny(l, x0, y, s, ink); xd_tiny(l, x0 + 1, y, s, ink); }
+static void se_bold(uint8_t *l, int x0, int y, const char *s, int ink) {
+   xd_tiny(l, x0, y, s, ink);
+   if (xg_on && xg_lcd == l && !xg_quiet && xg_on->n && xg_on->op[xg_on->n - 1].op == XG_TEXT) xg_on->op[xg_on->n - 1].font |= XG_BOLD;   /* the editor: one text, in bold */
+   ++xg_quiet;
+   xd_tiny(l, x0 + 1, y, s, ink);
+   --xg_quiet;
+}
 static void se_draw_row(Extra *x, uint8_t *l, int r, int y, bool cursor) {
    char t[16];
    const int p = sg_pat(x, r), col = cursor ? se_col(x) : -1;

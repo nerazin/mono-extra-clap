@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_4_0
+#define PanelView MonoExtraPanelView_0_4_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -154,6 +154,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    NSRect _liveFrame, _liveLast;
    int _liveSides, _liveEdges;
    BOOL _liveSeen, _liveShift, _liveMid, _scrollFlip;
+   double _turn[8];         /* where a list knob's disc on the screen is drawn turned to, easing to its place; -1 not yet */
+   char _turnOf[8][12];     /* the knob it was */
 }
 - (instancetype)initWithPlugin:(const clap_plugin_t *)p;
 - (void)takeKeys;
@@ -303,6 +305,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    if (!(self = [super initWithFrame:NSMakeRect(0, 0, MX_GUI_W, MX_GUI_H)])) return nil;
    _p = p;
    _mouseBtn = _dragKnob = _scrollKnob = -1;
+   for (int k = 0; k < 8; ++k) _turn[k] = -1;
    mx_gui_default_width();   /* for the size sign */
    mt_gui_read_settings();   /* and whether precise values are hidden */
    [self layout];
@@ -381,12 +384,6 @@ static void say(NSString *t, NSFont *f, NSColor *c, NSPoint at, int align) {   /
    const CGFloat w = align ? [t sizeWithAttributes:a].width : 0;
    [t drawAtPoint:NSMakePoint(at.x - w * align / 2, at.y - f.ascender) withAttributes:a];
 }
-/* the same, made smaller until it is no wider than room */
-static void sayIn(NSString *t, CGFloat size, NSFontWeight weight, NSColor *c, NSPoint at, CGFloat room) {
-   NSFont *f = mono(size, weight);
-   for (int i = 0; f && i < 6 && [t sizeWithAttributes:@{NSFontAttributeName: f}].width > room; ++i) f = mono(size *= 0.9, weight);
-   say(t, f, c, at, 1);
-}
 static NSString *str(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
 
 enum : unsigned { SCREEN = 0x0a0e12, TILE = 0x121920, TILE_OFF = 0x0d1217, CARD = 0x18202a, CARD_EDGE = 0x334050, INK = 0xdde5ee, ON = 0x07131b,
@@ -409,7 +406,7 @@ static unsigned familyColor(int m) {   /* GND, SWAVE, FM+, FX, VO, SID, DPRO */
 typedef struct { int cell, rows, wide; NSFontWeight weight; } Face;
 static Face faceOf(int font) {
    switch (font) {
-   case XF_FONT_TINY: return (Face){4, 5, 3, NSFontWeightSemibold};
+   case XF_FONT_TINY: return (Face){4, 5, 3, NSFontWeightMedium};
    case XG_FONT_LABEL: return (Face){5, 5, 3, NSFontWeightSemibold};
    case XG_FONT_FAT: return (Face){5, 5, 4, NSFontWeightBold};
    case XF_FONT_BIG: return (Face){12, 14, 10, NSFontWeightBold};
@@ -418,6 +415,14 @@ static Face faceOf(int font) {
    case XF_FONT_HUGE: return (Face){10, 9, 8, NSFontWeightHeavy};
    default: return (Face){6, 7, 5, NSFontWeightMedium};
    }
+}
+/* How tall a font's capitals are drawn: no wider than its cell lets them be, and a little lighter than the LCD's pixels,
+ * which the unit's small fonts fill to the edge. */
+static CGFloat faceSize(int font) {
+   const Face f = faceOf(font);
+   const int cell = font == XG_FONT_LABEL || font == XG_FONT_FAT ? 4 : f.cell;   /* a label's letters only stand further apart */
+   const CGFloat small = font == XF_FONT_TINY || font == XG_FONT_LABEL || font == XG_FONT_FAT || font == XF_FONT_SMALL ? 0.80 : 0.86;
+   return fmin(f.rows * S / 0.70, cell * S * small / 0.60);   /* SF Mono's capitals are 0.70 of its size, its glyphs 0.60 wide */
 }
 static NSString *glyphOf(unsigned char c, int font) {
    static NSString *const sym[] = {@"↑", @"↓", @"←", @"→", @"↕", @"♪", @"♯", @"♭", @"▶", @"‖", @"■", @"●", @"□", @"☒", @"█", @"▌", @"•", @"↻", @"•", @"M", @"∞", @"°"};
@@ -438,19 +443,34 @@ static void tri(NSRect r, int dir, NSColor *c, BOOL hollow) {   /* in r: 0 right
    if (hollow) { [c setStroke]; p.lineWidth = 1.2; [p stroke]; } else { [c setFill]; [p fill]; [c setStroke]; p.lineWidth = 0.8; [p stroke]; }
 }
 static void glyphs(const char *s, int font, double x, double y, NSColor *c) {
-   const Face f = faceOf(font);
-   NSFont *nf = mono(fmin(f.rows * S / 0.70, f.cell * S * 0.86 / 0.60), f.weight);   /* SF Mono's capitals are 0.70 of its size, its glyphs 0.60 wide */
+   const BOOL centred = (font & XG_CENTRED) != 0, bold = (font & XG_BOLD) != 0;
+   font &= ~(XG_CENTRED | XG_BOLD);
+   Face f = faceOf(font);
+   if (bold) { f.weight = NSFontWeightHeavy; x += 0.5; }   /* the unit doubles it a pixel to the right */
+   NSFont *nf = mono(faceSize(font), f.weight);
    if (!nf || !c) { textMissed = YES; return; }
    NSDictionary *a = @{NSFontAttributeName: nf, NSForegroundColorAttributeName: c};
+   if (font == XG_FONT_LABEL) {   /* a menu's label: the word set whole, a little apart, in the middle of where the unit spaces it */
+      NSString *w = str(s);
+      const size_t n = strlen(s);
+      const CGFloat plain = [w sizeWithAttributes:a].width, kern = n > 1 ? fmax(0, ((n * 5 - 2) * S * 0.86 - plain) / (n - 1)) : 0;   /* nearly as wide as the unit's */
+      NSDictionary *k = @{NSFontAttributeName: nf, NSForegroundColorAttributeName: c, NSKernAttributeName: @(kern)};
+      const CGFloat width = plain + kern * (n - 1);
+      const NSPoint b = pt(x + (strlen(s) * 5 - 2) / 2.0, y + f.rows / 2.0);
+      [w drawAtPoint:NSMakePoint(b.x - width / 2, b.y + nf.capHeight / 2 - nf.ascender) withAttributes:k];
+      return;
+   }
+   const int n = (int)strlen(s);
+   const double pitch = centred && font == XF_FONT_TINY ? f.cell * 0.9 : f.cell, from = x + (f.cell - pitch) * (n - 1) / 2.0;   /* centred tiny text a little closer, round its middle */
    for (int i = 0; s[i]; ++i) {
-      const double gx = x + i * f.cell;
+      const double gx = from + i * pitch;
       if ((unsigned char)s[i] == 0x7f) { tri(px(gx + 0.3, y + 0.2, 2.6, 4.6), 0, c, NO); continue; }   /* the arrow between a machine's family and name */
       if (s[i] == ' ') continue;
       NSString *g = glyphOf((unsigned char)s[i], font);
       if (!g) continue;
       const CGFloat w = [g sizeWithAttributes:a].width;
-      const NSPoint b = pt(gx + f.wide / 2.0, y + f.rows);
-      [g drawAtPoint:NSMakePoint(b.x - w / 2, b.y - nf.ascender) withAttributes:a];
+      const NSPoint b = pt(gx + f.wide / 2.0, y + f.rows / 2.0);   /* its capitals in the middle of the glyph's box, as frames and bars are drawn round it */
+      [g drawAtPoint:NSMakePoint(b.x - w / 2, b.y + nf.capHeight / 2 - nf.ascender) withAttributes:a];
    }
 }
 static void ringPath(CGContextRef g, NSPoint c, CGFloat r, double f0, double f1) {   /* f: 0 at seven o'clock to 1 at five */
@@ -498,25 +518,41 @@ static void waveShape(CGContextRef g, NSRect r, int wave, NSColor *c, CGFloat wi
    CGContextSetStrokeColorWithColor(g, c.CGColor);
    CGContextStrokePath(g);
 }
-static void ball(CGContextRef g, NSPoint c, CGFloat r, int pattern, NSColor *col) {   /* a circle with lines in it: TRIG's modes, MULT, a switch */
-   CGContextSetStrokeColorWithColor(g, col.CGColor);
-   CGContextSetLineWidth(g, 1.4);
-   CGContextStrokeEllipseInRect(g, CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r));
+/* A list knob's disc (XG_BALL): a groove across it with a dot at the end it points to, turned to place p, 0 to 6 and
+ * anything between while it turns: south-west, then 45 degrees on clockwise, as the unit draws it. A switch of two has its
+ * 0 and 1 written beside it, one of three a tick over it; both mark the ends of its travel. */
+static void disc(CGContextRef g, NSPoint c, CGFloat r, double place, int flags, NSColor *col, NSColor *face, NSColor *dot) {
    CGContextSaveGState(g);
-   CGContextAddEllipseInRect(g, CGRectMake(c.x - r + 2, c.y - r + 2, 2 * r - 4, 2 * r - 4));
-   CGContextClip(g);
-   CGContextSetLineWidth(g, 1.1);
-   CGContextBeginPath(g);
-   for (int i = -4; i <= 4; ++i) {
-      const CGFloat d = i * r / 3.2;
-      if (pattern == 0) { CGContextMoveToPoint(g, c.x + d - r, c.y + r); CGContextAddLineToPoint(g, c.x + d + r, c.y - r); }
-      else if (pattern == 1 && i == 0) { CGContextMoveToPoint(g, c.x, c.y - r); CGContextAddLineToPoint(g, c.x, c.y + r); }
-      else if (pattern == 2 && i == 0) { CGContextMoveToPoint(g, c.x - r, c.y); CGContextAddLineToPoint(g, c.x + r, c.y); }
-      else if (pattern == 3 && !(i & 1)) { CGContextMoveToPoint(g, c.x - r, c.y + d); CGContextAddLineToPoint(g, c.x + r, c.y + d); }
-      else if (pattern == 4 && !(i & 1)) { CGContextMoveToPoint(g, c.x - r, c.y + d); CGContextAddLineToPoint(g, c.x, c.y + d); }
-   }
+   CGContextSetFillColorWithColor(g, [col colorWithAlphaComponent:0.13].CGColor);
+   CGContextFillEllipseInRect(g, CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r));
+   CGContextSetStrokeColorWithColor(g, col.CGColor);
+   CGContextSetLineWidth(g, 1.5);
+   CGContextStrokeEllipseInRect(g, CGRectMake(c.x - r + 0.75, c.y - r + 0.75, 2 * r - 1.5, 2 * r - 1.5));
+   CGContextTranslateCTM(g, c.x, c.y);
+   CGContextRotateCTM(g, (135 + 45 * place) * M_PI / 180);   /* from pointing right, the way +x goes, to south-west at place 0 */
+   const CGFloat len = r * 0.72, half = r * 0.24;
+   CGPathRef groove = CGPathCreateWithRoundedRect(CGRectMake(-len, -half, 2 * len, 2 * half), half, half, NULL);
+   CGContextAddPath(g, groove);
+   CGContextSetFillColorWithColor(g, face.CGColor);
+   CGContextFillPath(g);
+   CGContextAddPath(g, groove);
+   CGContextSetLineWidth(g, 1.3);
    CGContextStrokePath(g);
+   CGPathRelease(groove);
+   CGContextSetFillColorWithColor(g, dot.CGColor);
+   CGContextFillEllipseInRect(g, CGRectMake(len - half * 1.55, -half * 0.75, half * 1.5, half * 1.5));
    CGContextRestoreGState(g);
+   if (flags & (XG_BALL_01 | XG_BALL_TICK)) {
+      const CGFloat ends = flags & XG_BALL_01 ? 1.25 : 1.05;   /* the travel's ends, low on either side */
+      CGContextSetFillColorWithColor(g, [col colorWithAlphaComponent:0.75].CGColor);
+      for (int i = -1; i <= 1; i += 2) CGContextFillEllipseInRect(g, CGRectMake(c.x + i * ends * r - 1.4, c.y + r * 0.98 - 1.4, 2.8, 2.8));
+   }
+   if (flags & XG_BALL_TICK) { CGContextSetFillColorWithColor(g, col.CGColor); CGContextFillRect(g, CGRectMake(c.x - 0.7, c.y - r * 1.48, 1.4, r * 0.34)); }
+   if (flags & XG_BALL_01) {
+      NSFont *f = mono(r * 0.56, NSFontWeightBold);
+      say(@"0", f, col, NSMakePoint(c.x - r * 1.36, c.y - r * 0.86), 1);
+      say(@"1", f, col, NSMakePoint(c.x + r * 1.36, c.y - r * 0.86), 1);
+   }
 }
 static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a list */
    strokeRound(NSInsetRect(r, 0.5, 0.5), 2.5, 1.3, c);
@@ -533,6 +569,125 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
    return (o->ink ^ flip) ? [self lit:L kind:kind flip:flip] : [self unlit:L kind:kind flip:flip];
 }
+/* The pictures the front end draws a pixel at a time, drawn here as lines: in r (the unit's picture's box), in c. */
+- (void)icon:(int)which in:(NSRect)r color:(NSColor *)c context:(CGContextRef)g {
+   const CGFloat u = r.size.height / 14;   /* a unit: the KIT menu's pictures are 16 x 14 pixels */
+   const CGFloat x0 = NSMinX(r), y0 = NSMinY(r);
+   CGPoint (^P)(double, double) = ^CGPoint(double x, double y) { return CGPointMake(x0 + x * u, y0 + y * u); };
+   CGContextSaveGState(g);
+   CGContextSetStrokeColorWithColor(g, c.CGColor);
+   CGContextSetFillColorWithColor(g, c.CGColor);
+   CGContextSetLineWidth(g, 1.6);
+   CGContextSetLineCap(g, kCGLineCapRound);
+   CGContextSetLineJoin(g, kCGLineJoinRound);
+   CGMutablePathRef path = CGPathCreateMutable();
+   void (^line)(double, double, double, double) = ^(double ax, double ay, double bx, double by) { CGPathMoveToPoint(path, NULL, P(ax, ay).x, P(ax, ay).y); CGPathAddLineToPoint(path, NULL, P(bx, by).x, P(bx, by).y); };
+   void (^box)(double, double, double, double, double) = ^(double x, double y, double w, double h, double rad) {
+      CGPathAddRoundedRect(path, NULL, CGRectMake(P(x, y).x, P(x, y).y, w * u, h * u), rad * u, rad * u);
+   };
+   switch (which) {
+   case XJ_LOAD: case XJ_SAVE: {   /* a tray, and an arrow into it or out of it */
+      CGPathMoveToPoint(path, NULL, P(2.5, 8.5).x, P(2.5, 8.5).y);
+      CGPathAddLineToPoint(path, NULL, P(2.5, 12).x, P(2.5, 12).y);
+      CGPathAddLineToPoint(path, NULL, P(13.5, 12).x, P(13.5, 12).y);
+      CGPathAddLineToPoint(path, NULL, P(13.5, 8.5).x, P(13.5, 8.5).y);
+      const BOOL in = which == XJ_LOAD;
+      line(8, 1.5, 8, 9.2);
+      line(5, in ? 6.4 : 4.5, 8, in ? 9.4 : 1.5);
+      line(11, in ? 6.4 : 4.5, 8, in ? 9.4 : 1.5);
+      break;
+   }
+   case XJ_MULTI:   /* three sheets, one behind another */
+      for (int i = 2; i >= 0; --i) {
+         CGMutablePathRef sh = CGPathCreateMutable();
+         CGPathAddRoundedRect(sh, NULL, CGRectMake(P(1.5 + 2.6 * i, 5.5 - 2.4 * i).x, P(1.5 + 2.6 * i, 5.5 - 2.4 * i).y, 8.6 * u, 7 * u), 1.4 * u, 1.4 * u);
+         CGContextAddPath(g, sh);
+         CGContextSetFillColorWithColor(g, C(CARD, 1).CGColor);
+         CGContextFillPath(g);
+         CGContextAddPath(g, sh);
+         CGContextSetStrokeColorWithColor(g, [c colorWithAlphaComponent:i == 0 ? 1 : i == 1 ? 0.7 : 0.45].CGColor);
+         CGContextStrokePath(g);
+         CGPathRelease(sh);
+      }
+      CGContextSetStrokeColorWithColor(g, c.CGColor);
+      break;
+   case XJ_EDIT:   /* a table */
+      box(2, 1.5, 12, 11, 1.8);
+      line(2, 4.6, 14, 4.6); line(2, 7.6, 14, 7.6); line(2, 10.4, 14, 10.4); line(5.8, 1.5, 5.8, 12.5);
+      break;
+   case XJ_ASSIGN: {   /* a knob, an arc of what it moves round it */
+      const CGPoint m = P(7, 7.5);
+      CGPathAddEllipseInRect(path, NULL, CGRectMake(m.x - 3.6 * u, m.y - 3.6 * u, 7.2 * u, 7.2 * u));
+      line(7, 7.5, 5.2, 5.3);
+      CGPathAddArc(path, NULL, m.x, m.y, 6 * u, (200) * M_PI / 180, (330) * M_PI / 180, false);
+      CGPathMoveToPoint(path, NULL, P(14.2, 3).x, P(14.2, 3).y);
+      CGPathAddLineToPoint(path, NULL, P(14.2, 6).x, P(14.2, 6).y);
+      line(12.7, 4.5, 15.7, 4.5);
+      line(12.7, 11, 15.7, 11);
+      break;
+   }
+   case XJ_TRIG:   /* a pulse */
+      CGPathMoveToPoint(path, NULL, P(1, 11.5).x, P(1, 11.5).y);
+      CGPathAddLineToPoint(path, NULL, P(5, 11.5).x, P(5, 11.5).y);
+      CGPathAddLineToPoint(path, NULL, P(5, 2.5).x, P(5, 2.5).y);
+      CGPathAddLineToPoint(path, NULL, P(11, 2.5).x, P(11, 2.5).y);
+      CGPathAddLineToPoint(path, NULL, P(11, 11.5).x, P(11, 11.5).y);
+      CGPathAddLineToPoint(path, NULL, P(15, 11.5).x, P(15, 11.5).y);
+      break;
+   case XJ_CLEAR:   /* an empty sheet, its corner turned */
+      CGPathMoveToPoint(path, NULL, P(4, 1.5).x, P(4, 1.5).y);
+      CGPathAddLineToPoint(path, NULL, P(9.5, 1.5).x, P(9.5, 1.5).y);
+      CGPathAddLineToPoint(path, NULL, P(12.5, 4.5).x, P(12.5, 4.5).y);
+      CGPathAddLineToPoint(path, NULL, P(12.5, 12.5).x, P(12.5, 12.5).y);
+      CGPathAddLineToPoint(path, NULL, P(4, 12.5).x, P(4, 12.5).y);
+      CGPathCloseSubpath(path);
+      line(9.5, 1.5, 9.5, 4.5); line(9.5, 4.5, 12.5, 4.5);
+      break;
+   case XJ_VELOCITY: {   /* a key struck: an arrow down onto it */
+      const CGFloat cx = NSMidX(r);
+      CGPathMoveToPoint(path, NULL, cx, y0 + 0.8 * u); CGPathAddLineToPoint(path, NULL, cx, y0 + 9.6 * u);
+      CGPathMoveToPoint(path, NULL, cx - 3 * u, y0 + 6.8 * u); CGPathAddLineToPoint(path, NULL, cx, y0 + 9.8 * u); CGPathAddLineToPoint(path, NULL, cx + 3 * u, y0 + 6.8 * u);
+      CGPathAddRoundedRect(path, NULL, CGRectMake(cx - 6 * u, y0 + 11.6 * u, 12 * u, 1.6 * u), 0.8 * u, 0.8 * u);
+      break;
+   }
+   case XJ_KEYS: {   /* a few keys of a keyboard */
+      const CGRect k = CGRectMake(NSMinX(r) + 1, y0 + 2 * u, r.size.width - 2, r.size.height - 3 * u);
+      CGPathAddRoundedRect(path, NULL, k, 2, 2);
+      for (int i = 1; i < 6; ++i) { const CGFloat x = k.origin.x + k.size.width * i / 6; CGPathMoveToPoint(path, NULL, x, k.origin.y + k.size.height * 0.55); CGPathAddLineToPoint(path, NULL, x, CGRectGetMaxY(k)); }
+      for (int i = 0; i < 6; ++i) if (i != 2) CGContextFillRect(g, CGRectMake(k.origin.x + k.size.width * (i + 0.68) / 6, k.origin.y, k.size.width * 0.64 / 6, k.size.height * 0.55));
+      break;
+   }
+   case XJ_ENVELOPE:   /* attack, decay, sustain, release */
+      CGPathMoveToPoint(path, NULL, NSMinX(r), NSMaxY(r) - 1);
+      CGPathAddLineToPoint(path, NULL, NSMinX(r) + r.size.width * 0.24, NSMinY(r) + 2);
+      CGPathAddLineToPoint(path, NULL, NSMinX(r) + r.size.width * 0.48, NSMinY(r) + r.size.height * 0.55);
+      CGPathAddLineToPoint(path, NULL, NSMinX(r) + r.size.width * 0.72, NSMinY(r) + r.size.height * 0.55);
+      CGPathAddLineToPoint(path, NULL, NSMaxX(r), NSMaxY(r) - 1);
+      break;
+   case XJ_CHIP: {   /* the unit's processor: a chip with its pins */
+      const CGRect k = CGRectInset(r, r.size.width * 0.2, r.size.height * 0.2);
+      CGPathAddRoundedRect(path, NULL, k, 4, 4);
+      for (int i = 0; i < 5; ++i) {
+         const CGFloat x = k.origin.x + k.size.width * (i + 0.5) / 5, y = k.origin.y + k.size.height * (i + 0.5) / 5;
+         CGPathMoveToPoint(path, NULL, x, k.origin.y); CGPathAddLineToPoint(path, NULL, x, NSMinY(r) + 2);
+         CGPathMoveToPoint(path, NULL, x, CGRectGetMaxY(k)); CGPathAddLineToPoint(path, NULL, x, NSMaxY(r) - 2);
+         CGPathMoveToPoint(path, NULL, k.origin.x, y); CGPathAddLineToPoint(path, NULL, NSMinX(r) + 2, y);
+         CGPathMoveToPoint(path, NULL, CGRectGetMaxX(k), y); CGPathAddLineToPoint(path, NULL, NSMaxX(r) - 2, y);
+      }
+      CGContextAddPath(g, path);
+      CGContextStrokePath(g);
+      CGPathRelease(path);
+      say(@"MX", mono(k.size.height * 0.36, NSFontWeightBold), c, NSMakePoint(CGRectGetMidX(k), CGRectGetMidY(k) + k.size.height * 0.13), 1);
+      CGContextRestoreGState(g);
+      return;
+   }
+   default: break;
+   }
+   CGContextAddPath(g, path);
+   CGContextStrokePath(g);
+   CGPathRelease(path);
+   CGContextRestoreGState(g);
+}
 - (void)paintOp:(const XGOp *)o flip:(int)flip context:(CGContextRef)g {
    const XGraph *G = &_panel.g;
    const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
@@ -541,7 +696,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    switch (o->op) {
    case XG_FILL:
       if (!e) { [[self unlit:L kind:1 flip:flip] setFill]; NSRectFill(px(o->x, o->y, o->w, o->h)); }
-      else if (o->w >= 2 && o->h >= 2) fillRound(px(o->x, o->y, o->w, o->h), fmin(S * 0.8, fmin(o->w, o->h) * S / 2), [self lit:L kind:1 flip:flip]);
+      else if (o->w >= 2 && o->h >= 2) fillRound(px(o->x, o->y, o->w, o->h), fmin(6, fmin(o->w, o->h) * S / 2), [self lit:L kind:1 flip:flip]);
       else if (o->w == 1 && o->h == 1) { [[self lit:L kind:2 flip:flip] setFill]; CGContextFillEllipseInRect(g, NSInsetRect(px(o->x, o->y, 1, 1), 0.5, 0.5)); }
       else fillRound(o->w == 1 ? NSInsetRect(px(o->x, o->y, 1, o->h), S * 0.22, 0) : NSInsetRect(px(o->x, o->y, o->w, 1), 0, S * 0.22), S * 0.28, [self lit:L kind:2 flip:flip]);
       break;
@@ -559,7 +714,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       CGContextStrokePath(g);
       break;
    }
-   case XG_TEXT: glyphs(t, o->font, o->x, o->y, [self ink:o kind:0 flip:flip]); break;
+   case XG_TEXT: glyphs(t, o->font, o->x, o->y, [self ink:o kind:0 flip:flip]); break;   /* font with XG_CENTRED */
    case XG_DOTS: {
       [C(flip ? L->on : L->line, flip ? 0.8 : 0.45) setFill];
       NSRectFill(o->y == o->h ? NSMakeRect(pt(o->x, 0).x, pt(0, o->y + 0.5).y - 0.5, (o->w - o->x + 1) * S, 1) : NSMakeRect(pt(o->x + 0.5, 0).x - 0.5, pt(0, o->y).y, 1, (o->h - o->y + 1) * S));
@@ -567,7 +722,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    }
    case XG_DIAL: gauge(g, pt(o->x + 0.5, o->y + 0.5), 4.6 * S, o->a / 12700.0, NO, C(flip ? L->on : TRACK, flip ? 0.5 : 1), C(flip ? L->on : L->surface, 1), C(flip ? L->on : VALUE, 1), 2.2); break;
    case XG_RING: { [C(flip ? L->on : L->ink, 1) setStroke]; NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(px(o->x - 5, o->y - 5, 11, 11), S * 0.5, S * 0.5)]; p.lineWidth = 1.4; [p stroke]; break; }
-   case XG_BALL: ball(g, pt(o->x + 0.5, o->y + 0.5), 5 * S, o->a, C(flip ? L->on : L->surface, 1)); break;
+   case XG_BALL: disc(g, pt(o->x + 0.5, o->y + 0.5), 5 * S, o->a & 7, o->a, C(flip ? L->on : L->surface, 1), C(flip ? L->hi : L->paper, 1), C(flip ? L->on : VALUE, 1)); break;
    case XG_SHEET: sheet(g, px(o->x, o->y, 11, 11), o->a != 0, C(flip ? L->on : L->surface, 1)); break;
    case XG_WAVE: waveShape(g, px(o->x + 0.5, o->y + 0.5, 12, 8), o->a, C(flip ? L->on : L->surface, 1), 1.8); break;
    case XG_SIGN: {
@@ -618,6 +773,22 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    }
    case XG_TRI: tri(px(o->x, o->y, o->w, o->h), o->a & 3, [self ink:o kind:2 flip:flip], (o->a & 4) != 0); break;
    case XG_INFINITY: say(@"∞", mono(S * 5.5, NSFontWeightBold), [self ink:o kind:2 flip:flip], pt(o->x + 4.5, o->y + 4.2), 1); break;
+   case XG_ICON: [self icon:o->a & 255 in:px(o->x, o->y, o->w, o->h) color:C(flip ? L->on : (o->a >> 8) ? L->surface : L->ink, 1) context:g]; break;
+   case XG_TABS: {   /* a strip under the title bar, the tabs on it */
+      const NSRect r = px(o->x, o->y, o->w, o->h);
+      [C(0x121820, 1) setFill];
+      NSRectFill(r);
+      [C(CARD_EDGE, 1) setFill];
+      NSRectFill(NSMakeRect(NSMinX(r), NSMaxY(r) - 1, r.size.width, 1));
+      break;
+   }
+   case XG_TAB: {
+      const NSRect r = NSInsetRect(px(o->x, o->y, o->w, o->h - 1), 0, 0.5);
+      if (o->a) fillRound(r, r.size.height / 2, C(L->surface, 1));
+      else strokeRound(r, r.size.height / 2, 1.2, C(0x3d4957, 1));
+      glyphs(t, XF_FONT_TINY, o->x + 3, o->y + 1, C(o->a ? L->on : SOFT, 1));   /* in the middle of the pill */
+      break;
+   }
    default: break;
    }
 }
@@ -653,38 +824,55 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
 /* ---- the main screen, painted from its values ---- */
 
 static NSString *patName(int p) { return [NSString stringWithFormat:@"%c%02d", 'A' + (p >> 4 & 7), (p & 15) + 1]; }
+/* Text with its capitals' middle at y (LCD pixels), its left, middle or right end at x (align 0, 1, 2). */
+static CGFloat sayAt(NSString *t, NSFont *f, NSColor *c, double x, double y, int align) {
+   if (!f) { textMissed = YES; return 0; }
+   const CGFloat w = [t sizeWithAttributes:@{NSFontAttributeName: f}].width;
+   say(t, f, c, NSMakePoint(pt(x, 0).x, pt(0, y).y + f.capHeight / 2), align);
+   return w;
+}
+/* the same in the middle, made smaller until it is no wider than room (pixels) */
+static void sayFit(NSString *t, CGFloat size, NSFontWeight weight, NSColor *c, double x, double y, double room) {
+   NSFont *f = mono(size, weight);
+   for (int i = 0; f && i < 6 && [t sizeWithAttributes:@{NSFontAttributeName: f}].width > room * S; ++i) f = mono(size *= 0.9, weight);
+   sayAt(t, f, c, x, y, 1);
+}
+/* The main screen's grid, in LCD pixels: a margin round it all, the left column, a gutter, four columns of tiles in two
+ * rows. Everything on the left lines up with the tiles' rows. */
+static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (128 - 1.2 - 47.4 - 3 * 0.8) / 4, kTileH = (64 - 2 * 1.2 - 0.8) / 2;
 - (void)paintMain:(CGContextRef)g {
    const XGMain *m = &_panel.g.main;
    if (!_panel.g.has_main) return;
-   NSColor *ink = C(INK, 1), *soft = C(SOFT, 1), *dim = C(0x3a4654, 1);
-   /* the tempo */
-   if (m->ext) say(@"EXT", rounded(S * 7.4, NSFontWeightBold), C(VALUE, 1), pt(2.5, 10.5), 0);
+   NSColor *soft = C(SOFT, 1), *dim = C(0x3a4654, 1);
+   const double top = kM, low = kM + kTileH + kGap, nameY = 3.8;   /* the rows' tops; where a row's small labels stand */
+   /* the tempo, its capitals' top level with the labels' */
+   NSFont *big = rounded(S * 8.6, NSFontWeightBold), *small = rounded(S * 4.6, NSFontWeightSemibold);
+   const double tempoY = top + 2.6 + big.capHeight / S / 2;
+   if (m->ext) sayAt(@"EXT", big, C(VALUE, 1), 2.4, tempoY, 0);
    else {
-      NSFont *big = rounded(S * 8.6, NSFontWeightBold), *small = rounded(S * 4.6, NSFontWeightSemibold);
-      NSString *n = [NSString stringWithFormat:@"%d", m->bpm];
-      say(n, big, C(VALUE, 1), pt(2.2, 10.5), 0);
-      const CGFloat w = [n sizeWithAttributes:@{NSFontAttributeName: big}].width;
-      say([NSString stringWithFormat:@".%d", m->tenth], small, soft, NSMakePoint(pt(2.2, 0).x + w + 1, pt(0, 10.5).y), 0);
+      const CGFloat w = sayAt([NSString stringWithFormat:@"%d", m->bpm], big, C(VALUE, 1), 2.4, tempoY, 0);
+      say([NSString stringWithFormat:@".%d", m->tenth], small, soft, NSMakePoint(pt(2.4, 0).x + w + 1, pt(0, tempoY).y + big.capHeight / 2), 0);
    }
-   say(@"BPM", mono(S * 2.6, NSFontWeightSemibold), dim, pt(2.6, 14.4), 0);
-   /* the pattern's pages, the one playing lit */
-   for (int i = 0; i < 4; ++i) {
-      const NSRect r = px(12.5 + 4.3 * i, 12.2, 3.4, 2.2);
-      const BOOL on = m->step_page == i;
-      fillRound(r, 2.4, on ? C(ACCENT, 1) : C(i < m->pages ? 0x3c4a59 : 0x1c242d, 1));
-   }
-   /* the track in focus, recording, the transport */
-   const NSRect trk = px(2, 19.3, 12.2, 6);
+   const double bpmY = tempoY + big.capHeight / S / 2 + 2.6;
+   sayAt(@"BPM", mono(S * 2.5, NSFontWeightSemibold), dim, 2.6, bpmY, 0);
+   for (int i = 0; i < 4; ++i)   /* the pattern's pages, the one playing lit */
+      fillRound(px(12.8 + 4.25 * i, bpmY - 1.1, 3.4, 2.2), 2.4 * S / 3, m->step_page == i ? C(ACCENT, 1) : C(i < m->pages ? 0x3c4a59 : 0x1c242d, 1));
+   /* the track in focus, recording, the transport: one row */
+   const double rowY = 22.4;
+   const NSRect trk = px(2.4, rowY - 3, 12, 6);
    fillRound(trk, 3 * S, C(m->poly ? 0xc4a3ff : 0x26313d, 1));
-   say(m->poly ? @"POLY" : [NSString stringWithFormat:@"T%d", m->track + 1], mono(S * 3, NSFontWeightBold), C(m->poly ? ON : VALUE, 1), pt(8.1, 23.9), 1);
-   if (m->rec) { [C(RECR, 1) setFill]; CGContextFillEllipseInRect(g, px(15.6, 19.8, 5, 5)); }
-   const NSRect sign = px(22.2, 19.3, 6, 6);
-   if (m->run == 1) tri(NSInsetRect(sign, 0.8, 0), 0, C(PLAYG, m->lit ? 1 : 0.4), NO);
-   else if (m->run == 2) { fillRound(NSMakeRect(NSMinX(sign) + 1.5, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, ink); fillRound(NSMakeRect(NSMaxX(sign) - 6, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, ink); }
-   else fillRound(NSInsetRect(sign, 1.5, 1.5), 2.5, C(0x6b7684, 1));
+   sayAt(m->poly ? @"POLY" : [NSString stringWithFormat:@"T%d", m->track + 1], mono(S * 3, NSFontWeightBold), C(m->poly ? ON : VALUE, 1), 8.4, rowY, 1);
+   if (m->rec) { [C(RECR, 1) setFill]; CGContextFillEllipseInRect(g, px(15.6, rowY - 2.5, 5, 5)); }
+   const NSRect sign = px(22.4, rowY - 3, 6, 6);
+   if (m->run == 1) tri(NSInsetRect(sign, 0.6, 0), 0, C(PLAYG, m->lit ? 1 : 0.4), NO);
+   else if (m->run == 2) { fillRound(NSMakeRect(NSMinX(sign) + 1.5, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); fillRound(NSMakeRect(NSMaxX(sign) - 6, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); }
+   else fillRound(NSInsetRect(sign, 1.2, 1.2), 2.5, C(0x6b7684, 1));
+   [dim setFill];
+   NSRectFill(NSMakeRect(pt(30.6, 0).x - 0.5, pt(0, top + 1.2).y, 1, (kTileH - 2.4) * S));
    /* the level of the track in focus */
-   say(@"LEV", mono(S * 2.6, NSFontWeightSemibold), soft, pt(38.5, 5.6), 1);
-   const NSRect meter = px(35.6, 8, 5.8, 22);
+   const double meterX = 35.6, meterW = 5.8, meterTop = top + 6.4, meterBot = top + kTileH - 1.6;
+   sayAt(@"LEV", mono(S * 2.6, NSFontWeightSemibold), soft, meterX + meterW / 2, top + nameY, 1);
+   const NSRect meter = px(meterX, meterTop, meterW, meterBot - meterTop);
    fillRound(meter, 4, C(0x161e26, 1));
    if (m->midi) {   /* MIDI SEQ mode: no level */
       CGContextSaveGState(g);
@@ -704,59 +892,65 @@ static NSString *patName(int p) { return [NSString stringWithFormat:@"%c%02d", '
       CGContextRestoreGState(g);
    }
    [C(0x2a3440, 1) setFill];
-   for (int i = 0; i <= 7; ++i) { NSRectFill(NSMakeRect(pt(33.3, 0).x, pt(0, 8 + 22 * i / 7.0).y - 0.5, S * 1.4, 1)); NSRectFill(NSMakeRect(pt(42.5, 0).x, pt(0, 8 + 22 * i / 7.0).y - 0.5, S * 1.4, 1)); }
-   [dim setFill];
-   NSRectFill(NSMakeRect(pt(30.5, 0).x, pt(0, 2).y, 1, 28 * S));
-   /* the kit */
-   const NSRect kit = px(1.5, 32.5, 44.5, 13);
+   for (int i = 0; i <= 7; ++i) {   /* ticks either side, from the meter's top to its bottom */
+      const CGFloat y = pt(0, meterTop + (meterBot - meterTop) * i / 7.0).y - 0.5;
+      NSRectFill(NSMakeRect(pt(meterX - 2.3, 0).x, y, S * 1.4, 1));
+      NSRectFill(NSMakeRect(pt(meterX + meterW + 0.9, 0).x, y, S * 1.4, 1));
+   }
+   /* the kit: a card level with the lower row of tiles */
+   const NSRect kit = px(kM, low, kLeftW, 13.4);
    fillRound(kit, 6, C(ACCENT, 0.13));
    strokeRound(kit, 6, 1, C(ACCENT, 0.35));
-   say([NSString stringWithFormat:@"KIT %02d", m->kit + 1], mono(S * 2.9, NSFontWeightBold), C(ACCENT, 1), pt(23.75, 37.6), 1);
-   sayIn(str(m->kit_name), S * 3.7, NSFontWeightSemibold, C(VALUE, 1), pt(23.75, 43.6), 42 * S);
+   NSFont *kf = mono(S * 2.9, NSFontWeightBold), *nf = mono(S * 3.7, NSFontWeightSemibold);
+   const double kitMid = low + 6.7, lines = (kf.capHeight + nf.capHeight) / S + 3.2;   /* two lines, their block in the card's middle */
+   sayAt([NSString stringWithFormat:@"KIT %02d", m->kit + 1], kf, C(ACCENT, 1), kM + kLeftW / 2, kitMid - lines / 2 + kf.capHeight / S / 2, 1);
+   sayFit(str(m->kit_name), S * 3.7, NSFontWeightSemibold, C(VALUE, 1), kM + kLeftW / 2, kitMid + lines / 2 - nf.capHeight / S / 2, kLeftW - 3);
    /* the pattern playing, and the one asked for or chained */
    NSFont *pf = rounded(S * 5.6, NSFontWeightBold);
-   const NSPoint base = pt(2.5, 53.4);
+   const double patY = 51.1;
    if (m->song_row) {
-      say(patName(m->now), pf, C(VALUE, 1), base, 0);
-      if (m->reps[0]) say(str(m->reps), mono(S * 3, NSFontWeightSemibold), soft, pt(30, 53.2), 0);
+      const CGFloat w = sayAt(patName(m->now), pf, C(VALUE, 1), 2.4, patY, 0);
+      if (m->reps[0]) sayAt(str(m->reps), mono(S * 3, NSFontWeightSemibold), soft, 2.4 + w / S + 2, patY, 0);
    } else if (m->chain >= 0 || m->next != m->now) {
-      say(patName(m->now), pf, C(VALUE, 1), base, 0);
-      const BOOL show = m->chain < 0 || m->run != 1 || m->lit;
-      if (show) {
-         say(m->chain >= 0 ? @"»" : @"→", rounded(S * 4.6, NSFontWeightBold), C(ACCENT, 1), pt(23.4, 53), 1);
-         say(patName(m->chain >= 0 ? m->chain : m->next), pf, C(ACCENT, 1), pt(27, 53.4), 0);
+      const CGFloat w = sayAt(patName(m->now), pf, C(VALUE, 1), 2.4, patY, 0);
+      if (m->chain < 0 || m->run != 1 || m->lit) {
+         const double arrow = 2.4 + w / S + 3;
+         sayAt(m->chain >= 0 ? @"»" : @"→", rounded(S * 4.4, NSFontWeightBold), C(ACCENT, 1), arrow, patY - 0.2, 1);
+         sayAt(patName(m->chain >= 0 ? m->chain : m->next), pf, C(ACCENT, 1), arrow + 3, patY, 0);
       }
    } else {
-      tri(px(2.5, 48.2, 3.2, 5), 0, C(ACCENT, 1), NO);
-      say(patName(m->now), pf, C(VALUE, 1), pt(7.5, 53.4), 0);
+      const double h = pf.capHeight / S;
+      tri(px(2.4, patY - h / 2, h * 0.72, h), 0, C(ACCENT, 1), NO);
+      sayAt(patName(m->now), pf, C(VALUE, 1), 2.4 + h * 0.72 + 1.8, patY, 0);
    }
-   /* the machine, in its family's colour */
-   const NSRect strip = px(1.5, 55.5, 44.5, 7.4);
-   fillRound(strip, 3.6 * S, C(m->midi ? kPage[7] : familyColor(m->machine_id), 0.92));
+   /* the machine, in its family's colour, on the screen's bottom line */
+   const NSRect strip = px(kM, 64 - kM - 7.4, kLeftW, 7.4);
+   fillRound(strip, 3.7 * S, C(m->midi ? kPage[7] : familyColor(m->machine_id), 0.92));
    char name[24];
    snprintf(name, sizeof name, "%s", m->machine);
    NSMutableString *mt = [NSMutableString new];
    for (int i = 0; name[i]; ++i) [mt appendString:(unsigned char)name[i] == 0x7f ? @" ▸ " : [NSString stringWithFormat:@"%c", name[i]]];
-   sayIn(mt, S * 3.5, NSFontWeightBold, C(ON, 1), pt(23.75, 61.1), 42 * S);
-   /* the data page's eight knobs */
+   sayFit(mt, S * 3.5, NSFontWeightBold, C(ON, 1), kM + kLeftW / 2, 64 - kM - 3.7, kLeftW - 4);
+   /* the data page's eight knobs: tiles in the page's colour */
    const unsigned pc = kPage[m->midi && m->page >= 7 ? 7 : m->page < 8 ? m->page : 0];
+   const double th = m->song ? (kTileH - kGap) / 2 : kTileH;   /* SONG MODE: both rows in the upper half */
    for (int k = 0; k < 8; ++k) {
       const XGCell *c = &_panel.g.cell[k];
-      const double x0 = 47.5 + 20 * (k & 3), h = m->song ? 16 : 32, y0 = (k < 4 ? 0 : h) + 0.5;
-      const NSRect tile = px(x0 + 0.4, y0 + 0.4, 19.2, h - 1.8);
+      const double x0 = kGridX + (k & 3) * (kTileW + kGap), y0 = kM + (k >> 2) * (th + kGap), cx = x0 + kTileW / 2;
+      const NSRect tile = px(x0, y0, kTileW, th);
       const BOOL lock = c->locked;
       fillRound(tile, 5, C(c->kind == XGC_NONE ? TILE_OFF : lock ? 0x2a2112 : TILE, 1));
       if (lock) strokeRound(tile, 5, 1, C(AMBER, 0.8));
       else if (c->shown) strokeRound(tile, 5, 1, C(pc, 0.55));
       if (c->kind == XGC_NONE) continue;
       NSColor *hue = C(lock ? AMBER : pc, 1);
-      const double cx = x0 + 10;
-      sayIn(str(c->name), S * 2.9, NSFontWeightBold, c->shown || lock ? hue : soft, pt(cx, y0 + 4.6), 18 * S);
+      sayFit(str(c->name), S * 2.9, NSFontWeightBold, c->shown || lock ? hue : soft, cx, y0 + nameY, kTileW - 1.5);
       if (m->song) {   /* SONG MODE: the values as numbers, or in real units */
-         sayIn(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, lock ? hue : C(VALUE, 1), pt(cx, y0 + 12.2), 18 * S);
+         sayFit(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, lock ? hue : C(VALUE, 1), cx, y0 + th - 4.3, kTileW - 1.5);
          continue;
       }
-      const NSPoint mid = pt(cx, y0 + 15.2);
+      const double lineY = y0 + th - 4.0, midY = (y0 + nameY + 1.0 + lineY - 1.0) / 2;   /* the value's line; the picture between it and the name */
+      const NSPoint mid = pt(cx, midY);
       if (c->kind == XGC_LIST) {
          NSColor *pic = c->shown || lock ? hue : C(pc, 0.85);
          if (c->picture == XG_WAVE) waveShape(g, NSMakeRect(mid.x - 5.6 * S, mid.y - 3.2 * S, 11.2 * S, 6.4 * S), c->pic_arg, pic, 2);
@@ -766,14 +960,14 @@ static NSString *patName(int p) { return [NSString stringWithFormat:@"%c%02d", '
             strokeRound(r, 4, 1.4, pic);
             for (int i = 0; i < 5; ++i) { [pic setFill]; CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * (0.2 + 0.15 * i) - 1.1, NSMidY(r) - 1.1, 2.2, 2.2)); }
          }
-         else ball(g, mid, 4.6 * S, c->pic_arg, pic);
-         sayIn(str(c->number), S * 3, NSFontWeightBold, C(VALUE, 1), pt(cx, y0 + 26.4), 18.4 * S);
+         else disc(g, mid, 4.6 * S, _turn[k] >= 0 ? _turn[k] : c->pic_arg & 7, c->pic_arg, pic, C(SCREEN, 1), C(VALUE, 1));
+         sayFit(str(c->number), S * 3, NSFontWeightBold, C(VALUE, 1), cx, lineY, kTileW - 1.2);
          continue;
       }
       gauge(g, mid, 5 * S, c->value / 12700.0, c->bipolar, C(TRACK, 1), hue, C(VALUE, 1), 2.4);
-      if (c->shown || lock) sayIn(str(c->number), S * 3.2, NSFontWeightBold, C(VALUE, 1), pt(cx, y0 + 16.4), 7.6 * S);
-      if (c->precise[0]) sayIn(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), pt(cx, y0 + 26.6), 18.6 * S);
-      else if (!c->shown && !lock) sayIn(str(c->number), S * 2.8, NSFontWeightMedium, C(SOFT, 0.9), pt(cx, y0 + 26.6), 18.6 * S);
+      if (c->shown || lock) sayFit(str(c->number), S * 3.2, NSFontWeightBold, C(VALUE, 1), cx, midY, 7.4);
+      if (c->precise[0]) sayFit(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), cx, lineY, kTileW - 1.2);
+      else if (!c->shown && !lock) sayFit(str(c->number), S * 2.8, NSFontWeightMedium, C(SOFT, 0.9), cx, lineY, kTileW - 1.2);
    }
 }
 
@@ -874,10 +1068,26 @@ static NSString *patName(int p) { return [NSString stringWithFormat:@"%c%02d", '
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }
    _prev = _panel;
+   [self turnDiscs];
    for (int b = 0; b < XB_COUNT; ++b) {
       const uint8_t d = (uint8_t)(xk_down(&_xk, b) != 0);
       if (d != _shown[b]) { _shown[b] = d; [self setNeedsDisplayInRect:NSInsetRect(_cap[b], -3, -4)]; }
    }
+}
+/* A list knob's disc turns to its new place over a few frames, the way the unit's picture steps round, rather than jumping;
+ * another knob in its cell (a page or machine changed) is simply there. */
+- (void)turnDiscs {
+   BOOL moving = NO;
+   for (int k = 0; k < 8; ++k) {
+      const XGCell *c = &_panel.g.cell[k];
+      if (c->kind != XGC_LIST || c->picture != XG_BALL) { _turn[k] = -1; continue; }
+      const double to = c->pic_arg & 7;
+      if (_turn[k] < 0 || strcmp(_turnOf[k], c->name)) { _turn[k] = to; snprintf(_turnOf[k], sizeof _turnOf[k], "%s", c->name); continue; }
+      if (fabs(to - _turn[k]) < 0.02) { if (_turn[k] != to) { _turn[k] = to; moving = YES; } continue; }
+      _turn[k] += (to - _turn[k]) * 0.28;
+      moving = YES;
+   }
+   if (moving) [self setNeedsDisplayInRect:_bezel];
 }
 - (void)startRefresh {
    if (_refresh || !self.window) return;

@@ -61,7 +61,9 @@ static void gl_changed(Extra *x) { gl_apply(x); su_state_changed(mx_su(x), "Glob
 
 static void global_draw(Extra *x, uint8_t *l) {
    xd_titled(l, 19, 7, 90, 51, "GLOBAL");
+   xg_begin(l, XG_ICON, 21, 16, 33, 25, XJ_CHIP);
    for (int j = 0; j < 6; ++j) for (int i = 0; i < 8; ++i) xf_pixel(l, 23 + 4 * i, 18 + 4 * j, 1);   /* a chip, in dots */
+   xg_end();
    xd_tiny(l, 22, 42, "MONO EXTRA", 1);
    xd_tiny(l, 26, 49, MT_VERSION, 1);
    xd_tiny(l, 66, 17, "SLOT", 1);

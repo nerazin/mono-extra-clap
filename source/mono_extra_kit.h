@@ -50,7 +50,9 @@ static void kit_save(Extra *x, int n, const char *name) {
 
 /* ---- KIT: six pictures ------------------------------------------------------------------------------------------- */
 
-static void kit_icon(uint8_t *l, int cx, int y, int which) {
+static void kit_icon(uint8_t *l, int cx, int y, int which, bool picked) {
+   static const uint8_t as[6] = {XJ_LOAD, XJ_SAVE, XJ_MULTI, XJ_EDIT, XJ_ASSIGN, XJ_TRIG};
+   xg_begin(l, XG_ICON, cx - 8, y, 16, 14, as[which] | picked << 8);   /* the editor draws its own */
    switch (which) {
    case 0: case 1:   /* LOAD, SAVE: an arrow into or out of a tray */
       xf_vline(l, cx - 6, y + 9, 5, 1); xf_vline(l, cx + 6, y + 9, 5, 1); xf_hline(l, cx - 6, y + 13, 13, 1);
@@ -62,6 +64,7 @@ static void kit_icon(uint8_t *l, int cx, int y, int which) {
    case 4: xd_ring(l, cx - 2, y + 7); xf_fill(l, cx - 3, y + 3, 2, 4, 1); for (int i = 0; i < 3; ++i) { xf_hline(l, cx + 5, y + 2 + i, 3 - i, 1); xf_hline(l, cx + 5, y + 12 - i, 3 - i, 1); } break;   /* ASSIGN: a knob */
    default: xf_hline(l, cx - 7, y + 11, 4, 1); xf_vline(l, cx - 3, y + 3, 9, 1); xf_hline(l, cx - 3, y + 3, 6, 1); xf_vline(l, cx + 3, y + 3, 9, 1); xf_hline(l, cx + 3, y + 11, 5, 1); break;   /* TRIG: a pulse */
    }
+   xg_end();
 }
 static void kit_draw(Extra *x, uint8_t *l) {
    static const char *const name[6] = {"LOAD", "SAVE", "MULTI", "EDIT", "ASSIGN", "TRIG"};
@@ -69,7 +72,7 @@ static void kit_draw(Extra *x, uint8_t *l) {
    xd_titled(l, 19, 5, 89, 58, "KIT");
    for (int i = 0; i < 6; ++i) {
       const int y = i < 3 ? 14 : 38;
-      kit_icon(l, icon[i % 3], y, i);
+      kit_icon(l, icon[i % 3], y, i, i == x->kit_at);
       if (i == x->kit_at) xf_fill(l, at[i] - 2, y + 15, xd_label_w(name[i]) + 4, 7, 1);
       xd_label(l, at[i], y + 16, name[i], i != x->kit_at);
    }

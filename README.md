@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.4.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.4.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -47,7 +47,11 @@ trigged once. 0.3.0 reads a file of the unit's SysEx dumps into the memory
 the version, the import, and the kit memory by number. 0.4.0 paints the
 screen in colour, with smooth text, and writes under each knob of the main
 screen what its value does in real units (Hz, dB, ms, note lengths), as Mono
-Track and Mono Super do; the menu hides them. Read "Differences from the
+Track and Mono Super do; the menu hides them. 0.4.1 draws the list knobs
+(an LFO's TRIG and MULT, SID's and DPRO's lists and switches) as the unit
+does, a slotted disc turned to the entry, and refines the screen: drawn
+icons for the KIT and SONG menus and the ASSIGN window, real tabs, lighter
+type, everything on the main screen on one grid. Read "Differences from the
 hardware" and "Accuracy" before relying on a detail.
 
 ## Controls
@@ -101,7 +105,9 @@ pattern playing and the next one, and the machine in its family's colour
 (GND, SWAVE, FM+, FX, VO, SID, DPRO). The eight knobs of the data page are
 tiles in the page's colour (SYN blue, AMP orange, FILT violet, EFX green, the
 LFOs pink, MIDI orange): a dial, its value in the middle while it is being
-turned, and under it the precise value. A locked knob is amber. Windows are
+turned, and under it the precise value. A locked knob is amber. A list knob
+is a disc with a groove that points at its entry, as the unit's picture
+does, and turns to the next one when the knob is turned. Windows are
 cards over the screen, their title bars and the entry the cursor is on in
 blue. Nothing of what the screen says has changed: the plug-in still draws
 the unit's 128 x 64 pixels, the same as 0.3.0, and the editor paints from a
@@ -257,7 +263,8 @@ Different by design:
 - The screen is in colour, with smooth type, and the main screen and its
   knobs are laid out the plug-in's own way, with the values in real units
   that the unit does not show (the menu hides them). Underneath, the LCD's
-  fonts and pictures are not the unit's either. Layouts were measured on
+  fonts and pictures are not the unit's either, except the list knobs' discs
+  and the dials' circles (see Accuracy). Layouts were measured on
   the unit's screens; some are approximate (the GLOBAL menu's spacing, the
   ARPEGGIATOR window, the pictures in the KIT and SONG windows). The song
   panel stands open at once where the unit slides it up.
@@ -355,10 +362,25 @@ plug-in, and what both left was compared: the unit's memory (kit, kit memory,
 patterns, songs, GLOBAL slots), the player's state, the LEDs, and MIDI out.
 The LCD was compared by eye.
 
+**The list knobs' pictures (0.4.1).** The emulated unit's LCD was captured
+with each entry of an LFO's MULT (7) and TRIG (5), SID's WAVE (5), MOD (4),
+MSRC and PWRS (2) and DPRO WAVE's SYNC (3) and WPRS (2): all 32 discs are the
+unit's to the pixel now (before, MULT always showed one picture and the
+others showed patterns of the plug-in's own). The dials' circles had three
+rows short on either side; they and the dials' end marks are the unit's now.
+A dial's pointer is still the plug-in's (a dot where the unit draws a slightly
+larger one). The banks of DPRO WAVE, DDRW and DENS (32 and 64 entries) show
+a list's sheet, where the unit draws a picture of its own that was not
+copied. Found on the way and not changed: on the unit an LFO's list knob
+(PAGE, DEST, TRIG, WAVE, MULT) takes about four clicks an entry; here it
+takes one.
+
 **The screen in colour (0.4.0).** The 1-bit LCD the plug-in draws is the same
 as 0.3.0's: the 39 key scripts were run with an LCD snapshot after every key,
 turn and checkpoint (1,800 screens) on 0.3.0 and on 0.4.0, and the only
-differences are the version number in the GLOBAL window. What the editor
+differences are the version number in the GLOBAL window. For 0.4.1 the same
+comparison, with the menus', ASSIGN's and EDIT SONG's changes taken out,
+gave the same 1,800 screens: those changes are the editor's alone. What the editor
 paints from it was looked at, not compared: all 39 scripts were run through
 the editor on a sanitizer build with a picture at each checkpoint (446,
 129 of them different), none with an error. The precise values are Mono

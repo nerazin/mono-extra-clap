@@ -794,6 +794,11 @@ static inline XGOp *xg_begin(const uint8_t *lcd, int op, int x, int y, int w, in
    return o;
 }
 static inline void xg_end(void) { --xg_quiet; }
+/* the text just listed was placed by its middle */
+static inline void xg_centred(const uint8_t *lcd)
+{
+   if (xg_on && !xg_quiet && lcd == xg_lcd && xg_on->n && xg_on->op[xg_on->n - 1].op == XG_TEXT) xg_on->op[xg_on->n - 1].font |= XG_CENTRED;
+}
 
 /* ---- drawing, all clipped ---- */
 

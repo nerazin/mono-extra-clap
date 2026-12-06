@@ -27,8 +27,8 @@ static void xd_label(uint8_t *l, int x, int y, const char *s, int ink) {
    for (; *s; ++s, x += 5) { const char one[2] = {*s, 0}; xf_text(l, x, y, one, XF_FONT_TINY, ink); }
    --xg_quiet;
 }
-static void xd_tiny_mid(uint8_t *l, int mid2, int y, const char *s, int ink) { xd_tiny(l, (mid2 - xd_tiny_w(s) + 1) / 2, y, s, ink); }   /* mid2: twice the middle's x */
-static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink) { xf_text(l, (mid2 - xf_width(s, font) + 2) / 2, y, s, font, ink); }
+static void xd_tiny_mid(uint8_t *l, int mid2, int y, const char *s, int ink) { xd_tiny(l, (mid2 - xd_tiny_w(s) + 1) / 2, y, s, ink); xg_centred(l); }   /* mid2: twice the middle's x */
+static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink) { xf_text(l, (mid2 - xf_width(s, font) + 2) / 2, y, s, font, ink); xg_centred(l); }
 /* Tiny text a pixel wider, its middle column twice: the numbers of the main screen in SONG MODE. mid2: twice the middle's x. */
 static void xd_fat_mid(uint8_t *l, int mid2, int y, const char *s) {
    uint8_t one[XLCD_W * XLCD_H];
@@ -53,7 +53,7 @@ static void xd_ring(uint8_t *l, int cx, int cy) {
    static const uint8_t half[6] = {1, 3, 4, 4, 5, 5};   /* how far the outline is from the middle column, by row from the top */
    xg_begin(l, XG_RING, cx, cy, 11, 11, 0);
    for (int r = 0; r < 11; ++r) {
-      const int h = half[r < 6 ? r : 10 - r], in = r == 0 || r == 10 ? -1 : half[(r < 6 ? r : 10 - r) - 1];
+      const int h = half[r < 6 ? r : 10 - r], up = r == 0 || r == 10 ? -1 : half[(r < 6 ? r : 10 - r) - 1], in = up < h ? up : h - 1;   /* a row as wide as the one before still has its own ends */
       for (int dx = in + 1; dx <= h; ++dx) { xf_pixel(l, cx - dx, cy - 5 + r, 1); xf_pixel(l, cx + dx, cy - 5 + r, 1); }
       if (r == 0 || r == 10) xf_pixel(l, cx, cy - 5 + r, 1);
    }
@@ -63,6 +63,7 @@ static void xd_dial(uint8_t *l, int cx, int cy, double value) {
    const double a = (-150.0 + 300.0 * clamp(value, 0, 127) / 127.0) * 3.14159265358979 / 180.0;
    xg_begin(l, XG_DIAL, cx, cy, 11, 11, (int)lround(clamp(value, 0, 127) * 100));
    xd_ring(l, cx, cy);
+   xf_pixel(l, cx - 5, cy + 5, 1); xf_pixel(l, cx + 5, cy + 5, 1);   /* where it ends either way */
    xf_fill(l, cx + (int)lround(sin(a) * 2.5 - 0.5), cy + (int)lround(-cos(a) * 2.5 - 0.5), 2, 2, 1);
    xg_end();
 }
@@ -150,16 +151,40 @@ static void xd_sheet(uint8_t *l, int x, int y, int marked) {
    if (marked) xf_fill(l, x + 1, y + 4, 2, 3, 1);
    xg_end();
 }
-/* A circle with a pattern inside, for TRIG's modes and MULT. */
-static void xd_ball(uint8_t *l, int cx, int cy, int pattern) {
-   xg_begin(l, XG_BALL, cx, cy, 11, 11, pattern);
+/* A list knob as the unit pictures it (seen on the emulated unit, lab/extra/mult_unit): a disc with a slot across it and a
+ * dot at one end, turned to one of seven places 45 degrees apart, clockwise from south-west. Which places a list's
+ * entries take goes by its length: two point at a 0 and a 1 written beside the disc (north-west, north-east), three are
+ * south-west, north and south-east under a tick, four the first four of five's, seven all of them. */
+static int xd_switch_at(int k, int n) {
+   static const uint8_t p2[2] = {2, 4}, p3[3] = {0, 3, 6}, p4[4] = {0, 1, 3, 5}, p5[5] = {0, 1, 3, 5, 6};
+   k = k < 0 ? 0 : k >= n ? n - 1 : k;
+   switch (n) {
+   case 2: return p2[k];
+   case 3: return p3[k];
+   case 4: return p4[k];
+   case 5: return p5[k];
+   default: return n > 1 ? (k * 6 + (n - 1) / 2) / (n - 1) : 0;   /* seven: each its own; others were not seen */
+   }
+}
+static void xd_switch(uint8_t *l, int cx, int cy, int k, int n) {
+   static const int8_t dot[7][2] = {{-2, 2}, {-3, 0}, {-2, -2}, {0, -3}, {2, -2}, {3, 0}, {2, 2}};
+   const int p = xd_switch_at(k, n);
+   xg_begin(l, XG_BALL, cx, cy, 11, 11, p | (n == 2 ? XG_BALL_01 : 0) | (n == 3 ? XG_BALL_TICK : 0));
    xd_ring(l, cx, cy);
-   for (int dy = -3; dy <= 3; ++dy)
-      for (int dx = -3; dx <= 3; ++dx) {
-         if (dx * dx + dy * dy > 11) continue;
-         const int on = pattern == 0 ? ((dx + dy) & 3) == 0 : pattern == 1 ? dx == 0 : pattern == 2 ? dy == 0 : pattern == 3 ? (dy & 1) == 0 : dx <= 0 && (dy & 1) == 0;
-         if (on) xf_pixel(l, cx + dx, cy + dy, 1);
-      }
+   if (p == 1 || p == 5) { xf_hline(l, cx - 4, cy - 2, 9, 1); xf_hline(l, cx - 4, cy + 2, 9, 1); }   /* the slot: two lines the way it points */
+   else if (p == 3) { xf_vline(l, cx - 2, cy - 3, 7, 1); xf_vline(l, cx + 2, cy - 3, 7, 1); }
+   else {
+      const int s = p == 0 || p == 4 ? -1 : 1;   /* "/" or "\" */
+      for (int i = 0; i < 5; ++i) { xf_pixel(l, cx - s * (1 - i), cy - 3 + i, 1); xf_pixel(l, cx - s * (3 - i), cy - 1 + i, 1); }
+   }
+   xf_pixel(l, cx + dot[p][0], cy + dot[p][1], 1);
+   if (n == 2) {   /* the 0 and the 1 */
+      xf_pixel(l, cx - 7, cy - 7, 1); xf_pixel(l, cx - 8, cy - 6, 1); xf_pixel(l, cx - 6, cy - 6, 1);
+      xf_pixel(l, cx - 8, cy - 5, 1); xf_pixel(l, cx - 6, cy - 5, 1); xf_pixel(l, cx - 7, cy - 4, 1);
+      xf_vline(l, cx + 7, cy - 7, 4, 1);
+      xf_pixel(l, cx - 6, cy + 5, 1); xf_pixel(l, cx + 6, cy + 5, 1);
+   }
+   if (n == 3) { xf_pixel(l, cx, cy - 7, 1); xf_pixel(l, cx - 5, cy + 5, 1); xf_pixel(l, cx + 5, cy + 5, 1); }
    xg_end();
 }
 

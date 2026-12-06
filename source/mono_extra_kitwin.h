@@ -233,11 +233,15 @@ static void assign_draw(Extra *x, uint8_t *l) {
    char text[24];
    snprintf(text, sizeof text, "ASSIGN TRACK:%d", t + 1);
    xd_titled(l, 4, 2, 121, 60, text);
+   xg_begin(l, XG_TABS, 5, 9, 119, 9, 0);
    xf_fill(l, 5, 9, 119, 9, 1);
+   xg_end();
    for (int i = 0, at = 7; i < AS_TABS; at += xd_tiny_w(as_tab[i].tab) + 7, ++i) {   /* the tabs: the one open is clear */
       const int w = xd_tiny_w(as_tab[i].tab) + 5;
+      xg_text(xg_begin(l, XG_TAB, at, 10, w, 8, i == x->col), as_tab[i].tab);
       if (i == x->col) xf_fill(l, at, 10, w, 8, 0); else xf_frame(l, at, 10, w, 7, 0);
       xd_tiny(l, at + 3, 12, as_tab[i].tab, i == x->col);
+      xg_end();
    }
    for (int row = 0; row < 2; ++row) {
       const int id = a->first + 3 * row, y = 20 + 19 * row;
@@ -249,7 +253,7 @@ static void assign_draw(Extra *x, uint8_t *l) {
       const char *dest = dest_name(p->machine, (int)lrint(value(p, id)), (int)lrint(value(p, id + 1)));
       xd_tiny(l, 30, y + 9, strcmp(dest, "-") ? dest : "---", 1);
       xd_dial(l, 57, y + 11, value(p, id + 2));
-      for (int i = 9; i < 47; i += 2) xf_pixel(l, i, y + 15, 1);
+      xd_dots_h(l, 9, 46, y + 15);
    }
    if (a->keys) {   /* the filter's key tracking */
       xd_tiny(l, 69, 20, "HPF", 1);
@@ -257,10 +261,18 @@ static void assign_draw(Extra *x, uint8_t *l) {
       xd_tiny(l, 69, 39, "LPF", 1);
       xd_tiny(l, 69, 48, value(p, P_LPKEY) >= 0.5 ? "ON" : "OFF", 1);
    }
+   xg_begin(l, XG_DOTS, 88, 19, 88, 57, 0);
    for (int y = 19; y < 59; y += 2) xf_pixel(l, 88, y, 1);
+   xg_end();
    xd_tiny_mid(l, 2 * 107, 20, a->name, 1);
-   if (a->keys) { xf_frame(l, 96, 31, 23, 10, 1); for (int i = 1; i < 6; ++i) xf_vline(l, 96 + 4 * i - 1, 31, 10, 1); }   /* a few keys; an arrow for velocity */
-   else { xf_vline(l, 107, 29, 13, 1); xg_begin(l, XG_TRI, 104, 38, 7, 4, 2); for (int i = 0; i < 4; ++i) xf_hline(l, 107 - i, 38 + 3 - i, 2 * i + 1, 1); xg_end(); }
+   if (a->keys) {   /* a few keys; an arrow for velocity */
+      xg_begin(l, XG_ICON, 96, 29, 23, 13, XJ_KEYS);
+      xf_frame(l, 96, 31, 23, 10, 1); for (int i = 1; i < 6; ++i) xf_vline(l, 96 + 4 * i - 1, 31, 10, 1);
+   } else {
+      xg_begin(l, XG_ICON, 96, 29, 23, 13, XJ_VELOCITY);
+      xf_vline(l, 107, 29, 13, 1); for (int i = 0; i < 4; ++i) xf_hline(l, 107 - i, 38 + 3 - i, 2 * i + 1, 1);
+   }
+   xg_end();
    xd_tiny_mid(l, 2 * 107, 50, a->source, 1);
 }
 static bool assign_button(Extra *x, int b, bool down) {
