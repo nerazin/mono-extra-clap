@@ -418,14 +418,18 @@ static void ms_take(Extra *x, int k, const uint8_t *b) {
       atomic_store(&q->mask[4], mx_mask(b + 0x180 + 8 * m));
       atomic_store(&x->mslide[k][m], mx_mask(b + 0x210 + 8 * m));
       atomic_store(&x->mswing[k][m], mx_mask(b + XP_MIDI_SWING + 8 * m));
-      for (int f = 0; f < 3; ++f) atomic_store(&x->mset[k][m][f], (int8_t)b[0x43a + 6 * f + m]);
-      atomic_store(&x->mset[k][m][MS_ARP + A_PLAY], (int8_t)(b[XP_MIDI_ARP + m] & 7));
-      atomic_store(&x->mset[k][m][MS_ARP + A_OJMP], (int8_t)(b[XP_MIDI_ARP + m] >> 3 & 15));
+      /* each setting within its range, as su_pat_take has the tracks': an image may come from a file (mono_extra_sysex.h) */
+      const int tr = (int8_t)b[0x43a + m], play = b[XP_MIDI_ARP + m] & 7, len = b[XP_MIDI_ARP + 24 + m] ? b[XP_MIDI_ARP + 24 + m] : 8;
+      atomic_store(&x->mset[k][m][MS_TR], (int8_t)(tr < -64 ? -64 : tr > 63 ? 63 : tr));
+      atomic_store(&x->mset[k][m][MS_SCALE], (int8_t)(b[0x440 + m] & 3));
+      atomic_store(&x->mset[k][m][MS_KEY], (int8_t)(b[0x446 + m] > 11 ? 11 : b[0x446 + m]));
+      atomic_store(&x->mset[k][m][MS_ARP + A_PLAY], (int8_t)(play > 4 ? 4 : play));
+      atomic_store(&x->mset[k][m][MS_ARP + A_OJMP], (int8_t)(b[XP_MIDI_ARP + m] >> 3 & 7));
       atomic_store(&x->mset[k][m][MS_ARP + A_MODE], (int8_t)(b[XP_MIDI_ARP + 6 + m] & 3));
-      atomic_store(&x->mset[k][m][MS_ARP + A_RNGE], (int8_t)(b[XP_MIDI_ARP + 12 + m] & 15));
+      atomic_store(&x->mset[k][m][MS_ARP + A_RNGE], (int8_t)(b[XP_MIDI_ARP + 12 + m] > 8 ? 8 : b[XP_MIDI_ARP + 12 + m]));
       atomic_store(&x->mset[k][m][MS_ARP + A_SPD], (int8_t)(b[XP_MIDI_ARP + 18 + m] > 95 ? 95 : b[XP_MIDI_ARP + 18 + m]));
-      atomic_store(&x->mset[k][m][MS_ARP + A_LEN], (int8_t)((b[XP_MIDI_ARP + 24 + m] ? b[XP_MIDI_ARP + 24 + m] : 8) - 1));
-      for (int i = 0; i < 16; ++i) atomic_store(&x->mset[k][m][MS_RHYTHM + i], (int8_t)b[XP_MIDI_ARP + 30 + 16 * m + i]);
+      atomic_store(&x->mset[k][m][MS_ARP + A_LEN], (int8_t)((len > 16 ? 16 : len) - 1));
+      for (int i = 0; i < 16; ++i) { const uint8_t v = b[XP_MIDI_ARP + 30 + 16 * m + i]; atomic_store(&x->mset[k][m][MS_RHYTHM + i], (int8_t)(v > 127 ? -1 : v)); }
       for (int id = 0; id < 64; ++id) {   /* the lock slots in the directory's order; the MIDI page's are bits 56-63 */
          if (!(b[XP_SLOTS + 8 * m + id / 8] >> id % 8 & 1)) continue;
          if (id >= 56 && slot < XP_LOCK_SLOTS)

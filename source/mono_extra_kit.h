@@ -9,6 +9,9 @@ static void kit_name(const uint8_t *image, char *out) {   /* eleven bytes: text 
    memcpy(out, image + XK_NAME, 10);
    out[10] = 0;
 }
+/* A kit's bytes went into the parameters (su_kit_walk). MULTI TRIG's TIMING has none: the sequencer started by notes
+ * takes it from here. */
+static void mx_kit_taken(Super *u, const uint8_t *b) { if (u->extra) atomic_store(&u->extra->timing, b[XK_TIMING] & 7); }
 /* A kit of the memory, or with n = -1 the UNDO KIT, becomes the kit being played (0x2495ac); the one played until now
  * becomes the UNDO KIT. An empty place gives a new kit. The playing pattern is tied to the kit (0x22ee04). */
 static void kit_load(Extra *x, int n) {
@@ -32,12 +35,14 @@ static void kit_load(Extra *x, int n) {
    if (u->host->request_callback) u->host->request_callback(u->host);
    su_state_changed(u, "Load Kit");
 }
-/* The kit being played is saved in place n under a name; what was there becomes the UNDO KIT. */
+/* The kit being played is saved in place n under a name (none: the one it has); what was there becomes the UNDO KIT. */
 static void kit_save(Extra *x, int n, const char *name) {
    Super *u = mx_su(x);
    if (u->kit_has[n]) { memcpy(x->kit_undo, u->kit[n], MX_KIT_SIZE); x->kit_undo_at = (uint8_t)n; x->kit_undo_full = true; }
-   memset(u->kit_now + XK_NAME, 0, 11);
-   memcpy(u->kit_now + XK_NAME, name, strlen(name) > 10 ? 10 : strlen(name));
+   if (name) {
+      memset(u->kit_now + XK_NAME, 0, 11);
+      memcpy(u->kit_now + XK_NAME, name, strlen(name) > 10 ? 10 : strlen(name));
+   }
    su_kit_save(u, n);
    atomic_store_explicit(&u->pat_kit[mx_pattern_now(x)], (uint8_t)n, memory_order_relaxed);
    su_state_changed(u, "Save Kit");

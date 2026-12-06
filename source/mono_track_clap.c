@@ -102,7 +102,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.2.1"
+#define MT_VERSION "0.3.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -676,6 +676,7 @@ static void event(Plugin *s, const clap_event_header_t *h);
 /* The note handler (0x24c3fa), MIDI in's and the sequencer's: a voice, or in POLY the allocator's choice. */
 static void note_play(Plugin *s, int key, int vel, unsigned trigs) {
    if (!s->poly) { voice_on(s, &s->voice[0], key, vel, trigs); return; }
+   if (key < 0 || key > 127) return;   /* Mono Extra: an arpeggiator's note past the last key, which the handler passes on in POLY */
    if (s->poly_held[key]) return;   /* a repeat with no note-off */
    s->poly_held[key] = true;
    int stolen;
@@ -699,7 +700,7 @@ static void host_off(Plugin *s, int key) {
 }
 static void note_off(Plugin *s, int key) {
    if (!s->poly) { voice_off(s, &s->voice[0], key); return; }
-   if (!s->poly_held[key]) return;
+   if (key < 0 || key > 127 || !s->poly_held[key]) return;
    s->poly_held[key] = false;
    int freed[MT_VOICES];
    const int n = mt_alloc_off(&s->alloc, key, freed);

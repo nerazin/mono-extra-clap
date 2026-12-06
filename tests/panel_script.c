@@ -15,6 +15,7 @@
  *   level                   the peak of each output since the last one, in 24-bit units
  *   save FILE / load FILE   the state
  *   ram ADDR LEN            the unit's memory as the plug-in keeps it (hex address; LEN decimal or 0x..)
+ *   sysex FILE              a file of the unit's SysEx dumps read as the editor's Import SysEx reads it; what was taken
  *   echo TEXT */
 #include <clap/clap.h>
 #include <dlfcn.h>
@@ -192,6 +193,17 @@ int main(int argc, char **argv) {
          const clap_istream_t is = {s, f_read};
          if (!(a[0] == 's' ? state->save(p, &os) : state->load(p, &is))) DIE("%s failed", a);
          fclose(s);
+         run(64);
+      }
+      else if (!strcmp(a, "sysex")) {
+         static uint8_t file[1 << 23];
+         FILE *s = fopen(b, "rb");
+         int t[6];
+         if (!s) DIE("cannot open %s", b);
+         const size_t got = fread(file, 1, sizeof file, s);
+         fclose(s);
+         px->sysex(p, file, got, t);
+         printf("sysex: %d kits, %d patterns, %d songs, %d slots, %d refused, %d other\n", t[0], t[1], t[2], t[3], t[4], t[5]);
          run(64);
       }
       else if (!strcmp(a, "ram")) {   /* as the lab's harness prints it: 32 bytes a line, ?? where the plug-in has nothing */

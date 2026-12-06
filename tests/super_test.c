@@ -22,7 +22,11 @@
  *    of before loads with none
  *  - a pattern's SysEx dump: a cleared pattern asked for; one made with trigs, pitches, a lock, a transpose, swing and a
  *    kit goes in, comes back byte for byte (the MIDI tracks' part with it), plays, and brings its kit when it begins;
- *    another version and a wrong checksum are refused; the state keeps the patterns' kits and images
+ *    a version the unit does not take and a wrong checksum are refused; the state keeps the patterns' kits and images
+ *  - Mono Extra's SysEx import (through the plug-in a host is given): a song's dump and a GLOBAL slot's go into the
+ *    memory, only of the versions the unit takes; a pattern of versions 2 to 5 is made the newest; the MIDI tracks'
+ *    steps come with a pattern; a value out of range is brought into it; a file's dumps go each to its place and are
+ *    counted, and the kit to play is loaded
  *  - 48 kHz: it sounds, and reports the resampler's latency
  *  - its own parameters' texts round trip */
 #include <clap/clap.h>
@@ -31,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../source/mono_extra_panel.h"   /* the unit's memory as the plug-in keeps it, and a file of dumps */
 #include "../source/mono_six_sysex.h"   /* to make a dump and to open one: the packing itself is checked against the unit's */
 
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); puts(""); exit(1); } } while (0)
@@ -44,6 +49,7 @@ enum { NPARAM = 81, TRACKS = 6, STRIDE = 256, OWN = TRACKS * STRIDE, MACHINE = 0
        AMP_DEC = 10, AMP_REL = 11, AMP_PORT = 15, LEVEL = 56, BEND = 59, BANK = 78, PAT_CHANGE = 79, NUMBER = 80, FRAMES = 22050 };
 enum { SAW = 2, PULS = 3, THRU = 8, VO6 = 15, SID = 16, WAVE = 17, BBOX = 18, DDRW = 19, DENS = 20 };
 #define T(t, id) ((t) * STRIDE + (id))
+#define XU_MASK 0xc0   /* a pattern's MIDI tracks' trigs */
 #define O(t, k) (OWN + (t) * PER + (k))
 
 typedef union { clap_event_header_t h; clap_event_param_value_t v; clap_event_note_t n; clap_event_midi_t m; clap_event_midi_sysex_t x; } Event;
@@ -58,7 +64,7 @@ static const clap_host_params_t c_params = {c_rescan, c_clear, host_cb};
 static const void *c_ext(const clap_host_t *h, const char *id) { (void)h; return !strcmp(id, CLAP_EXT_PARAMS) ? &c_params : NULL; }
 static void c_callback(const clap_host_t *h) { (void)h; ++callbacks; }
 static const clap_host_t host = {CLAP_VERSION_INIT, NULL, "test", "", "", "1", c_ext, host_cb, host_cb, c_callback};
-static const clap_plugin_factory_t *factory;
+static const clap_plugin_factory_t *factory, *listed;   /* the tracks' and plain SUPER's; the one a host is given, Mono Extra's */
 
 typedef struct { uint8_t *data; uint64_t size, pos, cap; } Buffer;
 static int64_t buf_write(const clap_ostream_t *s, const void *p, uint64_t n) {
@@ -325,6 +331,7 @@ int main(int argc, char **argv) {
    const clap_plugin_entry_t *entry = dlsym(lib, "clap_entry");
    CHECK(entry && entry->init(argv[1]), "entry");
    factory = entry->get_factory("works.reconstruction.monoextra.tracks");
+   listed = entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
    CHECK(factory && factory->get_plugin_count(factory) == 22, "twenty-two plug-ins");
 
    {  /* parameters */
@@ -1400,14 +1407,153 @@ int main(int argc, char **argv) {
       b[XP_KIT] = 9;
       /* refused: a dump of another version, a wrong checksum */
       b[XP_LENGTH] = 32;
-      sysex(p, msg, pat_make(5, 5, b, msg));
-      pat_of(p, 5, got);
-      CHECK(got[XP_LENGTH] == 16, "a pattern of version 5 taken");
+      for (int v = 1; v <= 7; v += 6) {   /* the unit takes versions 2 to 6 */
+         sysex(p, msg, pat_make(5, v, b, msg));
+         pat_of(p, 5, got);
+         CHECK(got[XP_LENGTH] == 16, "a pattern of version %d taken", v);
+      }
       int n = pat_make(5, MX_PATTERN_VERSION, b, msg);
       msg[n - 4] ^= 1;
       sysex(p, msg, n);
       pat_of(p, 5, got);
       CHECK(got[XP_LENGTH] == 16, "a pattern with a wrong checksum taken");
+      done(p);
+   }
+   {  /* Mono Extra 0.3.0: the dumps Mono Super's receiver did not take, and a file of dumps */
+      enum { SONG = 0x12d0, SLOT = 0x108, SONGS = 0x7e39b8, SLOTS = 0x7162a0, PATTERNS = 0x716ae4, LIST = XP_CHORD_LIST };
+      const clap_plugin_t *p = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+      CHECK(p && p->init(p) && p->activate(p, 44100, 1, 4096), "create Mono Extra");
+      const mx_panel_ext_t *px = p->get_extension(p, MX_PANEL_EXT);
+      static uint8_t b[MX_PATTERN_SIZE], msg[MX_MESSAGE(MX_PATTERN_SIZE)], runs[2 * MX_PATTERN_SIZE], kit[MX_KIT_SIZE], file[6 * MX_MESSAGE(MX_PATTERN_SIZE)];
+      static int16_t m[MX_PATTERN_SIZE];
+      uint8_t song[SONG], slot[SLOT];
+      CHECK(px && px->sysex && px->memory, "the panel's extension");
+      /* a song's dump goes into the song memory at its number; only version 2, only 24 places */
+      memset(song, 0, SONG);
+      memcpy(song, "A SONG", 7);
+      for (int r = 0; r < 200; ++r) {   /* rows such as the unit's EDIT SONG makes: a pattern, how often, a range of steps, transposes, a tempo */
+         uint8_t *w = song + 16 + 24 * r;
+         w[0] = (uint8_t)(r < 150 ? r % 128 : r == 150 ? 0xfe : 0xff); w[2] = (uint8_t)(r % 64); w[3] = (uint8_t)(r % 150); w[4] = (uint8_t)(r % 64); w[5] = (uint8_t)(r * 7 % 64);
+         w[6] = (uint8_t)(r % 63); w[7] = (uint8_t)(w[6] + 2 + r % (63 - w[6]));
+         for (int i = 0; i < 13; ++i) w[8 + i] = (uint8_t)((r + 5 * i) % 97 - 48);
+         w[0x15] = (uint8_t)r;
+         w[0x16] = (uint8_t)(r % 3 ? 0xff : 0); w[0x17] = (uint8_t)(r % 3 ? 0xff : 30 + r);
+      }
+      px->memory(p, SONGS + 7 * SONG, 1, m);
+      CHECK(m[0] == 0xff, "no song at place 8 yet: %d", m[0]);
+      sysex(p, msg, mx_dump(MX_SONG, 2, 7, song, SONG, msg, runs));
+      px->memory(p, SONGS + 7 * SONG, SONG, m);
+      { int bad = 0; for (int i = 0; i < SONG; ++i) bad += m[i] != song[i]; CHECK(!bad, "a song's dump in the memory: %d bytes differ", bad); }
+      sysex(p, msg, mx_dump(MX_SONG, 3, 8, song, SONG, msg, runs));
+      sysex(p, msg, mx_dump(MX_SONG, 2, 24, song, SONG, msg, runs));
+      px->memory(p, SONGS + 8 * SONG, 1, m);
+      CHECK(m[0] == 0xff, "a song of version 3 taken");
+      sysex(p, msg, mx_dump(MX_SONG, 2, 9, song, 100, msg, runs));   /* a short one reaches as far as it goes */
+      px->memory(p, SONGS + 9 * SONG, 102, m);
+      CHECK(m[0] == 'A' && m[99] == song[99] && m[100] == 0 && m[101] == 0, "a short song: %d %d %d", m[99], m[100], m[101]);
+      /* a GLOBAL slot's: version 3 as it is, version 2 with the four settings it did not have; the slot in use at once */
+      px->memory(p, SLOTS + 1 * SLOT, SLOT, m);
+      for (int i = 0; i < SLOT; ++i) slot[i] = (uint8_t)m[i];
+      slot[1] = 4;                                       /* BASE CHANNEL 5 */
+      slot[0xfe] = 1; slot[0xff] = 2; slot[0x100] = 100; slot[0x101] = 1;   /* JOYSTICK FULL, VELOCITY FIXED at 100, KNOB RESOLUTION 32 */
+      sysex(p, msg, mx_dump(MX_GLOBAL, 3, 1, slot, SLOT, msg, runs));
+      px->memory(p, SLOTS + 1 * SLOT, SLOT, m);
+      { int bad = 0; for (int i = 0; i < SLOT; ++i) bad += m[i] != slot[i]; CHECK(!bad, "a slot's dump in the memory: %d bytes differ", bad); }
+      sysex(p, msg, mx_dump(MX_GLOBAL, 2, 2, slot, SLOT, msg, runs));
+      px->memory(p, SLOTS + 2 * SLOT, SLOT, m);
+      CHECK(m[1] == 4 && m[0xfe] == 0 && m[0xff] == 0 && m[0x100] == 0x7f && m[0x101] == 0, "a slot of version 2: %d %d %d %d", m[0xfe], m[0xff], m[0x100], m[0x101]);
+      sysex(p, msg, mx_dump(MX_GLOBAL, 4, 3, slot, SLOT, msg, runs));
+      sysex(p, msg, mx_dump(MX_GLOBAL, 3, 8, slot, SLOT, msg, runs));
+      px->memory(p, SLOTS + 3 * SLOT, 2, m);
+      CHECK(m[1] == 0, "a slot of version 4 taken");
+      CHECK(get(p, OWN + ROUTING) != 2, "ROUTING before: %g", get(p, OWN + ROUTING));
+      slot[0xfc] = 2;                                    /* 6xMONO */
+      sysex(p, msg, mx_dump(MX_GLOBAL, 3, 0, slot, SLOT, msg, runs));
+      CHECK(get(p, OWN + ROUTING) == 2, "the slot in use is taken up at once: ROUTING %g", get(p, OWN + ROUTING));
+      /* a dump may hold anything: what no window of the unit's can set is brought to the nearest it can */
+      {
+         uint8_t wild[SONG];
+         memcpy(wild, song, SONG);
+         wild[16] = 0x90; wild[16 + 3] = 250; wild[16 + 6] = 70; wild[16 + 7] = 3; wild[16 + 8] = 100; wild[16 + 0x16] = 0; wild[16 + 0x17] = 5;
+         sysex(p, msg, mx_dump(MX_SONG, 2, 12, wild, SONG, msg, runs));
+         px->memory(p, SONGS + 12 * SONG + 16, 24, m);
+         CHECK(m[0] == 0xff && m[3] == 199 && m[6] == 62 && m[7] == 64 && m[8] == 48 && m[0x16] == 0 && m[0x17] == 30, "a song's row out of range: %d %d %d %d %d %d", m[0], m[3], m[6], m[7], m[8], m[0x17]);
+         px->memory(p, SONGS + 12 * SONG + 16 + 24, SONG - 16 - 24, m);
+         { int bad = 0; for (int i = 0; i < SONG - 40; ++i) bad += m[i] != song[40 + i]; CHECK(!bad, "its other rows: %d bytes differ", bad); }
+         memset(wild, 0xa5, SLOT);
+         sysex(p, msg, mx_dump(MX_GLOBAL, 3, 7, wild, SLOT, msg, runs));
+         px->memory(p, SLOTS + 7 * SLOT, SLOT, m);
+         CHECK(m[1] == 15 && m[2] == 6 && m[0x12] == 15 && m[0x18] == 127 && m[0x3c] == 0x77 && m[0x5c] == 127 && m[0x7c] == 62 && m[0x9c] == 2 && m[0xbc] == 0xd0 && m[0xdc] == 7 && m[0xfc] == 2 && m[0x100] == 127,
+               "a slot out of range: %d %d %d %d %d %d %d %d %d %d", m[1], m[2], m[0x12], m[0x18], m[0x3c], m[0x5c], m[0x7c], m[0x9c], m[0xbc], m[0xdc]);
+      }
+      /* a pattern of version 5: a KEY of the third SCALE counted the other way, the MIDI tracks' too */
+      mx_pattern_clear(b);
+      b[XP_TR_SCALE + 1] = 2; b[XP_TR_KEY + 1] = 3;
+      b[XP_TR_SCALE + 2] = 1; b[XP_TR_KEY + 2] = 3;
+      b[0x440 + 4] = 2; b[0x446 + 4] = 5;
+      b[XU_MASK + 8 * 3 + 7] = 0x21;                     /* MIDI track 4: steps 1 and 6 */
+      sysex(p, msg, pat_make(20, 5, b, msg));
+      px->memory(p, PATTERNS + 20 * MX_PATTERN_SIZE, MX_PATTERN_SIZE, m);
+      CHECK(m[XP_TR_KEY + 1] == 9 && m[XP_TR_KEY + 2] == 3 && m[0x446 + 4] == 7, "version 5's keys: %d %d %d", m[XP_TR_KEY + 1], m[XP_TR_KEY + 2], m[0x446 + 4]);
+      CHECK(m[XU_MASK + 8 * 3 + 7] == 0x21, "the MIDI tracks' steps come with a pattern: %#x", m[XU_MASK + 8 * 3 + 7]);
+      /* versions 2 to 4: a step's chord notes stood the other way round, the step's own note last. Version 3 also
+         loses the chord of a step with no trig. Version 2 had its counts a byte further on. */
+      for (int v = 2; v <= 4; ++v) {
+         mx_pattern_clear(b);
+         b[XP_AMP + 7] = 0x10;                           /* track 1 step 5: a trig, the note 60, a chord of 64 and 67 */
+         b[XP_CHORD + 7] = 0x10;
+         b[XP_PITCH + 4] = 60;
+         b[LIST] = 64 << 1; b[LIST + 1] = 4;
+         b[LIST + 2] = 67 << 1; b[LIST + 3] = 4;
+         b[XP_CHORD + 8 + 6] = 0x02;                     /* track 2 step 10: no trig, the note 50, a chord of 70 */
+         b[XP_PITCH + 64 + 9] = 50;
+         b[LIST + 4] = 70 << 1; b[LIST + 5] = 0x40 | 9;
+         b[XP_CHORDS + (v == 2)] = 3;
+         sysex(p, msg, pat_make(21 + v, v, b, msg));
+         px->memory(p, PATTERNS + (21 + v) * MX_PATTERN_SIZE, MX_PATTERN_SIZE, m);
+         CHECK(m[XP_PITCH + 4] == 67 && m[LIST] == 64 << 1 && m[LIST + 1] == 4 && m[LIST + 2] == 60 << 1 && m[LIST + 3] == 4,
+               "version %d: step 5's notes %d, %d %d", v, m[XP_PITCH + 4], m[LIST] >> 1, m[LIST + 2] >> 1);
+         CHECK((m[XP_ARP_PLAY] & 8) && !(m[XP_ARP_PLAY + 2] & 8), "version %d: the arpeggiator's bit: %d %d", v, m[XP_ARP_PLAY], m[XP_ARP_PLAY + 2]);
+         if (v == 3) CHECK(m[XP_CHORDS] == 2 && !m[XP_CHORD + 8 + 6] && m[XP_PITCH + 64 + 9] == 50, "version 3: a chord with no trig goes: %d notes, %#x, %d", m[XP_CHORDS], m[XP_CHORD + 8 + 6], m[XP_PITCH + 64 + 9]);
+         else CHECK(m[XP_CHORDS] == 3 && m[XP_PITCH + 64 + 9] == 70 && m[LIST + 4] == 50 << 1 && m[LIST + 5] == (0x40 | 9), "version %d: step 10's notes %d, %d (%d in all)", v, m[XP_PITCH + 64 + 9], m[LIST + 4] >> 1, m[XP_CHORDS]);
+      }
+      /* a file: each dump to its place, the others counted; the playing pattern's kit is loaded */
+      CHECK(get(p, T(0, LEVEL)) == 90, "track 1's level before: %g", get(p, T(0, LEVEL)));
+      kit_of(p, 0, kit);
+      int n = 0, taken[6];
+      memcpy(file + n, "junk\xf0\x7e\x00\xf7", 8); n += 8;                                       /* not the unit's: not counted */
+      kit[0x0b] = 55; n += mx_dump(MX_KIT, MX_KIT_VERSION, 0, kit, MX_KIT_SIZE, file + n, runs);
+      kit[0x0b] = 33; n += mx_dump(MX_KIT, MX_KIT_VERSION, 3, kit, MX_KIT_SIZE, file + n, runs);
+      n += mx_dump(MX_KIT, MX_KIT_VERSION, 4, kit, MX_KIT_SIZE, file + n, runs); file[n - 4] ^= 1;   /* a wrong checksum */
+      mx_pattern_clear(b); b[XP_KIT] = 3; b[XP_LENGTH] = 48;
+      n += pat_make(0, MX_PATTERN_VERSION, b, file + n);
+      n += mx_dump(MX_SONG, 2, 11, song, SONG, file + n, runs);
+      slot[1] = 6; n += mx_dump(MX_GLOBAL, 3, 5, slot, SLOT, file + n, runs);
+      memcpy(file + n, "\xf0\x00\x20\x3c\x03\x00\x5d\x01\x02\xf7", 10); n += 10;                  /* a DigiPRO waveform's */
+      px->sysex(p, file, (size_t)n, taken);
+      if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+      CHECK(taken[0] == 2 && taken[1] == 1 && taken[2] == 1 && taken[3] == 1 && taken[4] == 1 && taken[5] == 1, "a file's dumps: %d %d %d %d, refused %d, other %d", taken[0], taken[1], taken[2], taken[3], taken[4], taken[5]);
+      CHECK(get(p, T(0, LEVEL)) == 33, "the playing pattern's kit is loaded: track 1's level %g", get(p, T(0, LEVEL)));
+      px->memory(p, PATTERNS, MX_PATTERN_SIZE, m);
+      CHECK(m[XP_LENGTH] == 48 && m[XP_KIT] == 3, "the pattern from the file: length %d, kit %d", m[XP_LENGTH], m[XP_KIT]);
+      px->memory(p, SONGS + 11 * SONG, 2, m);
+      CHECK(m[0] == 'A', "the song from the file");
+      px->memory(p, SLOTS + 5 * SLOT, 2, m);
+      CHECK(m[1] == 6, "the slot from the file");
+      px->memory(p, 0x70059c + 4 * MX_KIT_SIZE, 1, m);
+      CHECK(m[0] == -1, "the damaged kit is not in the memory");
+      /* the kit being played comes again: it is loaded; a file's only kit is loaded */
+      kit[0x0b] = 21; n = mx_dump(MX_KIT, MX_KIT_VERSION, 3, kit, MX_KIT_SIZE, file, runs);
+      kit[0x0b] = 22; n += mx_dump(MX_KIT, MX_KIT_VERSION, 9, kit, MX_KIT_SIZE, file + n, runs);
+      px->sysex(p, file, (size_t)n, taken);
+      if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+      CHECK(taken[0] == 2 && get(p, T(0, LEVEL)) == 21, "the kit being played came again: level %g", get(p, T(0, LEVEL)));
+      kit[0x0b] = 77; n = mx_dump(MX_KIT, MX_KIT_VERSION, 40, kit, MX_KIT_SIZE, file, runs);
+      px->sysex(p, file, (size_t)n, taken);
+      if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+      CHECK(taken[0] == 1 && get(p, T(0, LEVEL)) == 77, "a file's only kit is loaded: level %g", get(p, T(0, LEVEL)));
+      px->sysex(p, file, 20, taken);   /* a file cut short */
+      CHECK(!taken[0] && !taken[4] && !taken[5] && get(p, T(0, LEVEL)) == 77, "a file cut short: %d %d %d", taken[0], taken[4], taken[5]);
       done(p);
    }
    {  /* VO-6 on a track: its knobs' names, and it speaks */
@@ -1476,6 +1622,6 @@ int main(int argc, char **argv) {
       CHECK(loud() == 3, "48 kHz: outputs %x", loud());
       done(p);
    }
-   puts("PASS: the parameters, channels, outputs, NEIBOR, input, machines, MULTI TRIG, MULTI ENV, TRIG POS, KIT > TRIG, the pattern, TRANSPOSE, the joystick, swing, slide, the arpeggiators, the mutes, POLY, the kit memory, kit and pattern SysEx, state and rates");
+   puts("PASS: the parameters, channels, outputs, NEIBOR, input, machines, MULTI TRIG, MULTI ENV, TRIG POS, KIT > TRIG, the pattern, TRANSPOSE, the joystick, swing, slide, the arpeggiators, the mutes, POLY, the kit memory, kit and pattern SysEx, the SysEx import, state and rates");
    return 0;
 }

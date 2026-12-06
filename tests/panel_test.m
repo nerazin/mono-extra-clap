@@ -10,12 +10,17 @@
 #include <math.h>
 #include "../source/mono_extra_panel.h"
 #include "../source/mono_extra_keys.h"
+#include "../source/mono_six_sysex.h"   /* to make a dump */
+#include <objc/message.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { ++fails; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static void host_cb(const clap_host_t *h) { (void)h; }
-static const void *host_ext(const clap_host_t *h, const char *id) { (void)h; (void)id; return NULL; }
+static uint32_t askedW, askedH;   /* the size the editor last asked the host for */
+static bool host_resize(const clap_host_t *h, uint32_t w, uint32_t hh) { (void)h; askedW = w; askedH = hh; return true; }
+static const clap_host_gui_t host_gui = {NULL, host_resize, NULL, NULL, NULL};
+static const void *host_ext(const clap_host_t *h, const char *id) { (void)h; return !strcmp(id, CLAP_EXT_GUI) ? &host_gui : NULL; }
 static const clap_host_t host = {CLAP_VERSION_INIT, NULL, "panel_test", "", "", "1", host_ext, host_cb, host_cb, host_cb};
 
 static BOOL keyed = YES;
@@ -121,10 +126,10 @@ static NSString *logText(void) {
 int main(int argc, char **argv) {
    if (argc < 2) { printf("usage: panel_test bundle [snapshot dir]\n"); return 2; }
    const char *dir = argc > 2 ? argv[2] : NULL;
-   char home[1024], cmd[1100];
+   char home[1024], cmd[2300];
    snprintf(home, sizeof home, "%s/mx_panel_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
    if (!mkdtemp(home)) { printf("FAIL mkdtemp\n"); return 1; }
-   snprintf(cmd, sizeof cmd, "mkdir -p '%s/Library/Logs'", home);
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/Library/Logs' '%s/Library/Application Support'", home, home);
    if (system(cmd) || setenv("HOME", home, 1)) { printf("FAIL the test's HOME\n"); return 1; }
    if (dir) { snprintf(cmd, sizeof cmd, "mkdir -p '%s'", dir); system(cmd); }
    [NSApplication sharedApplication];
@@ -151,7 +156,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_1_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_3_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -423,6 +428,96 @@ int main(int argc, char **argv) {
    }
    gui->set_size(P, MX_GUI_W, MX_GUI_H);
    pump();
+
+   /* ---- the menu: the version and the size sign, the sizes, the default size, a SysEx file, the kit memory ---- */
+   {
+      const NSRect about = [[V valueForKey:@"aboutRect"] rectValue];
+      CHECK(NSContainsRect(all, about) && !NSIntersectsRect(about, lcdRect()), "the version and the size sign are not on the panel");
+      for (int b = 0; b < XB_COUNT; ++b) CHECK(!NSIntersectsRect(about, capOf(b)), "the size sign lies on cap %d", b);
+      for (int n = 0; n <= XN_COUNT; ++n) CHECK(!NSIntersectsRect(about, dialOf(n)), "the size sign lies on knob %d", n);
+      for (int l = 0; l < XL_COUNT; ++l) CHECK(!NSIntersectsRect(about, ledOf(l)), "the size sign lies on LED %d", l);
+      for (NSUInteger i = 0; i < legs.count; ++i) CHECK(!NSIntersectsRect(about, [legs[i] rectValue]), "the size sign lies on legend %d", (int)i);
+      NSMenuItem *(^item)(NSString *) = ^NSMenuItem *(NSString *t) {
+         for (NSMenuItem *i in ((NSMenu *)[V valueForKey:@"sizeMenu"]).itemArray) if ([i.title hasPrefix:t]) return i;
+         return nil;
+      };
+      BOOL (^kit)(const char *, int) = ^BOOL(const char *sel, int n) { return ((BOOL (*)(id, SEL, int))objc_msgSend)(V, sel_registerName(sel), n); };
+      NSString *(^sign)(void) = ^NSString *{ return [V valueForKey:@"sizeText"]; };
+      NSString *settings = [NSString stringWithFormat:@"%s/Library/Application Support/Mono Extra.settings", home];
+      NSMenu *menu = [V valueForKey:@"sizeMenu"];
+      int lines = 0;
+      for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
+      CHECK(lines == 10, "the menu has %d lines", lines);
+      NSString *name = [NSString stringWithFormat:@"Mono Extra %s (", P->desc->version];
+      CHECK([menu.itemArray[0].title hasPrefix:name] && !menu.itemArray[0].enabled, "the menu's first line: %s", menu.itemArray[0].title.UTF8String);
+      CHECK([[V valueForKey:@"aboutText"] isEqual:menu.itemArray[0].title], "the version on the panel");
+      CHECK(item(@"100%").state == NSControlStateValueOn && item(@"50%").state == NSControlStateValueOff && item(@"150%").target == V, "the sizes");
+      CHECK(item(@"Set 100% as Default Size") && !item(@"Set 100% as Default Size").enabled && [sign() isEqual:@"DEFAULT SIZE"], "at the default size: %s", sign().UTF8String);
+      CHECK(item(@"Import SysEx…") && item(@"Load Kit… (playing kit 1)") && item(@"Save Kit As…").tag == 1, "the memory's lines");
+      {  /* the sign lights up under the pointer */
+         const uint64_t dim = hashRect(about);
+         [V mouseEntered:nil];
+         const uint64_t lit = hashRect(about);
+         [V mouseExited:nil];
+         CHECK(lit != dim && hashRect(about) == dim, "the size sign under the pointer");
+      }
+      /* a size picked: the host is asked, and the editor has it */
+      [V performSelector:NSSelectorFromString(@"pickSize:") withObject:item(@"75%")];
+      pump();
+      CHECK(askedW == 885 && askedH == 375 && gui->get_size(P, &gw, &gh) && gw == 885 && gh == 375, "75%%: asked %u x %u, has %u x %u", askedW, askedH, gw, gh);
+      CHECK(NSEqualSizes(V.frame.size, NSMakeSize(885, 375)) && [sign() isEqual:@"SIZE 75%"] && item(@"75%").state == NSControlStateValueOn, "the editor at 75%%: %s", sign().UTF8String);
+      /* made the default: a line of the settings file, the others kept; a new instance opens so */
+      [@"editor_width 1000\nsomething else" writeToFile:settings atomically:YES encoding:NSUTF8StringEncoding error:nil];
+      CHECK(item(@"Set 75% as Default Size").enabled, "75%% can be made the default");
+      [V performSelector:NSSelectorFromString(@"setDefaultSize:") withObject:nil];
+      NSString *kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
+      CHECK([kept isEqual:@"editor_width 1000\nsomething else\npanel_width 885\n"], "the settings file: %s", kept.UTF8String);
+      CHECK([sign() isEqual:@"DEFAULT SIZE"] && !item(@"Set 75% as Default Size").enabled, "75%% is the default now: %s", sign().UTF8String);
+      {
+         const clap_plugin_t *q = f->create_plugin(f, &host, "works.reconstruction.monoextra");
+         const clap_plugin_gui_t *g2 = q && q->init(q) ? q->get_extension(q, CLAP_EXT_GUI) : NULL;
+         uint32_t w2 = 0, h2 = 0;
+         CHECK(g2 && g2->create(q, CLAP_WINDOW_API_COCOA, false) && g2->get_size(q, &w2, &h2) && w2 == 885 && h2 == 375, "a new instance's editor: %u x %u", w2, h2);
+         if (g2) g2->destroy(q);
+         if (q) q->destroy(q);
+      }
+      [V performSelector:NSSelectorFromString(@"pickSize:") withObject:item(@"100%")];
+      pump();
+      CHECK(gui->get_size(P, &gw, &gh) && gw == MX_GUI_W && [sign() isEqual:@"SIZE 100%"], "back at 100%%: %u, %s", gw, sign().UTF8String);
+      [V performSelector:NSSelectorFromString(@"setDefaultSize:") withObject:nil];
+      kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
+      CHECK([kept isEqual:@"editor_width 1000\nsomething else\npanel_width 1180\n"] && [sign() isEqual:@"DEFAULT SIZE"], "the default set again: %s", kept.UTF8String);
+      /* a SysEx file: what was taken, in words; a file's only kit is played */
+      static uint8_t image[MX_KIT_SIZE], msg[2 * MX_MESSAGE(MX_KIT_SIZE)], runs[2 * MX_KIT_SIZE];
+      static int16_t m[MX_KIT_SIZE];
+      X->memory(P, 0x700028, MX_KIT_SIZE, m);
+      for (int i = 0; i < MX_KIT_SIZE; ++i) image[i] = (uint8_t)m[i];
+      memcpy(image, "FROM FILE", 10);
+      image[0x0b] = 41;
+      int n = mx_dump(MX_KIT, MX_KIT_VERSION, 5, image, MX_KIT_SIZE, msg, runs);
+      memcpy(msg + n, "\xf0\x00\x20\x3c\x03\x00\x5d\x00\xf7", 9);
+      NSString *said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData dataWithBytes:msg length:(NSUInteger)n + 9]];
+      CHECK([said isEqual:@"Taken into the memory: 1 kit.\n1 other message of the unit's (DigiPRO waveforms and the like) is not read."], "the import said: %s", said.UTF8String);
+      X->memory(P, 0x700028, MX_KIT_SIZE, m);
+      CHECK(m[0] == 'F' && m[0x0b] == 41 && item(@"Load Kit… (playing kit 6)"), "the file's kit is played: %c, level %d", m[0], m[0x0b]);
+      msg[n - 4] ^= 1;
+      said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData dataWithBytes:msg length:(NSUInteger)n]];
+      CHECK([said isEqual:@"No kit, pattern, song or global slot of a Monomachine was taken from this file.\n1 dump was refused: damaged, or of a version the unit does not take either."], "a damaged file: %s", said.UTF8String);
+      said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData data]];
+      CHECK([said hasPrefix:@"No kit"] && ![said containsString:@"\n"], "an empty file: %s", said.UTF8String);
+      /* the kit memory by number, 1 to 128 */
+      CHECK(kit("saveKitNumber:", 9) && item(@"Load Kit… (playing kit 9)"), "Save Kit As 9");
+      X->memory(P, 0x70059c + 8 * MX_KIT_SIZE, MX_KIT_SIZE, m);
+      CHECK(m[0] == 'F' && m[0x0b] == 41, "kit 9 of the memory: %d, level %d", m[0], m[0x0b]);
+      CHECK(kit("loadKitNumber:", 1) && item(@"Load Kit… (playing kit 1)"), "Load Kit 1");
+      X->memory(P, 0x700028, MX_KIT_SIZE, m);
+      CHECK(m[0] == 0xff && m[0x0b] == 90, "an empty place gives a new kit: %d, level %d", m[0], m[0x0b]);
+      CHECK(kit("loadKitNumber:", 6), "Load Kit 6");
+      X->memory(P, 0x700028, MX_KIT_SIZE, m);
+      CHECK(m[0] == 'F' && m[0x0b] == 41, "kit 6 loaded: %d, level %d", m[0], m[0x0b]);
+      CHECK(!kit("loadKitNumber:", 0) && !kit("loadKitNumber:", 129) && !kit("saveKitNumber:", 0) && !kit("saveKitNumber:", 129), "no such kit number");
+      pump();
+   }
 
    /* ---- closing ---- */
    kd(XK_J); kd(XK_K);

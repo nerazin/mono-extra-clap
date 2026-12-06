@@ -37,12 +37,14 @@ are.
 The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts.
 
-This is 0.2.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.3.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
-trigged once. Read "Differences from the hardware" and "Accuracy" before
-relying on a detail.
+trigged once. 0.3.0 reads a file of the unit's SysEx dumps into the memory
+(kits, patterns, songs, GLOBAL slots) and gives the editor a menu: its sizes,
+the version, the import, and the kit memory by number. Read "Differences from
+the hardware" and "Accuracy" before relying on a detail.
 
 ## Controls
 
@@ -70,6 +72,19 @@ Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
 | DATA PAGE previous, next | `[`, `]` |
 
 Escape, or the editor losing the focus, lets go of every key held.
+
+**The menu.** The two faint lines at the top left, the version with the
+commit it was built from and the size, open a menu when clicked:
+
+- **50% to 150%** resizes the window; **Set as Default Size** makes the
+  present size the one new instances open at (a line of
+  `~/Library/Application Support/Mono Extra.settings`).
+- **Import SysEx…** reads a `.syx` file of the unit's dumps. Every kit,
+  pattern, song and GLOBAL slot in it goes to its own place in the memory and
+  replaces what was there; the plug-in then says how many of each it took.
+  See "How it behaves".
+- **Load Kit…** and **Save Kit As…** ask for a kit number, 1 to 128, and do
+  what KIT > LOAD and KIT > SAVE do, the kit keeping its name.
 
 What the keys do is the unit's, and the Monomachine manual describes it. In
 short:
@@ -171,6 +186,21 @@ their dials and in the host; the unit's pictures for them are not drawn.
   slots, the songs, the MIDI tracks, the tempo, MASTER VOLUME, the modes. The
   kit and pattern memory is in the state too.
 
+- **Import SysEx.** The dumps are taken as the unit's own receiver takes
+  them: a kit of version 2, a song of version 2, a GLOBAL slot of version 2 or
+  3, a pattern of versions 2 to 6. A pattern of an older version is made the
+  newest as the unit makes it when its SYSEX RECEIVE window closes (chord
+  notes reordered, a KEY of the third SCALE counted the other way). A dump
+  with a wrong checksum or length, or of another version, is refused and
+  counted. Each goes to the place its dump names (the unit's ORIG mode); a
+  dump shorter than its memory replaces only as far as it reaches. Then the
+  kit to play is loaded if the import changed it: the playing pattern's kit
+  when that pattern came, else the kit being played when it came, else a
+  file's only kit; the kit played until then is the UNDO KIT. The GLOBAL slot
+  in use takes effect at once. A setting no window of the unit's can make (a
+  damaged file's) is brought to the nearest it can. Where the host has undo,
+  the import is one undo step. The same dumps are also taken from MIDI in.
+
 ## Differences from the hardware
 
 Left out on purpose:
@@ -182,7 +212,11 @@ Left out on purpose:
 - **SFX-6 only:** its keyboard, joystick and MULTI TRIG key. ASSIGN has the
   VEL and KEY tabs only; MIDI bend and controllers 1 and 2 still move the
   stick through a kit's rows.
-- **+DRIVE, SysEx menus and TURBO:** GLOBAL's FILE row is absent.
+- **+DRIVE, SysEx menus and TURBO:** GLOBAL's FILE row is absent. A file of
+  dumps is read from the editor's menu instead. It always goes to the dumps'
+  own places (no SPEC position, no VERF), and DigiPRO waveform dumps are
+  passed over and counted. There is no export to a file. Over MIDI a kit's or
+  a pattern's request is answered with its dump, a song's or a slot's is not.
 - **The analog output stage** is not modelled; MASTER VOLUME's taper is a
   square law, not measured from a unit.
 - **The knobs have no push.** A single lock cannot be removed by clicking its
@@ -365,6 +399,29 @@ track that had not played starts alike (the first samples -26, -156, -681,
 during the run the engine comparison differs, for the reasons under
 "Differences": what the old machine leaves in memory is not modelled.
 
+**Import SysEx (0.3.0).** The unpacking, a kit's dump and a pattern's of
+version 6 are Mono Super's, checked there against the OS's own sender and
+receiver. New here: the conversion of a pattern of versions 2 to 5 was run
+against the OS's own four converters in the 68k emulator on 96,000 patterns
+(made-up ones: chord lists such as the unit made them, with faults, and one
+in eight of any bytes): 0 differ. Of 25 mistakes planted in the port the
+check caught 23; the other two change nothing that can be seen. One thing is
+the plug-in's own: behind a version 3 pattern's last chord note the unit
+leaves whatever its scratch list held, the plug-in writes "no note". A song's
+and a GLOBAL slot's dump are their memory unpacked, which the plug-in keeps
+as the unit does; the versions taken and the four settings a slot of version
+2 lacks were read from the OS's receivers, not run against them. **No dump
+from a physical unit was at hand**: every file imported so far was made by
+the tests. Files of valid dumps holding random bytes were imported into a
+build with the sanitizers and then played and browsed by random key presses,
+176 files; the faults that turned up are fixed (see below).
+
+Three older faults came to light with it and are fixed in 0.3.0: a kit's
+MULTI TRIG TIMING was shown but not used after a kit was loaded or a project
+opened (only after it was set in the window); in POLY an arpeggiator's note
+above the last key wrote past a table; a pattern's request over MIDI was
+answered without the MIDI tracks' steps.
+
 ## Build
 
 ```bash
@@ -386,9 +443,13 @@ if it is installed. The editor tests need the window server.
 
 - `tests/test_core.c` needs no firmware: the tables and every machine's track
   against hashes taken from the firmware, and the main-CPU parts against
-  hashes taken when they matched the OS.
+  hashes taken when they matched the OS. The older patterns' conversion is
+  hashed over 256 patterns (`tests/old_pattern.h`) against what the OS's own
+  converters make of them.
 - `tests/super_test.c` checks the six-track engine through the bundle:
-  parameters, channels, routing, the note handler, kits, patterns and state.
+  parameters, channels, routing, the note handler, kits, patterns and state,
+  and Mono Extra's SysEx import (each kind of dump, the older patterns, a
+  file, values out of range).
 - `tests/panel_run.sh` runs the key scripts in `tests/panel/` on the front
   end (`tests/panel_script.c`) and compares what each prints with the file
   beside it. They are the scripts that were compared with the emulated unit;
@@ -397,7 +458,8 @@ if it is installed. The editor tests need the window server.
   compared with the unit.
 - `tests/keys_test.c` checks the keyboard map, `tests/font_test.c` the LCD's
   fonts and drawing, `tests/panel_test.m` the panel view with real AppKit
-  events.
+  events and its menu (the sizes, the default size, a SysEx file, the kit
+  memory by number).
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

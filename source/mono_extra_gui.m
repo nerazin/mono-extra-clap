@@ -13,7 +13,10 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_1_0
+#define PanelView MonoExtraPanelView_0_3_0
+#ifndef MT_COMMIT
+#define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
+#endif
 
 static const double kClick = 3;          /* points of a drag that make a click of a knob */
 static const double kScrollClick = 8;    /* points of scroll that make one */
@@ -50,8 +53,34 @@ static void logLine(NSString *what) {
    fclose(f);
 }
 
-/* shortcut: no saved default size, add the sister's settings file when asked */
-uint32_t mx_gui_default_width(void) { return MX_GUI_W; }
+/* The size new instances open at, outside the projects: a line of the settings file, which the track editor's lines
+ * share (mono_track_gui.m keeps the lines it does not know, as this does). */
+#define SETTINGS "Application Support/Mono Extra.settings"
+static const char kWidth[] = "panel_width ";
+static uint32_t defaultWidth = MX_GUI_W;   /* as last read or set in this process, for the editors to show */
+uint32_t mx_gui_default_width(void) {
+   FILE *f = libraryFile(SETTINGS, "r");
+   char line[512];
+   unsigned w = 0;
+   while (f && fgets(line, sizeof line, f)) if (!strncmp(line, kWidth, sizeof kWidth - 1)) w = (unsigned)strtoul(line + sizeof kWidth - 1, NULL, 10);
+   if (f) fclose(f);
+   return defaultWidth = w ? w : MX_GUI_W;
+}
+static BOOL saveDefaultWidth(unsigned w) {
+   char keep[8192], line[512];
+   size_t n = 0;
+   FILE *f = libraryFile(SETTINGS, "r");
+   while (f && fgets(line, sizeof line, f)) {
+      const size_t l = strlen(line);
+      if (strncmp(line, kWidth, sizeof kWidth - 1) && n + l + 1 < sizeof keep) { memcpy(keep + n, line, l); n += l; }
+   }
+   if (f) fclose(f);
+   if (n && keep[n - 1] != '\n') keep[n++] = '\n';
+   if (!(f = libraryFile(SETTINGS, "w"))) return NO;
+   const BOOL wrote = fwrite(keep, 1, n, f) == n && fprintf(f, "%s%u\n", kWidth, w) > 0;
+   return !fclose(f) && wrote;
+}
+static int percent(double width) { return (int)lround(width * 100 / MX_GUI_W); }
 
 /* Each font is asked for once and kept: asked for at every drawing, macOS returned none about once in half a million calls. */
 static NSFont *mono(CGFloat size, NSFontWeight w) {
@@ -110,6 +139,9 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    XPanel _panel, _prev;
    BOOL _havePrev, _focus;
    NSRect _cap[XB_COUNT], _dial[XN_COUNT + 1], _led[XL_COUNT], _lcd, _bezel;
+   NSRect _about;         /* the version and the size sign: a click opens the menu */
+   BOOL _hot;             /* the pointer is on them */
+   NSTrackingArea *_over;
    Leg _leg[MAX_LEG];
    int _nleg;
    uint8_t _shown[XB_COUNT];   /* what was drawn as held */
@@ -159,6 +191,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (void)layout {
    _nleg = 0;
    /* left column */
+   _about = NSMakeRect(10, 9, 148, 27);
    [self knobN:XN_MASTER cx:80 cy:64];
    [self leg:"MASTER VOLUME" x:80 y:108 size:9 align:L_MID alpha:1];
    [self key:XB_TEMPO x:30 y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
@@ -256,6 +289,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (NSArray *)ledRects { return [self rects:_led count:XL_COUNT]; }
 - (NSData *)ledStates { return [NSData dataWithBytes:_panel.led length:sizeof _panel.led]; }
 - (NSValue *)lcdRect { return [NSValue valueWithRect:_lcd]; }
+- (NSValue *)aboutRect { return [NSValue valueWithRect:_about]; }
 - (NSArray *)legends {
    NSMutableArray *a = [NSMutableArray new];
    for (int i = 0; i < _nleg; ++i) [a addObject:[NSValue valueWithRect:_leg[i].r]];
@@ -268,6 +302,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    if (!(self = [super initWithFrame:NSMakeRect(0, 0, MX_GUI_W, MX_GUI_H)])) return nil;
    _p = p;
    _mouseBtn = _dragKnob = _scrollKnob = -1;
+   mx_gui_default_width();   /* for the size sign */
    [self layout];
    mx_ui_panel(_p, CACurrentMediaTime(), &_panel);
    return self;
@@ -305,11 +340,21 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 446, 797, 1010}[i], 296, 1, 112));
    for (int i = 0; i < _nleg; ++i)
       if ([self wants:_leg[i].r]) drawText(_leg[i].t, _leg[i].r, _leg[i].size, NSFontWeightMedium, C(_leg[i].color, _leg[i].alpha), NSTextAlignmentCenter);
+   if ([self wants:_about]) [self drawAbout];
    if ([self wants:_bezel]) [self drawLcd:g];
    for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:_dial[n]]) [self drawKnob:n context:g];
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:_cap[b]]) [self drawCap:b];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
+}
+/* Barely there until the pointer is on them: the version with the commit it was built from, and the size. */
+- (BOOL)sizeIsDefault { return percent(self.frame.size.width) == percent(defaultWidth); }   /* to the percent: a host may round the size */
+- (NSString *)aboutText { return [NSString stringWithFormat:@"Mono Extra %s (%s)", _p->desc->version, MT_COMMIT]; }
+- (NSString *)sizeText { return [self sizeIsDefault] ? @"DEFAULT SIZE" : [NSString stringWithFormat:@"SIZE %d%%", percent(self.frame.size.width)]; }
+- (void)drawAbout {
+   NSColor *c = C(_hot ? TEXT : MUTED, _hot ? 0.85 : 0.3);
+   drawText([self aboutText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 1, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
+   drawText([self sizeText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 14, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
 }
 - (void)drawLcd:(CGContextRef)g {
    fillRound(_bezel, 6, C(0x050607, 1));
@@ -497,6 +542,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    [self takeKeys];
    const NSPoint p = [self pointOf:e];
    if (_mouseBtn >= 0 || _dragKnob >= 0) return;
+   if (NSPointInRect(p, _about)) { [self openMenu]; return; }   /* the editor may be gone */
    const int b = [self capAt:p];
    if (b >= 0) {
       XkOut o = {0};
@@ -547,6 +593,120 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    if (!clicks) return;
    _scrollAcc -= clicks;
    mx_ui_turn(_p, n, clicks);
+}
+
+/* ---- the menu ---------------------------------------------------------------------------------------------------------- */
+
+- (void)updateTrackingAreas {
+   [super updateTrackingAreas];
+   if (_over) [self removeTrackingArea:_over];
+   _over = [[NSTrackingArea alloc] initWithRect:_about options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways owner:self userInfo:nil];
+   [self addTrackingArea:_over];
+}
+- (void)setHot:(BOOL)hot { if (hot != _hot) { _hot = hot; [self setNeedsDisplayInRect:_about]; } }
+- (void)mouseEntered:(NSEvent *)e { (void)e; [self setHot:YES]; }
+- (void)mouseExited:(NSEvent *)e { (void)e; [self setHot:NO]; }
+/* The version; the sizes, which resize this window, and the present one made the default; the unit's memory: a file of
+ * its SysEx dumps read into it, and the kit memory by number. */
+- (NSMenu *)sizeMenu {
+   static const int sizes[5] = {50, 75, 100, 125, 150};
+   const int now = percent(self.frame.size.width);
+   const NSSize room = self.window.screen.visibleFrame.size, full = self.window.frame.size, view = self.frame.size;
+   NSMenu *menu = [NSMenu new];
+   menu.autoenablesItems = NO;
+   [menu addItemWithTitle:[self aboutText] action:nil keyEquivalent:@""].enabled = NO;
+   [menu addItem:NSMenuItem.separatorItem];
+   for (int k = 0; k < 5; ++k) {
+      NSMenuItem *m = [menu addItemWithTitle:[NSString stringWithFormat:@"%d%%", sizes[k]] action:@selector(pickSize:) keyEquivalent:@""];
+      m.target = self;
+      m.tag = sizes[k];
+      m.state = sizes[k] == now ? NSControlStateValueOn : NSControlStateValueOff;
+      m.enabled = !self.window.screen || sizes[k] == now || (MX_GUI_W * sizes[k] / 100 + full.width - view.width <= room.width
+                                                             && MX_GUI_H * sizes[k] / 100 + full.height - view.height <= room.height);
+   }
+   [menu addItem:NSMenuItem.separatorItem];
+   NSMenuItem *d = [menu addItemWithTitle:[NSString stringWithFormat:@"Set %d%% as Default Size", now] action:@selector(setDefaultSize:) keyEquivalent:@""];
+   d.target = self;
+   d.enabled = ![self sizeIsDefault];
+   [menu addItem:NSMenuItem.separatorItem];
+   [menu addItemWithTitle:@"Import SysEx…" action:@selector(importSysex:) keyEquivalent:@""].target = self;
+   [menu addItem:NSMenuItem.separatorItem];
+   [menu addItemWithTitle:[NSString stringWithFormat:@"Load Kit… (playing kit %d)", mx_ui_kit(_p) + 1] action:@selector(askKit:) keyEquivalent:@""].target = self;
+   NSMenuItem *save = [menu addItemWithTitle:@"Save Kit As…" action:@selector(askKit:) keyEquivalent:@""];
+   save.target = self;
+   save.tag = 1;
+   return menu;
+}
+- (void)openMenu {
+   PanelView *me = self;   /* the host may destroy the editor while the menu is open */
+   [self letKeysGo];       /* a key released while a menu is open never arrives */
+   [[self sizeMenu] popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(_about), NSMaxY(_about) + 2) inView:self];
+   [me setHot:NO];   /* the pointer is where the menu was */
+}
+/* A larger window is moved as far as it takes to be on its screen, its title bar first. */
+- (void)pickSize:(NSMenuItem *)m {
+   NSWindow *w = self.window;
+   if (!w) return;
+   if (!mx_ui_resize(_p, (int)m.tag)) { NSBeep(); return; }
+   if (!w.screen) return;
+   const NSRect f = w.frame, v = w.screen.visibleFrame;
+   const NSPoint o = {fmax(fmin(NSMinX(f), NSMaxX(v) - f.size.width), NSMinX(v)), fmin(fmax(NSMinY(f), NSMinY(v)), NSMaxY(v) - f.size.height)};
+   if (!NSEqualPoints(o, f.origin)) [w setFrameOrigin:o];
+}
+- (void)setDefaultSize:(NSMenuItem *)m {
+   (void)m;
+   if (!saveDefaultWidth((unsigned)lround(self.frame.size.width))) {
+      logLine(@"could not save the settings in ~/Library/" SETTINGS);
+      NSBeep();
+   }
+   mx_gui_default_width();
+   [self setNeedsDisplayInRect:_about];
+}
+/* A file of the unit's SysEx dumps into its memory; what was taken, in words. */
+- (NSString *)importSysexData:(NSData *)d {
+   static NSString *const what[4] = {@"kit", @"pattern", @"song", @"global slot"};
+   int n[6] = {0};
+   if (d.length) mx_ui_sysex_import(_p, d.bytes, d.length, n);
+   NSMutableArray<NSString *> *parts = [NSMutableArray new];
+   for (int k = 0; k < 4; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], what[k], n[k] == 1 ? "" : "s"]];
+   NSMutableString *s = [NSMutableString stringWithString:parts.count ? [NSString stringWithFormat:@"Taken into the memory: %@.", [parts componentsJoinedByString:@", "]]
+                                                                     : @"No kit, pattern, song or global slot of a Monomachine was taken from this file."];
+   if (n[4]) [s appendFormat:@"\n%d dump%s refused: damaged, or of a version the unit does not take either.", n[4], n[4] == 1 ? " was" : "s were"];
+   if (n[5]) [s appendFormat:@"\n%d other message%s of the unit's (DigiPRO waveforms and the like) %s not read.", n[5], n[5] == 1 ? "" : "s", n[5] == 1 ? "is" : "are"];
+   return s;
+}
+- (void)importSysex:(NSMenuItem *)m {
+   (void)m;
+   NSOpenPanel *panel = [NSOpenPanel openPanel];
+   PanelView *me = self;   /* the host may destroy the editor while the panel is open: then its plug-in may be gone too */
+   panel.message = @"A SysEx file from the unit. Its kits, patterns, songs and global slots replace those at the same places.";
+   if ([panel runModal] != NSModalResponseOK || !me.superview) return;
+   NSNumber *size = nil;
+   [panel.URL getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+   NSAlert *said = [NSAlert new];
+   said.messageText = @"Import SysEx";
+   said.informativeText = size.unsignedLongLongValue > 64u << 20 ? @"This file is too large to be the unit's SysEx dumps."   /* its whole memory is under two megabytes */
+                                                                 : [me importSysexData:[NSData dataWithContentsOfURL:panel.URL]];
+   [said runModal];
+}
+/* The kit memory by number, 1 to 128 as the unit counts them. */
+- (BOOL)loadKitNumber:(int)n { return mx_ui_kit_load(_p, n - 1); }
+- (BOOL)saveKitNumber:(int)n { return mx_ui_kit_save(_p, n - 1); }
+- (void)askKit:(NSMenuItem *)m {
+   const BOOL save = m.tag == 1;
+   PanelView *me = self;
+   NSAlert *ask = [NSAlert new];
+   ask.messageText = save ? @"Save the kit being played as kit number" : @"Load kit number";
+   ask.informativeText = save ? @"1 to 128. What that kit held becomes the UNDO KIT." : @"1 to 128. The kit played until now becomes the UNDO KIT.";
+   NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 80, 22)];
+   field.integerValue = mx_ui_kit(_p) + 1;
+   ask.accessoryView = field;
+   [ask addButtonWithTitle:save ? @"Save" : @"Load"];
+   [ask addButtonWithTitle:@"Cancel"];
+   ask.window.initialFirstResponder = field;
+   if ([ask runModal] != NSAlertFirstButtonReturn || !me.superview) return;
+   const int n = (int)field.integerValue;
+   if (!(save ? [me saveKitNumber:n] : [me loadKitNumber:n])) NSBeep();   /* no such number */
 }
 
 /* ---- window life ------------------------------------------------------------------------------------------------------- */
@@ -640,6 +800,7 @@ void mx_gui_set_size(void *gui, uint32_t w, uint32_t h) {
    PanelView *v = (__bridge PanelView *)gui;
    [v setFrameSize:NSMakeSize(w, h)];
    [v setBoundsSize:NSMakeSize(MX_GUI_W, MX_GUI_H)];   /* everything is laid out in these units */
+   [v updateTrackingAreas];
    v.needsDisplay = YES;
    [v holdEdges];
 }

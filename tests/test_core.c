@@ -14,12 +14,16 @@
 #include "../source/mono_six.h"
 #include "../source/mono_six_host.h"
 #include "../source/mono_six_sysex.h"
+#define MX_UPGRADE_ONLY   /* of mono_extra_sysex.h, the conversion of older patterns alone */
+#include "../source/mono_extra_sysex.h"
+#include "old_pattern.h"
 #define ENV_HASH 0xb47512e3u
 #define NOTE_HASH 0xc3482e9fu
 static MfPitch trn0;   /* no transpose glide: it stays at 0 */
 #define TRIG_HASH 0x3bdfb740u
 #define KIT_HASH 0x3abad25du   /* the unit's own dump of the same kit memory, 198 bytes */
 #define PATTERN_HASH 0x08d59ca3u   /* the unit's own dump of a pattern it cleared, 209 bytes */
+#define UPGRADE_HASH 0x5ecbad3au   /* the unit's own conversion of old_pattern.h's 256 patterns of versions 2 to 5 */
 
 /* Mono Super's own: MULTI ENV on a kernel, and where a note goes. Both ran against the firmware and the main OS from
  * random words and events with no difference; the hashes are the code's own at that time, kept so it stays as it was. */
@@ -1395,6 +1399,16 @@ int main(void) {
          printf("FAIL: a cleared pattern's dump 0x%08x, %d bytes\n", x, n);
          bad = 1;
       }
+   }
+   {  /* patterns of versions 2 to 5 made the newest: the hash is the one of what the unit's own converters make of them */
+      static uint8_t b[MX_PATTERN_SIZE];
+      uint32_t x = 2166136261u;
+      for (int n = 0; n < 256; ++n) {
+         op_pattern(1000 + (uint32_t)n, 2 + n % 4, b);
+         mx_pattern_upgrade(b, 2 + n % 4);
+         for (int i = 0; i < MX_PATTERN_SIZE; ++i) x = st_fnv(x, b[i]);
+      }
+      if (x != UPGRADE_HASH) { printf("FAIL: the older patterns' conversion 0x%08x\n", x); bad = 1; }
    }
    {
       const uint32_t he = env_hash(), hn = note_hash(), ht = trig_hash();

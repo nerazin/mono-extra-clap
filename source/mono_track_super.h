@@ -258,6 +258,7 @@ static void kit_row(SuKit *k, int t, int id, int at) {   /* a KIT ASSIGN row: PA
    kit_byte(k, t, id + 1, XK_ROW_DEST + at);
    if (kit_par(k, t, id + 2, (int8_t)k->b[XK_ROW_ADD + at] + 64, &x)) k->b[XK_ROW_ADD + at] = (uint8_t)(x - 64);
 }
+static void mx_kit_taken(Super *u, const uint8_t *b);
 static void su_kit_walk(Super *u, uint8_t *b, bool load) {
    static const uint8_t input[7] = {MK_AUX_IN, MK_AUX_IN | MK_ADC_L, MK_AUX_IN | MK_ADC_R, MK_AUX_IN | MK_ADC_L | MK_ADC_R, MK_BUS_IN, MK_BUS_IN, MK_BUS_IN};
    SuKit k = {u, b, load};
@@ -309,6 +310,7 @@ static void su_kit_walk(Super *u, uint8_t *b, bool load) {
       if (kit_par(&k, -1, SU_MENV + i, b[at], &x))
          for (int t = 0; t < SU_TRACKS; ++t) b[at + XK_PER * t] = (uint8_t)x;
    }
+   if (load) mx_kit_taken(u, b);   /* Mono Extra: what of a kit has no parameter (mono_extra_kit.h) */
 }
 /* The parameters into the image they came from; and that image into kit n of the memory. Main thread. */
 static void su_kit_save(Super *u, int n) {
@@ -485,6 +487,10 @@ static void su_pat_image(const Super *u, int k, uint8_t *b) {
  * and into the parameters too when that is the kit being played (0x245ada, then the OS's own reload); LOAD KIT and
  * SAVE KIT do as they say; a request for a kit is answered with the dump of the memory's (a new kit where none is).
  * False for anything else, a dump of another version or one that does not hold. */
+static void mx_pattern_upgrade(uint8_t *b, int version);   /* Mono Extra (mono_extra_sysex.h): a pattern of versions 2 to 5 made a 6, */
+static void mx_sysex_pattern(Super *u, int k);             /* a pattern's MIDI tracks, in */
+static void mx_sysex_image(Super *u, int k, uint8_t *b);   /* and out, */
+static bool mx_sysex(Super *u, const uint8_t *msg, int n); /* and the dumps of a song and of a GLOBAL slot */
 static bool su_sysex(Super *u, const uint8_t *msg, int n) {
    static uint8_t mem[MX_PATTERN_SIZE], runs[2 * MX_PATTERN_SIZE];   /* main thread only */
    int version, number;
@@ -492,13 +498,15 @@ static bool su_sysex(Super *u, const uint8_t *msg, int n) {
    case MX_PATTERN: {   /* into the six tracks' pattern of that number; the one playing brings its kit, as on the unit (0x24982e) */
       static uint8_t in[MX_PATTERN_SIZE];
       const int size = mx_open(msg, n, &version, &number, in, MX_PATTERN_SIZE);
-      if (size < 0 || version != MX_PATTERN_VERSION || number >= UI_PATTERNS) return false;
+      if (size < 0 || version < 2 || version > MX_PATTERN_VERSION || number >= UI_PATTERNS) return false;   /* Mono Extra: the older versions too, as the unit */
       if (!u->pat_raw[number]) {
          if (!(u->pat_raw[number] = malloc(MX_PATTERN_SIZE))) return false;
          su_pat_image(u, number, u->pat_raw[number]);   /* a shorter dump leaves the rest as it is */
       }
       memcpy(u->pat_raw[number], in, (size_t)size);
+      mx_pattern_upgrade(u->pat_raw[number], version);   /* Mono Extra */
       su_pat_take(u, number, u->pat_raw[number]);
+      mx_sysex_pattern(u, number);
       const int kit = atomic_load_explicit(&u->pat_kit[number], memory_order_relaxed);
       if (number == u->track[0]->seq.pat && kit != SU_NO_KIT && kit != u->kit_at) su_kit_load(u, kit);
 #ifndef MT_CHECK
@@ -509,6 +517,7 @@ static bool su_sysex(Super *u, const uint8_t *msg, int n) {
    case MX_PATTERN_ASK:
       if (n != 9 || msg[7] >= UI_PATTERNS || atomic_load(&u->sx_out_size)) return false;
       su_pat_image(u, msg[7], mem);
+      mx_sysex_image(u, msg[7], mem);   /* Mono Extra */
       atomic_store(&u->sx_out_size, (uint32_t)mx_dump(MX_PATTERN, MX_PATTERN_VERSION, msg[7], mem, MX_PATTERN_SIZE, u->sx_out, runs));
       return true;
    case MX_LOAD_PATTERN:   /* the pattern to play, as PATTERN BANK and NUMBER set it */
@@ -538,7 +547,7 @@ static bool su_sysex(Super *u, const uint8_t *msg, int n) {
       else su_kit_new(mem);
       atomic_store(&u->sx_out_size, (uint32_t)mx_dump(MX_KIT, MX_KIT_VERSION, msg[7], mem, MX_KIT_SIZE, u->sx_out, runs));
       return true;
-   default: return false;
+   default: return mx_sysex(u, msg, n);   /* Mono Extra */
    }
 }
 

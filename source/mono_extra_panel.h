@@ -7,6 +7,7 @@
 
 #include <clap/clap.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "mono_extra_buttons.h"
 
@@ -25,6 +26,13 @@ int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the click
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
 bool mx_ui_close(const clap_plugin_t *p);                           /* asks the host to close the editor; false if it won't */
+/* A .syx file's bytes: every kit, pattern, song and GLOBAL slot dump of the unit's in it goes to its own place in the
+   memory. taken: how many kits, patterns, songs and slots; then how many such dumps were refused, and how many other
+   messages of the unit's were passed over. */
+void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);
+int mx_ui_kit(const clap_plugin_t *p);                              /* the kit being played, 0-127 */
+bool mx_ui_kit_load(const clap_plugin_t *p, int n);                 /* kit n of the memory is played, as KIT > LOAD; false: no such number */
+bool mx_ui_kit_save(const clap_plugin_t *p, int n);                 /* the kit being played is saved as kit n under the name it has */
 
 /* The same for a test, which has only the bundle: p->get_extension(p, MX_PANEL_EXT). */
 #define MX_PANEL_EXT "works.reconstruction.monoextra.panel/1"
@@ -38,6 +46,7 @@ typedef struct {
       (the tempo 0x700000, the kit being played 0x700028, the kit memory 0x70059c, the patterns 0x716ae4). Each byte 0-255,
       or -1 where there is nothing of the plug-in's. For the lab's comparison with the unit. */
    void (*memory)(const clap_plugin_t *p, uint32_t address, uint32_t n, int16_t *out);
+   void (*sysex)(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);   /* mx_ui_sysex_import */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

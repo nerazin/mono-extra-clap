@@ -207,6 +207,7 @@ static const int8_t ms_def[MS_SET] = {[MS_ARP + A_SPD] = 5, [MS_ARP + A_LEN] = 7
 #include "mono_extra_start.h"
 #include "mono_extra_out.h"
 #include "mono_extra_mseq.h"
+#include "mono_extra_sysex.h"
 
 /* ---- the editor ------------------------------------------------------------------------------------------------ */
 
@@ -592,6 +593,7 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    if (w && !x->gui && context != CLAP_STATE_CONTEXT_FOR_PRESET) mx_fit(w, &x->gui_w, &x->gui_h);   /* an open editor keeps its size */
 #endif
    atomic_store(&x->tempo, word);
+   atomic_store(&x->timing, ((Super *)p->plugin_data)->kit_now[XK_TIMING] & 7);   /* the kit being played's, whichever way the state brought it */
    mx_focus(x, d[5]);
    x->page = d[6];
    x->group = d[7];
@@ -681,7 +683,7 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       }
    }
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
