@@ -35,16 +35,20 @@ table. So **DDRW and DENS are not bit-exact**; see Accuracy for how far they
 are.
 
 The LCD's fonts and pictures are this project's own, drawn to the unit's
-layouts.
+layouts. Since 0.4.0 the editor paints the screen in colour from them (see
+"The screen").
 
-This is 0.3.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.4.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
 trigged once. 0.3.0 reads a file of the unit's SysEx dumps into the memory
 (kits, patterns, songs, GLOBAL slots) and gives the editor a menu: its sizes,
-the version, the import, and the kit memory by number. Read "Differences from
-the hardware" and "Accuracy" before relying on a detail.
+the version, the import, and the kit memory by number. 0.4.0 paints the
+screen in colour, with smooth text, and writes under each knob of the main
+screen what its value does in real units (Hz, dB, ms, note lengths), as Mono
+Track and Mono Super do; the menu hides them. Read "Differences from the
+hardware" and "Accuracy" before relying on a detail.
 
 ## Controls
 
@@ -83,8 +87,25 @@ commit it was built from and the size, open a menu when clicked:
   pattern, song and GLOBAL slot in it goes to its own place in the memory and
   replaces what was there; the plug-in then says how many of each it took.
   See "How it behaves".
+- **Hide Precise Values** hides the values in real units, on the screen and
+  in the host's parameter texts, in every instance (a line of the same file,
+  which Mono Track's editor in this bundle reads too).
 - **Load Kit…** and **Save Kit As…** ask for a kit number, 1 to 128, and do
   what KIT > LOAD and KIT > SAVE do, the kit keeping its name.
+
+**The screen.** It shows what the unit's LCD shows, in the same places, but
+in colour and with smooth type. The main screen is drawn the plug-in's own
+way: the tempo, the pattern's pages (the one playing lit), the track in focus
+(or POLY), recording and the transport, the level as a meter, the kit, the
+pattern playing and the next one, and the machine in its family's colour
+(GND, SWAVE, FM+, FX, VO, SID, DPRO). The eight knobs of the data page are
+tiles in the page's colour (SYN blue, AMP orange, FILT violet, EFX green, the
+LFOs pink, MIDI orange): a dial, its value in the middle while it is being
+turned, and under it the precise value. A locked knob is amber. Windows are
+cards over the screen, their title bars and the entry the cursor is on in
+blue. Nothing of what the screen says has changed: the plug-in still draws
+the unit's 128 x 64 pixels, the same as 0.3.0, and the editor paints from a
+list of what was drawn there.
 
 What the keys do is the unit's, and the Monomachine manual describes it. In
 short:
@@ -233,7 +254,10 @@ Different by design:
 - **Notes on MIDI channel 1 play the track in focus**, not always track 1
   as on the unit: the host parameter AUTO TRACK CH is 1 unless set, and it
   comes before a track's own channel. Channels 2-6 play their tracks.
-- The LCD's fonts and pictures are not the unit's. Layouts were measured on
+- The screen is in colour, with smooth type, and the main screen and its
+  knobs are laid out the plug-in's own way, with the values in real units
+  that the unit does not show (the menu hides them). Underneath, the LCD's
+  fonts and pictures are not the unit's either. Layouts were measured on
   the unit's screens; some are approximate (the GLOBAL menu's spacing, the
   ARPEGGIATOR window, the pictures in the KIT and SONG windows). The song
   panel stands open at once where the unit slides it up.
@@ -330,6 +354,16 @@ complete unit; the same key presses, knob turns and MIDI went to it and to the
 plug-in, and what both left was compared: the unit's memory (kit, kit memory,
 patterns, songs, GLOBAL slots), the player's state, the LEDs, and MIDI out.
 The LCD was compared by eye.
+
+**The screen in colour (0.4.0).** The 1-bit LCD the plug-in draws is the same
+as 0.3.0's: the 39 key scripts were run with an LCD snapshot after every key,
+turn and checkpoint (1,800 screens) on 0.3.0 and on 0.4.0, and the only
+differences are the version number in the GLOBAL window. What the editor
+paints from it was looked at, not compared: all 39 scripts were run through
+the editor on a sanitizer build with a picture at each checkpoint (446,
+129 of them different), none with an error. The precise values are Mono
+Track's texts (the same functions); a value with none, a list's entry, or a
+MIDI track's value shows none.
 
 | Area | Result |
 |---|---|
@@ -458,8 +492,9 @@ if it is installed. The editor tests need the window server.
   compared with the unit.
 - `tests/keys_test.c` checks the keyboard map, `tests/font_test.c` the LCD's
   fonts and drawing, `tests/panel_test.m` the panel view with real AppKit
-  events and its menu (the sizes, the default size, a SysEx file, the kit
-  memory by number).
+  events and its menu (the sizes, the default size, precise values hidden and
+  shown, a SysEx file, the kit memory by number), and that the screen is
+  listed and painted.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

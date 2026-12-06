@@ -260,7 +260,7 @@ static void assign_draw(Extra *x, uint8_t *l) {
    for (int y = 19; y < 59; y += 2) xf_pixel(l, 88, y, 1);
    xd_tiny_mid(l, 2 * 107, 20, a->name, 1);
    if (a->keys) { xf_frame(l, 96, 31, 23, 10, 1); for (int i = 1; i < 6; ++i) xf_vline(l, 96 + 4 * i - 1, 31, 10, 1); }   /* a few keys; an arrow for velocity */
-   else { xf_vline(l, 107, 29, 13, 1); for (int i = 0; i < 4; ++i) xf_hline(l, 107 - i, 38 + 3 - i, 2 * i + 1, 1); }
+   else { xf_vline(l, 107, 29, 13, 1); xg_begin(l, XG_TRI, 104, 38, 7, 4, 2); for (int i = 0; i < 4; ++i) xf_hline(l, 107 - i, 38 + 3 - i, 2 * i + 1, 1); xg_end(); }
    xd_tiny_mid(l, 2 * 107, 50, a->source, 1);
 }
 static bool assign_button(Extra *x, int b, bool down) {

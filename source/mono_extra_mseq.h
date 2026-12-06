@@ -269,6 +269,19 @@ static void ms_draw_cell(Extra *x, uint8_t *l, int k) {
    }
    if (lock >= 0) xf_invert(l, cx - 8, cy - 6, 17, k < 4 ? 19 : 16);
 }
+/* The same knob for the editor (mono_extra_draw.h). */
+static void ms_cell(Extra *x, int k, XGCell *c) {
+   const int lock = x->held_step >= 0 ? atomic_load_explicit(&gr_pat(x)->lock[x->held_step][k], memory_order_relaxed) : -1;
+   const int v = lock >= 0 ? lock : *ms_byte(x, x->track, k) & 127;
+   c->kind = k == MS_LEN || k == MS_PCHG ? XGC_LIST : XGC_DIAL;
+   c->picture = XG_FRAME;   /* a box, as the unit draws for these two */
+   c->shown = x->now < x->shown_until[k];
+   c->locked = lock >= 0;
+   c->bipolar = k == MS_PB;
+   c->value = (int16_t)(v * 100);
+   snprintf(c->name, sizeof c->name, "%s", ms_name[k]);
+   ms_value_text(k, v, c->number, sizeof c->number);
+}
 /* A TRIG key as a key of the keyboard: its note on the track's channel (0x24c3fa passes it on, source 0x20 + the track). */
 static void ms_trig_play(Extra *x, int i, bool down) {
    if (down) {

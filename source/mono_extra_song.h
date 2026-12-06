@@ -493,12 +493,16 @@ static int se_col(const Extra *x) { const int n = se_cols(x, x->se_row); return 
 static void pat_text(int p, char *out) { snprintf(out, 8, "%c%02d", 'A' + (p >> 4 & 7), (p & 15) + 1); }
 static void se_arrow(uint8_t *l, int x0, int y, bool left, bool hollow) {   /* the row playing: filled; the row pointed at: an arrow's outline */
    if (hollow) { xf_hline(l, left ? x0 : x0 - 1, y + 2, 4, 1); xf_vline(l, left ? x0 : x0 + 2, y + 1, 3, 1); return; }
+   xg_begin(l, XG_TRI, x0, y, 3, 5, left ? 0 : 1);   /* the left one points right, at the row */
    for (int i = 0; i < 5; ++i) { const int w = i < 3 ? i + 1 : 5 - i; xf_hline(l, left ? x0 : x0 + 3 - w, y + i, w, 1); }
+   xg_end();
 }
 static void se_for_ever(uint8_t *l, int x0, int y) {   /* a LOOP with no count: the sign of infinity, nine by four */
    static const char *const rows[4] = {".##...##.", "#..#.#..#", "#...#...#", ".##...##."};
+   xg_begin(l, XG_INFINITY, x0, y, 9, 4, 0);
    for (int r = 0; r < 4; ++r) for (int i = 0; i < 9; ++i) if (rows[r][i] == '#') xf_pixel(l, x0 + i, y + r, 1);
    xf_pixel(l, x0 + 3, y + 2, 1); xf_pixel(l, x0 + 5, y + 2, 1);
+   xg_end();
 }
 static void se_bold(uint8_t *l, int x0, int y, const char *s, int ink) { xd_tiny(l, x0, y, s, ink); xd_tiny(l, x0 + 1, y, s, ink); }
 static void se_draw_row(Extra *x, uint8_t *l, int r, int y, bool cursor) {

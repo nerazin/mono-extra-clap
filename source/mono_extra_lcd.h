@@ -7,17 +7,25 @@ enum { XD_ARROW = 0x7f };   /* in a tiny text: the small arrow between a machine
 static int xd_tiny_w(const char *s) { return (int)strlen(s) * 4 - 1; }
 /* Tiny text, 3x5 in a 4 pixel cell; XD_ARROW is a triangle. */
 static int xd_tiny(uint8_t *l, int x, int y, const char *s, int ink) {
+   XGOp *o = xg_add(l, XG_TEXT, x, y, 4, 6, ink);
+   if (o) { o->font = XF_FONT_TINY; xg_text(o, s); }
+   ++xg_quiet;
    for (; *s; ++s, x += 4) {
       if ((unsigned char)*s == XD_ARROW) { for (int i = 0; i < 5; ++i) xf_hline(l, x, y + i, i < 3 ? i + 1 : 5 - i, ink); continue; }
       const char one[2] = {*s, 0};
       xf_text(l, x, y, one, XF_FONT_TINY, ink);
    }
+   --xg_quiet;
    return x;
 }
 /* Tiny letters a pixel further apart: the unit's menu labels are of a font four wide. */
 static int xd_label_w(const char *s) { return (int)strlen(s) * 5 - 2; }
 static void xd_label(uint8_t *l, int x, int y, const char *s, int ink) {
+   XGOp *o = xg_add(l, XG_TEXT, x, y, 5, 6, ink);
+   if (o) { o->font = XG_FONT_LABEL; xg_text(o, s); }
+   ++xg_quiet;
    for (; *s; ++s, x += 5) { const char one[2] = {*s, 0}; xf_text(l, x, y, one, XF_FONT_TINY, ink); }
+   --xg_quiet;
 }
 static void xd_tiny_mid(uint8_t *l, int mid2, int y, const char *s, int ink) { xd_tiny(l, (mid2 - xd_tiny_w(s) + 1) / 2, y, s, ink); }   /* mid2: twice the middle's x */
 static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink) { xf_text(l, (mid2 - xf_width(s, font) + 2) / 2, y, s, font, ink); }
@@ -25,55 +33,70 @@ static void xd_mid(uint8_t *l, int mid2, int y, const char *s, int font, int ink
 static void xd_fat_mid(uint8_t *l, int mid2, int y, const char *s) {
    uint8_t one[XLCD_W * XLCD_H];
    int x = (mid2 - ((int)strlen(s) * 5 - 1) + 1) / 2;
+   XGOp *o = xg_add(l, XG_TEXT, x, y, 5, 6, 1);
+   if (o) { o->font = XG_FONT_FAT; xg_text(o, s); }
+   ++xg_quiet;
    for (; *s; ++s, x += 5) {
       const char c[2] = {*s, 0};
       memset(one, 0, 8 * XLCD_W);
       xf_text(one, 0, 0, c, XF_FONT_TINY, 1);
       for (int r = 0; r < 5; ++r) for (int i = 0; i < 4; ++i) if (one[r * XLCD_W + (i < 2 ? i : i - 1)]) xf_pixel(l, x + i, y + r, 1);
    }
+   --xg_quiet;
 }
-static void xd_dots_h(uint8_t *l, int x0, int x1, int y) { for (int x = x0 | 1; x <= x1; x += 2) xf_pixel(l, x, y, 1); }
-static void xd_dots_v(uint8_t *l, int x, int y0, int y1) { for (int y = (y0 + 1) & ~1; y <= y1; y += 2) xf_pixel(l, x, y, 1); }
+static void xd_dots_h(uint8_t *l, int x0, int x1, int y) { xg_begin(l, XG_DOTS, x0, y, x1, y, 0); for (int x = x0 | 1; x <= x1; x += 2) xf_pixel(l, x, y, 1); xg_end(); }
+static void xd_dots_v(uint8_t *l, int x, int y0, int y1) { xg_begin(l, XG_DOTS, x, y0, x, y1, 0); for (int y = (y0 + 1) & ~1; y <= y1; y += 2) xf_pixel(l, x, y, 1); xg_end(); }
 
 /* A knob's dial as the unit draws one: a circle eleven pixels across with a dot where the value stands, from seven
  * o'clock at 0 by twelve at 64 to five at 127. */
 static void xd_ring(uint8_t *l, int cx, int cy) {
    static const uint8_t half[6] = {1, 3, 4, 4, 5, 5};   /* how far the outline is from the middle column, by row from the top */
+   xg_begin(l, XG_RING, cx, cy, 11, 11, 0);
    for (int r = 0; r < 11; ++r) {
       const int h = half[r < 6 ? r : 10 - r], in = r == 0 || r == 10 ? -1 : half[(r < 6 ? r : 10 - r) - 1];
       for (int dx = in + 1; dx <= h; ++dx) { xf_pixel(l, cx - dx, cy - 5 + r, 1); xf_pixel(l, cx + dx, cy - 5 + r, 1); }
       if (r == 0 || r == 10) xf_pixel(l, cx, cy - 5 + r, 1);
    }
+   xg_end();
 }
 static void xd_dial(uint8_t *l, int cx, int cy, double value) {
    const double a = (-150.0 + 300.0 * clamp(value, 0, 127) / 127.0) * 3.14159265358979 / 180.0;
+   xg_begin(l, XG_DIAL, cx, cy, 11, 11, (int)lround(clamp(value, 0, 127) * 100));
    xd_ring(l, cx, cy);
    xf_fill(l, cx + (int)lround(sin(a) * 2.5 - 0.5), cy + (int)lround(-cos(a) * 2.5 - 0.5), 2, 2, 1);
+   xg_end();
 }
 
 /* A window over the screen: a frame, a clear inside, and a shadow a pixel wide to the right and below. */
 static void xd_window(uint8_t *l, int x, int y, int w, int h) {
+   xg_begin(l, XG_WINDOW, x, y, w, h, 0);
    xf_fill(l, x + 1, y + 1, w, h, 1);
    xf_fill(l, x, y, w, h, 0);
    xf_frame(l, x, y, w, h, 1);
+   xg_end();
 }
 /* The same with a title bar in ink, as the menus have. */
 static void xd_menu(uint8_t *l, int x, int y, int w, int h, const char *title) {
+   xg_text(xg_begin(l, XG_WINDOW, x, y, w, h, 1), title);
    xd_window(l, x, y, w, h);
    xf_fill(l, x, y, w, 9, 1);
    xd_tiny_mid(l, 2 * x + w, y + 2, title, 0);
+   xg_end();
 }
 
 /* The small pictures at a window's foot that say which controls it uses. */
-enum { XI_LEVEL, XI_ARROWS, XI_FUNCTION, XI_TRIGS, XI_KNOBS };
 static int xd_help(uint8_t *l, int x, int y, int which) {
+   int to;
+   xg_begin(l, XG_HELP, x, y, 7, 5, which);
    switch (which) {
-   case XI_LEVEL: xf_fill(l, x + 1, y, 3, 5, 1); xf_fill(l, x, y + 1, 5, 3, 1); xf_pixel(l, x + 3, y + 1, 0); return x + 8;
-   case XI_ARROWS: xf_fill(l, x + 2, y, 2, 2, 1); xf_fill(l, x, y + 3, 2, 2, 1); xf_fill(l, x + 2, y + 3, 2, 2, 1); xf_fill(l, x + 4, y + 3, 2, 2, 1); return x + 9;
-   case XI_FUNCTION: xf_fill(l, x, y, 5, 5, 1); xf_hline(l, x + 1, y + 1, 3, 0); xf_vline(l, x + 1, y + 1, 3, 0); xf_pixel(l, x + 2, y + 3, 0); return x + 8;
-   case XI_TRIGS: for (int i = 0; i < 3; ++i) xf_fill(l, x + 3 * i, y + 2, 2, 3, 1); return x + 11;
-   default: for (int i = 0; i < 4; ++i) { xf_pixel(l, x + 2 * i, y + 1, 1); xf_pixel(l, x + 2 * i, y + 3, 1); } return x + 10;
+   case XI_LEVEL: xf_fill(l, x + 1, y, 3, 5, 1); xf_fill(l, x, y + 1, 5, 3, 1); xf_pixel(l, x + 3, y + 1, 0); to = x + 8; break;
+   case XI_ARROWS: xf_fill(l, x + 2, y, 2, 2, 1); xf_fill(l, x, y + 3, 2, 2, 1); xf_fill(l, x + 2, y + 3, 2, 2, 1); xf_fill(l, x + 4, y + 3, 2, 2, 1); to = x + 9; break;
+   case XI_FUNCTION: xf_fill(l, x, y, 5, 5, 1); xf_hline(l, x + 1, y + 1, 3, 0); xf_vline(l, x + 1, y + 1, 3, 0); xf_pixel(l, x + 2, y + 3, 0); to = x + 8; break;
+   case XI_TRIGS: for (int i = 0; i < 3; ++i) xf_fill(l, x + 3 * i, y + 2, 2, 3, 1); to = x + 11; break;
+   default: for (int i = 0; i < 4; ++i) { xf_pixel(l, x + 2 * i, y + 1, 1); xf_pixel(l, x + 2 * i, y + 3, 1); } to = x + 10; break;
    }
+   xg_end();
+   return to;
 }
 static void xd_helps(uint8_t *l, int mid2, int y, const int *which, int n) {
    static const uint8_t wide[5] = {8, 9, 8, 11, 10};
@@ -84,19 +107,21 @@ static void xd_helps(uint8_t *l, int mid2, int y, const int *which, int n) {
 }
 
 /* The transport's sign, five pixels square: stop, play, pause, record. */
-enum { XS_STOP, XS_PLAY, XS_PAUSE, XS_REC };
 static void xd_sign(uint8_t *l, int x, int y, int which) {
+   xg_begin(l, XG_SIGN, x, y, 5, 5, which);
    switch (which) {
    case XS_STOP: xf_fill(l, x, y, 5, 5, 1); break;
    case XS_PLAY: for (int i = 0; i < 5; ++i) xf_hline(l, x + 1, y + i, i < 3 ? i + 1 : 5 - i, 1); break;
    case XS_PAUSE: xf_fill(l, x, y, 2, 5, 1); xf_fill(l, x + 3, y, 2, 5, 1); break;
    default: xf_fill(l, x + 1, y, 3, 5, 1); xf_fill(l, x, y + 1, 5, 3, 1); break;
    }
+   xg_end();
 }
 
 /* An LFO's wave as a small picture, 13 by 9: its shape over one cycle. */
 static void xd_wave(uint8_t *l, int x, int y, int wave) {
    int last = -1;
+   xg_begin(l, XG_WAVE, x, y, 13, 9, wave);
    for (int i = 0; i < 13; ++i) {
       const double ph = i / 12.0;
       double v;   /* 0 the bottom, 1 the top */
@@ -114,16 +139,20 @@ static void xd_wave(uint8_t *l, int x, int y, int wave) {
       xf_pixel(l, x + i, py, 1);
       last = py;
    }
+   xg_end();
 }
 /* A list's picture: a sheet with lines; marked: one line picked out. */
 static void xd_sheet(uint8_t *l, int x, int y, int marked) {
+   xg_begin(l, XG_SHEET, x, y, 11, 11, marked);
    xf_frame(l, x, y, 11, 11, 1);
    for (int i = 0; i < 3; ++i) xf_hline(l, x + 4, y + 3 + 2 * i, 5, 1);
    xf_fill(l, x + 2, y + 2, 1, 1, 1);
    if (marked) xf_fill(l, x + 1, y + 4, 2, 3, 1);
+   xg_end();
 }
 /* A circle with a pattern inside, for TRIG's modes and MULT. */
 static void xd_ball(uint8_t *l, int cx, int cy, int pattern) {
+   xg_begin(l, XG_BALL, cx, cy, 11, 11, pattern);
    xd_ring(l, cx, cy);
    for (int dy = -3; dy <= 3; ++dy)
       for (int dx = -3; dx <= 3; ++dx) {
@@ -131,20 +160,25 @@ static void xd_ball(uint8_t *l, int cx, int cy, int pattern) {
          const int on = pattern == 0 ? ((dx + dy) & 3) == 0 : pattern == 1 ? dx == 0 : pattern == 2 ? dy == 0 : pattern == 3 ? (dy & 1) == 0 : dx <= 0 && (dy & 1) == 0;
          if (on) xf_pixel(l, cx + dx, cy + dy, 1);
       }
+   xg_end();
 }
 
 /* A menu's window: a bar in ink with its title, a tab over the bar, the body under it. y: the bar's top. */
 static void xd_titled(uint8_t *l, int x, int y, int w, int h, const char *title) {
    const int tab = xd_tiny_w(title) + 12;
+   xg_text(xg_begin(l, XG_WINDOW, x, y, w, h, 2), title);
    xd_window(l, x, y, w, h);
    xf_fill(l, x, y, w, 7, 1);
    xf_fill(l, x + (w - tab) / 2, y - 2, tab, 2, 1);
    xd_tiny_mid(l, 2 * x + w, y, title, 0);
+   xg_end();
 }
 /* A list's row: text, with the bar in ink where the cursor is on the entry in use, a hollow box where it is elsewhere. */
 static void xd_row(uint8_t *l, int x, int y, int w, const char *text, bool current, bool cursor) {
+   xg_text(xg_begin(l, XG_ROW, x, y, w, 7, current | cursor << 1), text);
    if (current) xf_fill(l, x, y - 1, w, 7, 1);
    xd_tiny(l, x + 2, y, text, !current);
    if (cursor && !current) xf_frame(l, x, y - 1, w, 7, 1);
+   xg_end();
 }
 

@@ -1,0 +1,97 @@
+/* mono_extra_draw.h - Mono Extra: the screen as the front end drew it, for the editor to paint in colour.
+ * The front end draws the unit's 128 x 64 LCD a pixel at a time (mono_extra_font.h, mono_extra_lcd.h), as the unit has it,
+ * and the lab compares that with the unit. While it draws a panel's LCD it also lists what it drew: rectangles, lines,
+ * texts in their fonts, and the widgets whole (a dial with its value, a window, a list's row), each with the role of what
+ * it shows, and the main screen as its values. The editor paints that list, in LCD pixels as units, however it likes.
+ * Shared by the front end and the editor. SPDX-License-Identifier: GPL-3.0-only */
+#ifndef MONO_EXTRA_DRAW_H
+#define MONO_EXTRA_DRAW_H
+
+#include <stdint.h>
+
+enum { XG_MAX = 1024, XG_CHARS = 4096 };   /* the 39 key scripts' busiest screen: 267 and 223 */
+
+/* What an entry draws. x, y, w, h in LCD pixels; ink 1 lit, 0 unlit. */
+enum {
+   XG_FILL,      /* a rectangle */
+   XG_FRAME,     /* a rectangle's outline, a pixel wide */
+   XG_LINE,      /* from x, y to w, h */
+   XG_INVERT,    /* what is in the rectangle so far, lit and unlit swapped */
+   XG_TEXT,      /* text, its first cell's top left at x, y; font XF_FONT_.. or XG_FONT_..; a 0x7f in it is a small arrow */
+   XG_DOTS,      /* a dotted line, from x, y to w, h (one of them the same) */
+   XG_DIAL,      /* a knob's dial: middle x, y, a = its value x 100, 0 to 12700 */
+   XG_RING,      /* the dial's circle alone, middle x, y */
+   XG_BALL,      /* a circle with a pattern, middle x, y; a: the pattern */
+   XG_SHEET,     /* a list's picture, 11 square at x, y; a: a line picked out */
+   XG_WAVE,      /* an LFO's wave, 13 x 9 at x, y; a: XL wave */
+   XG_SIGN,      /* the transport's sign, 5 square at x, y; a: XS_ */
+   XG_HELP,      /* a picture of the controls a window uses, at x, y; a: XI_ */
+   XG_WINDOW,    /* a window over the screen: x, y, w, h; a 0 plain, 1 a menu's (title bar 9 high), 2 titled (bar 7 high under a
+                    tab two higher); text: its title */
+   XG_ROW,       /* a list's row, x, y the text's top left, w wide; a: 1 the entry in use, 2 the cursor on it; text */
+   XG_TRI,       /* a filled triangle in x, y, w, h pointing a: 0 right, 1 left, 2 up, 3 down; +4 an outline */
+   XG_INFINITY,  /* the sign of infinity, 9 x 4 at x, y */
+   XG_MAIN,      /* the main screen, as XGraph.main and .cell say */
+   XG_COUNT
+};
+enum { XI_LEVEL, XI_ARROWS, XI_FUNCTION, XI_TRIGS, XI_KNOBS };   /* XG_HELP's pictures: LEVEL, the arrows, FUNCTION, TRIG keys, DATA ENTRY */
+enum { XS_STOP, XS_PLAY, XS_PAUSE, XS_REC };                      /* XG_SIGN's */
+
+/* The LCD's fonts (mono_extra_font.h); then the tiny one a pixel further apart, and a pixel wider. */
+enum { XF_FONT_SMALL, XF_FONT_TINY, XF_FONT_BIG, XF_FONT_WIDE, XF_FONT_BOLD, XF_FONT_HUGE };
+enum { XG_FONT_LABEL = 16, XG_FONT_FAT };
+
+/* What a part of the screen is, for its colours. */
+enum {
+   XC_SCREEN,    /* the main screen */
+   XC_WINDOW,    /* a window */
+   XC_MESSAGE,   /* a message over everything */
+   XC_SONG,      /* SONG MODE's panel */
+   XC_NOTE,      /* a held trig's notes */
+   XC_COUNT
+};
+
+typedef struct {
+   uint8_t op, ink, role, font;
+   int16_t x, y, w, h, a;
+   uint16_t text;   /* where its text starts in XGraph.text; 0xffff none */
+} XGOp;
+
+/* A knob of the main screen's data page. */
+enum { XGC_NONE, XGC_DIAL, XGC_LIST };   /* not used on this machine; a dial; a list's entry or a box */
+typedef struct {
+   uint8_t kind, shown, locked, bipolar;
+   uint8_t picture, pic_arg;   /* a list's: XG_SHEET, XG_WAVE, XG_BALL or XG_FRAME (a box), and its a */
+   int16_t value;              /* the dial's place x 100, 0 to 12700 */
+   char name[12];              /* as the unit writes it */
+   char number[24];            /* the value as the unit writes it */
+   char precise[40];           /* what it does there, in real units ("1.2 kHz", "1/16"); empty if nothing or hidden */
+} XGCell;
+
+typedef struct {
+   int16_t bpm, tenth;         /* the tempo as shown, its tenths */
+   uint8_t ext;                /* the tempo is the host's or MIDI's: "EXT" */
+   int8_t step_page;           /* the pattern's page playing, 0-3; -1 none */
+   uint8_t pages;              /* how many pages the pattern has */
+   uint8_t rec, run, lit;      /* recording; 0 stopped, 1 playing, 2 paused; the beat's flash */
+   uint8_t level;              /* the track's LEVEL, 0-127 */
+   uint8_t midi, song, page, track, poly;
+   uint8_t kit;                /* 0-127 */
+   char kit_name[12];
+   int16_t now, next, chain;   /* patterns 0-127; next == now: none; chain -1: none */
+   uint8_t song_row;           /* the pattern line is a song's row */
+   char reps[8];               /* a song row's repeats left, as "02'"; empty while not shown */
+   char machine[24];           /* the machine's name with 0x7f where the unit has its arrow, or "MIDI CH:n" */
+   uint8_t machine_id;
+} XGMain;
+
+typedef struct {
+   XGOp op[XG_MAX];
+   int n, nt;
+   uint8_t has_main;
+   XGMain main;
+   XGCell cell[8];
+   char text[XG_CHARS];
+} XGraph;
+
+#endif

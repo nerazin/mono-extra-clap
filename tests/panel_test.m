@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_3_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_4_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -356,17 +356,24 @@ int main(int argc, char **argv) {
       CHECK(hashRect(r) == up, "cap %d does not return to its drawing", b);
    }
    {
-      XPanel pn;
+      /* the screen: the LCD is listed as drawn, the main screen as its values, and painted from them */
+      static XPanel pn;
+      kd(XK_A); ku(XK_A);   /* SYNTHESIS */
       X->panel(P, 0, &pn);
-      int lit = -1, off = -1;
-      for (int i = 0; i < XLCD_W * XLCD_H; ++i) { if (pn.lcd[i] && lit < 0) lit = i; if (!pn.lcd[i] && off < 0 && i > 3000) off = i; }
-      CHECK(lit >= 0 && off >= 0, "the LCD shows nothing to compare");
+      int lit = 0;
+      for (int i = 0; i < XLCD_W * XLCD_H; ++i) lit += pn.lcd[i];
+      CHECK(lit > 200, "the LCD shows nothing (%d)", lit);
+      CHECK(pn.g.has_main && pn.g.n > 0 && pn.g.op[0].op == XG_MAIN && pn.g.main.bpm == 120 && !strcmp(pn.g.main.kit_name, "NEW KIT"), "the main screen's values: %d ops, %d bpm, %s", pn.g.n, pn.g.main.bpm, pn.g.main.kit_name);
+      CHECK(pn.g.cell[7].kind == XGC_DIAL && !strcmp(pn.g.cell[7].name, "TUNE") && !strcmp(pn.g.cell[7].precise, "0 ct") && pn.g.cell[0].kind == XGC_NONE, "the SYN page's knobs: %s %s", pn.g.cell[7].name, pn.g.cell[7].precise);
       NSBitmapImageRep *rep = render(all);
       const NSRect L = lcdRect();
-      const CGFloat s = L.size.width / XLCD_W;
-      const int on = lumAt(rep, L.origin.x + (lit % XLCD_W + 0.5) * s, L.origin.y + (lit / XLCD_W + 0.5) * s);
-      const int no = lumAt(rep, L.origin.x + (off % XLCD_W + 0.5) * s, L.origin.y + (off / XLCD_W + 0.5) * s);
-      CHECK(on > no + 300, "a lit LCD pixel (%d) is not brighter than an unlit one (%d)", on, no);
+      int bright = 0, dark = 0;
+      for (int y = 0; y < 64; ++y) for (int x = 0; x < 128; ++x) { const int v = lumAt(rep, L.origin.x + (x + 0.5) * L.size.width / 128, L.origin.y + (y + 0.5) * L.size.height / 64); bright += v > 450; dark += v < 90; }
+      CHECK(bright > 40 && dark > 2000, "the screen is not painted: %d bright, %d dark", bright, dark);
+      const uint64_t before = hashRect(L);
+      kd(XK_S); ku(XK_S);   /* AMPLIFICATION: other knobs */
+      CHECK(hashRect(L) != before, "the screen did not change with the page");
+      kd(XK_A); ku(XK_A);
       /* the LEDs: each one's pixel agrees with what the panel says (the front end blinks them, so read what the view drew from) */
       NSBitmapImageRep *lr = render(all);
       const unsigned char *states = [[V valueForKey:@"ledStates"] bytes];
@@ -447,7 +454,7 @@ int main(int argc, char **argv) {
       NSMenu *menu = [V valueForKey:@"sizeMenu"];
       int lines = 0;
       for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
-      CHECK(lines == 10, "the menu has %d lines", lines);
+      CHECK(lines == 11, "the menu has %d lines", lines);
       NSString *name = [NSString stringWithFormat:@"Mono Extra %s (", P->desc->version];
       CHECK([menu.itemArray[0].title hasPrefix:name] && !menu.itemArray[0].enabled, "the menu's first line: %s", menu.itemArray[0].title.UTF8String);
       CHECK([[V valueForKey:@"aboutText"] isEqual:menu.itemArray[0].title], "the version on the panel");
@@ -487,6 +494,25 @@ int main(int argc, char **argv) {
       [V performSelector:NSSelectorFromString(@"setDefaultSize:") withObject:nil];
       kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
       CHECK([kept isEqual:@"editor_width 1000\nsomething else\npanel_width 1180\n"] && [sign() isEqual:@"DEFAULT SIZE"], "the default set again: %s", kept.UTF8String);
+      /* precise values: shown under the dials until hidden, a line of the file; hidden in every instance, and shown again */
+      {
+         static XPanel pv;
+         X->panel(P, 0, &pv);
+         CHECK(!strcmp(pv.g.cell[7].precise, "0 ct") && item(@"Hide Precise Values").state == NSControlStateValueOff, "precise values shown: %s", pv.g.cell[7].precise);
+         const uint64_t shown = hashRect(lcdRect());
+         [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil];
+         pump();
+         X->panel(P, 0, &pv);
+         kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
+         CHECK(!pv.g.cell[7].precise[0] && strcmp(pv.g.cell[7].number, "0") == 0 && item(@"Hide Precise Values").state == NSControlStateValueOn, "precise values hidden: %s", pv.g.cell[7].precise);
+         const uint64_t hidden = hashRect(lcdRect());
+         CHECK([kept hasSuffix:@"panel_width 1180\nhide_precise 1\n"] && hidden != shown, "hidden: the file %s, the screen", kept.UTF8String);
+         [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil];
+         pump();
+         X->panel(P, 0, &pv);
+         kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
+         CHECK(!strcmp(pv.g.cell[7].precise, "0 ct") && [kept hasSuffix:@"hide_precise 0\n"] && hashRect(lcdRect()) != hidden, "shown again: %s, %s", pv.g.cell[7].precise, kept.UTF8String);
+      }
       /* a SysEx file: what was taken, in words; a file's only kit is played */
       static uint8_t image[MX_KIT_SIZE], msg[2 * MX_MESSAGE(MX_KIT_SIZE)], runs[2 * MX_KIT_SIZE];
       static int16_t m[MX_KIT_SIZE];

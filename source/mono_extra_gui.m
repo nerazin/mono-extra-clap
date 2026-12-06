@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_3_0
+#define PanelView MonoExtraPanelView_0_4_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -57,6 +57,7 @@ static void logLine(NSString *what) {
  * share (mono_track_gui.m keeps the lines it does not know, as this does). */
 #define SETTINGS "Application Support/Mono Extra.settings"
 static const char kWidth[] = "panel_width ";
+static const char kHide[] = "hide_precise ";   /* the track editor's line: Mono Track's editor in this bundle reads it too */
 static uint32_t defaultWidth = MX_GUI_W;   /* as last read or set in this process, for the editors to show */
 uint32_t mx_gui_default_width(void) {
    FILE *f = libraryFile(SETTINGS, "r");
@@ -66,18 +67,18 @@ uint32_t mx_gui_default_width(void) {
    if (f) fclose(f);
    return defaultWidth = w ? w : MX_GUI_W;
 }
-static BOOL saveDefaultWidth(unsigned w) {
+static BOOL saveSetting(const char *key, unsigned v) {   /* key with its space; the other lines stay */
    char keep[8192], line[512];
    size_t n = 0;
    FILE *f = libraryFile(SETTINGS, "r");
    while (f && fgets(line, sizeof line, f)) {
       const size_t l = strlen(line);
-      if (strncmp(line, kWidth, sizeof kWidth - 1) && n + l + 1 < sizeof keep) { memcpy(keep + n, line, l); n += l; }
+      if (strncmp(line, key, strlen(key)) && n + l + 1 < sizeof keep) { memcpy(keep + n, line, l); n += l; }
    }
    if (f) fclose(f);
    if (n && keep[n - 1] != '\n') keep[n++] = '\n';
    if (!(f = libraryFile(SETTINGS, "w"))) return NO;
-   const BOOL wrote = fwrite(keep, 1, n, f) == n && fprintf(f, "%s%u\n", kWidth, w) > 0;
+   const BOOL wrote = fwrite(keep, 1, n, f) == n && fprintf(f, "%s%u\n", key, v) > 0;
    return !fclose(f) && wrote;
 }
 static int percent(double width) { return (int)lround(width * 100 / MX_GUI_W); }
@@ -303,6 +304,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    _p = p;
    _mouseBtn = _dragKnob = _scrollKnob = -1;
    mx_gui_default_width();   /* for the size sign */
+   mt_gui_read_settings();   /* and whether precise values are hidden */
    [self layout];
    mx_ui_panel(_p, CACurrentMediaTime(), &_panel);
    return self;
@@ -356,31 +358,448 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    drawText([self aboutText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 1, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
    drawText([self sizeText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 14, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
 }
-- (void)drawLcd:(CGContextRef)g {
-   fillRound(_bezel, 6, C(0x050607, 1));
-   strokeRound(_bezel, 6, 1, C(LINE, 1));
-   [C(LCD_BG, 1) setFill];
-   NSRectFill(_lcd);
-   const CGFloat s = _lcd.size.width / XLCD_W;
-   CGContextSaveGState(g);
-   CGContextSetShouldAntialias(g, false);   /* crisp square pixels */
-   [C(LCD_ON, 1) setFill];
-   for (int y = 0; y < XLCD_H; ++y)
-      for (int x = 0; x < XLCD_W;) {
-         if (!_panel.lcd[y * XLCD_W + x]) { ++x; continue; }
-         int e = x;
-         while (e < XLCD_W && _panel.lcd[y * XLCD_W + e]) ++e;   /* a run of lit pixels is one fill */
-         NSRectFill(NSMakeRect(_lcd.origin.x + x * s, _lcd.origin.y + y * s, (e - x) * s, s));
-         x = e;
+/* ---- the screen, in colour: what the front end drew (mono_extra_draw.h), painted in LCD pixels as units ------------------ */
+
+static CGFloat S;     /* points an LCD pixel, and where the LCD's top left is: set by drawLcd */
+static NSPoint O;
+static NSPoint pt(double x, double y) { return NSMakePoint(O.x + x * S, O.y + y * S); }
+static NSRect px(double x, double y, double w, double h) { return NSMakeRect(O.x + x * S, O.y + y * S, w * S, h * S); }
+static NSFont *rounded(CGFloat size, NSFontWeight w) {   /* the screen's numbers */
+   static NSMutableDictionary<NSNumber *, NSFont *> *kept;
+   if (!kept) kept = [NSMutableDictionary new];
+   NSNumber *key = @(size * 100 + w);
+   NSFont *f = kept[key];
+   if (f) return f;
+   NSFont *base = [NSFont monospacedDigitSystemFontOfSize:size weight:w];
+   NSFontDescriptor *d = [base.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
+   if ((f = d ? [NSFont fontWithDescriptor:d size:size] : base) || (f = base)) kept[key] = f;
+   return f;
+}
+static void say(NSString *t, NSFont *f, NSColor *c, NSPoint at, int align) {   /* at: the baseline's left, middle or right end (0, 1, 2) */
+   if (!t.length || !f || !c) { if (!f || !c) textMissed = YES; return; }
+   NSDictionary *a = @{NSFontAttributeName: f, NSForegroundColorAttributeName: c};
+   const CGFloat w = align ? [t sizeWithAttributes:a].width : 0;
+   [t drawAtPoint:NSMakePoint(at.x - w * align / 2, at.y - f.ascender) withAttributes:a];
+}
+/* the same, made smaller until it is no wider than room */
+static void sayIn(NSString *t, CGFloat size, NSFontWeight weight, NSColor *c, NSPoint at, CGFloat room) {
+   NSFont *f = mono(size, weight);
+   for (int i = 0; f && i < 6 && [t sizeWithAttributes:@{NSFontAttributeName: f}].width > room; ++i) f = mono(size *= 0.9, weight);
+   say(t, f, c, at, 1);
+}
+static NSString *str(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
+
+enum : unsigned { SCREEN = 0x0a0e12, TILE = 0x121920, TILE_OFF = 0x0d1217, CARD = 0x18202a, CARD_EDGE = 0x334050, INK = 0xdde5ee, ON = 0x07131b,
+                  TRACK = 0x26303c, SOFT = 0x8b97a7, AMBER = 0xffb020, PLAYG = 0x32d74b, RECR = 0xff453a };
+/* A part of the screen's colours: its paper, text, a lit area, text on that, lines, and what an inverted area becomes. */
+typedef struct { unsigned paper, ink, surface, on, line, hi; } Look;
+static const Look kLook[XC_COUNT] = {
+   [XC_SCREEN] = {SCREEN, INK, ACCENT, ON, 0x55626f, ACCENT},
+   [XC_WINDOW] = {CARD, INK, ACCENT, ON, 0x5d6b7b, ACCENT},
+   [XC_MESSAGE] = {0x222b36, VALUE, 0xffc35a, ON, 0x66788a, 0xffc35a},
+   [XC_SONG] = {SCREEN, INK, 0x5fe0a8, ON, 0x55626f, 0x5fe0a8},
+   [XC_NOTE] = {0x0f161d, INK, 0xc4a3ff, ON, 0x55626f, 0xc4a3ff},
+};
+static const unsigned kPage[8] = {0x8fd3ff, 0xffb45e, 0xc4a3ff, 0x5fe0a8, 0xff8fc3, 0xff8fc3, 0xff8fc3, 0xffb45e};   /* SYN AMP FILT EFX LFO1-3, MIDI */
+static unsigned familyColor(int m) {   /* GND, SWAVE, FM+, FX, VO, SID, DPRO */
+   return m < 2 ? 0x9fb4c8 : m < 5 ? 0x8fd3ff : m < 8 ? 0xc4a3ff : m < 15 ? 0x5fe0a8 : m == 15 ? 0xff8fc3 : m == 16 ? 0xffb45e : 0xffd76a;
+}
+
+/* An LCD font as text: each glyph in the middle of its cell, standing on its bottom row. */
+typedef struct { int cell, rows, wide; NSFontWeight weight; } Face;
+static Face faceOf(int font) {
+   switch (font) {
+   case XF_FONT_TINY: return (Face){4, 5, 3, NSFontWeightSemibold};
+   case XG_FONT_LABEL: return (Face){5, 5, 3, NSFontWeightSemibold};
+   case XG_FONT_FAT: return (Face){5, 5, 4, NSFontWeightBold};
+   case XF_FONT_BIG: return (Face){12, 14, 10, NSFontWeightBold};
+   case XF_FONT_WIDE: return (Face){6, 5, 5, NSFontWeightBold};
+   case XF_FONT_BOLD: return (Face){6, 7, 5, NSFontWeightBold};
+   case XF_FONT_HUGE: return (Face){10, 9, 8, NSFontWeightHeavy};
+   default: return (Face){6, 7, 5, NSFontWeightMedium};
+   }
+}
+static NSString *glyphOf(unsigned char c, int font) {
+   static NSString *const sym[] = {@"↑", @"↓", @"←", @"→", @"↕", @"♪", @"♯", @"♭", @"▶", @"‖", @"■", @"●", @"□", @"☒", @"█", @"▌", @"•", @"↻", @"•", @"M", @"∞", @"°"};
+   if (c >= 0x80 && c - 0x80 < (int)(sizeof sym / sizeof *sym)) return sym[c - 0x80];
+   if (c < 0x20 || c > 0x7e) return nil;
+   if (font != XF_FONT_TINY && font != XG_FONT_LABEL && font != XG_FONT_FAT && font != XF_FONT_SMALL && c >= 'a' && c <= 'z') c -= 32;   /* these fonts have capitals only */
+   return [NSString stringWithFormat:@"%c", c];
+}
+static void tri(NSRect r, int dir, NSColor *c, BOOL hollow) {   /* in r: 0 right, 1 left, 2 up, 3 down */
+   NSBezierPath *p = [NSBezierPath bezierPath];
+   const CGFloat x0 = NSMinX(r), x1 = NSMaxX(r), y0 = NSMinY(r), y1 = NSMaxY(r), mx = NSMidX(r), my = NSMidY(r);
+   if (dir == 0) { [p moveToPoint:NSMakePoint(x0, y0)]; [p lineToPoint:NSMakePoint(x1, my)]; [p lineToPoint:NSMakePoint(x0, y1)]; }
+   else if (dir == 1) { [p moveToPoint:NSMakePoint(x1, y0)]; [p lineToPoint:NSMakePoint(x0, my)]; [p lineToPoint:NSMakePoint(x1, y1)]; }
+   else if (dir == 2) { [p moveToPoint:NSMakePoint(x0, y1)]; [p lineToPoint:NSMakePoint(mx, y0)]; [p lineToPoint:NSMakePoint(x1, y1)]; }
+   else { [p moveToPoint:NSMakePoint(x0, y0)]; [p lineToPoint:NSMakePoint(mx, y1)]; [p lineToPoint:NSMakePoint(x1, y0)]; }
+   [p closePath];
+   p.lineJoinStyle = NSLineJoinStyleRound;
+   if (hollow) { [c setStroke]; p.lineWidth = 1.2; [p stroke]; } else { [c setFill]; [p fill]; [c setStroke]; p.lineWidth = 0.8; [p stroke]; }
+}
+static void glyphs(const char *s, int font, double x, double y, NSColor *c) {
+   const Face f = faceOf(font);
+   NSFont *nf = mono(fmin(f.rows * S / 0.70, f.cell * S * 0.86 / 0.60), f.weight);   /* SF Mono's capitals are 0.70 of its size, its glyphs 0.60 wide */
+   if (!nf || !c) { textMissed = YES; return; }
+   NSDictionary *a = @{NSFontAttributeName: nf, NSForegroundColorAttributeName: c};
+   for (int i = 0; s[i]; ++i) {
+      const double gx = x + i * f.cell;
+      if ((unsigned char)s[i] == 0x7f) { tri(px(gx + 0.3, y + 0.2, 2.6, 4.6), 0, c, NO); continue; }   /* the arrow between a machine's family and name */
+      if (s[i] == ' ') continue;
+      NSString *g = glyphOf((unsigned char)s[i], font);
+      if (!g) continue;
+      const CGFloat w = [g sizeWithAttributes:a].width;
+      const NSPoint b = pt(gx + f.wide / 2.0, y + f.rows);
+      [g drawAtPoint:NSMakePoint(b.x - w / 2, b.y - nf.ascender) withAttributes:a];
+   }
+}
+static void ringPath(CGContextRef g, NSPoint c, CGFloat r, double f0, double f1) {   /* f: 0 at seven o'clock to 1 at five */
+   CGContextBeginPath(g);
+   CGContextAddArc(g, c.x, c.y, r, (120 + 300 * f0) * M_PI / 180, (120 + 300 * f1) * M_PI / 180, 0);
+}
+/* A dial: its track, the value's arc (from the top when bipolar) and a dot at the value. */
+static void gauge(CGContextRef g, NSPoint c, CGFloat r, double f, BOOL bipolar, NSColor *track, NSColor *arc, NSColor *dot, CGFloat width) {
+   CGContextSetLineCap(g, kCGLineCapRound);
+   CGContextSetLineWidth(g, width);
+   CGContextSetStrokeColorWithColor(g, track.CGColor);
+   ringPath(g, c, r, 0, 1);
+   CGContextStrokePath(g);
+   CGContextSetStrokeColorWithColor(g, arc.CGColor);
+   CGContextSetLineWidth(g, width + 0.4);
+   if (fabs(f - (bipolar ? 0.5 : 0)) > 0.004) {
+      ringPath(g, c, r, bipolar ? fmin(f, 0.5) : 0, bipolar ? fmax(f, 0.5) : f);
+      CGContextStrokePath(g);
+   }
+   const double a = (120 + 300 * f) * M_PI / 180;
+   CGContextSetFillColorWithColor(g, dot.CGColor);
+   CGContextFillEllipseInRect(g, CGRectMake(c.x + r * cos(a) - width * 0.85, c.y + r * sin(a) - width * 0.85, width * 1.7, width * 1.7));
+}
+static void waveShape(CGContextRef g, NSRect r, int wave, NSColor *c, CGFloat width) {   /* an LFO's wave over a cycle, as xd_wave has it */
+   CGContextBeginPath(g);
+   const int n = 48;
+   for (int i = 0; i <= n; ++i) {
+      const double ph = i / (double)n;
+      double v;
+      switch (wave >> 1) {
+      case 0: v = ph < 0.5 ? 2 * ph : 2 - 2 * ph; break;
+      case 1: v = 1 - ph; break;
+      case 2: v = ph < 0.5 ? 1 : 0; break;
+      case 3: v = exp(-4 * ph); break;
+      case 4: v = ph < 0.5 ? 2 * ph : 1; break;
+      default: v = ((int)(ph * 12) * 37 + 11) % 9 / 8.0; break;
       }
+      if (wave & 1 && wave < 10) v = 1 - v;
+      const CGFloat x = NSMinX(r) + ph * r.size.width, y = NSMaxY(r) - v * r.size.height;
+      if (i) CGContextAddLineToPoint(g, x, y); else CGContextMoveToPoint(g, x, y);
+   }
+   CGContextSetLineJoin(g, kCGLineJoinRound);
+   CGContextSetLineCap(g, kCGLineCapRound);
+   CGContextSetLineWidth(g, width);
+   CGContextSetStrokeColorWithColor(g, c.CGColor);
+   CGContextStrokePath(g);
+}
+static void ball(CGContextRef g, NSPoint c, CGFloat r, int pattern, NSColor *col) {   /* a circle with lines in it: TRIG's modes, MULT, a switch */
+   CGContextSetStrokeColorWithColor(g, col.CGColor);
+   CGContextSetLineWidth(g, 1.4);
+   CGContextStrokeEllipseInRect(g, CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r));
+   CGContextSaveGState(g);
+   CGContextAddEllipseInRect(g, CGRectMake(c.x - r + 2, c.y - r + 2, 2 * r - 4, 2 * r - 4));
+   CGContextClip(g);
+   CGContextSetLineWidth(g, 1.1);
+   CGContextBeginPath(g);
+   for (int i = -4; i <= 4; ++i) {
+      const CGFloat d = i * r / 3.2;
+      if (pattern == 0) { CGContextMoveToPoint(g, c.x + d - r, c.y + r); CGContextAddLineToPoint(g, c.x + d + r, c.y - r); }
+      else if (pattern == 1 && i == 0) { CGContextMoveToPoint(g, c.x, c.y - r); CGContextAddLineToPoint(g, c.x, c.y + r); }
+      else if (pattern == 2 && i == 0) { CGContextMoveToPoint(g, c.x - r, c.y); CGContextAddLineToPoint(g, c.x + r, c.y); }
+      else if (pattern == 3 && !(i & 1)) { CGContextMoveToPoint(g, c.x - r, c.y + d); CGContextAddLineToPoint(g, c.x + r, c.y + d); }
+      else if (pattern == 4 && !(i & 1)) { CGContextMoveToPoint(g, c.x - r, c.y + d); CGContextAddLineToPoint(g, c.x, c.y + d); }
+   }
+   CGContextStrokePath(g);
    CGContextRestoreGState(g);
+}
+static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a list */
+   strokeRound(NSInsetRect(r, 0.5, 0.5), 2.5, 1.3, c);
+   [c setFill];
+   for (int i = 0; i < 3; ++i) NSRectFill(NSMakeRect(NSMinX(r) + r.size.width * 0.38, NSMinY(r) + r.size.height * (0.3 + 0.2 * i), r.size.width * 0.44, 1.2));
+   CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * 0.17, NSMinY(r) + r.size.height * (marked ? 0.48 : 0.26), 2.6, 2.6));
+}
+
+- (NSColor *)lit:(const Look *)L kind:(int)kind flip:(int)flip {   /* kind 0 text, 1 an area, 2 a line */
+   return C(flip ? L->hi : kind == 1 ? L->surface : L->ink, 1);
+}
+- (NSColor *)unlit:(const Look *)L kind:(int)kind flip:(int)flip { return C(flip || kind == 0 ? L->on : L->paper, 1); }
+- (NSColor *)ink:(const XGOp *)o kind:(int)kind flip:(int)flip {
+   const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
+   return (o->ink ^ flip) ? [self lit:L kind:kind flip:flip] : [self unlit:L kind:kind flip:flip];
+}
+- (void)paintOp:(const XGOp *)o flip:(int)flip context:(CGContextRef)g {
+   const XGraph *G = &_panel.g;
+   const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
+   const char *t = o->text < XG_CHARS ? G->text + o->text : "";
+   const int e = o->ink ^ flip;
+   switch (o->op) {
+   case XG_FILL:
+      if (!e) { [[self unlit:L kind:1 flip:flip] setFill]; NSRectFill(px(o->x, o->y, o->w, o->h)); }
+      else if (o->w >= 2 && o->h >= 2) fillRound(px(o->x, o->y, o->w, o->h), fmin(S * 0.8, fmin(o->w, o->h) * S / 2), [self lit:L kind:1 flip:flip]);
+      else if (o->w == 1 && o->h == 1) { [[self lit:L kind:2 flip:flip] setFill]; CGContextFillEllipseInRect(g, NSInsetRect(px(o->x, o->y, 1, 1), 0.5, 0.5)); }
+      else fillRound(o->w == 1 ? NSInsetRect(px(o->x, o->y, 1, o->h), S * 0.22, 0) : NSInsetRect(px(o->x, o->y, o->w, 1), 0, S * 0.22), S * 0.28, [self lit:L kind:2 flip:flip]);
+      break;
+   case XG_FRAME:
+      strokeRound(NSInsetRect(px(o->x, o->y, o->w, o->h), S * 0.25, S * 0.25), S * 0.9, 1.3, e ? C(flip ? L->on : L->line, 1) : C(flip ? L->hi : L->paper, 1));
+      break;
+   case XG_LINE: {
+      CGContextSetStrokeColorWithColor(g, [self ink:o kind:2 flip:flip].CGColor);
+      CGContextSetLineWidth(g, 1.5);
+      CGContextSetLineCap(g, kCGLineCapRound);
+      const NSPoint a = pt(o->x + 0.5, o->y + 0.5), b = pt(o->w + 0.5, o->h + 0.5);
+      CGContextBeginPath(g);
+      CGContextMoveToPoint(g, a.x, a.y);
+      CGContextAddLineToPoint(g, b.x, b.y);
+      CGContextStrokePath(g);
+      break;
+   }
+   case XG_TEXT: glyphs(t, o->font, o->x, o->y, [self ink:o kind:0 flip:flip]); break;
+   case XG_DOTS: {
+      [C(flip ? L->on : L->line, flip ? 0.8 : 0.45) setFill];
+      NSRectFill(o->y == o->h ? NSMakeRect(pt(o->x, 0).x, pt(0, o->y + 0.5).y - 0.5, (o->w - o->x + 1) * S, 1) : NSMakeRect(pt(o->x + 0.5, 0).x - 0.5, pt(0, o->y).y, 1, (o->h - o->y + 1) * S));
+      break;
+   }
+   case XG_DIAL: gauge(g, pt(o->x + 0.5, o->y + 0.5), 4.6 * S, o->a / 12700.0, NO, C(flip ? L->on : TRACK, flip ? 0.5 : 1), C(flip ? L->on : L->surface, 1), C(flip ? L->on : VALUE, 1), 2.2); break;
+   case XG_RING: { [C(flip ? L->on : L->ink, 1) setStroke]; NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(px(o->x - 5, o->y - 5, 11, 11), S * 0.5, S * 0.5)]; p.lineWidth = 1.4; [p stroke]; break; }
+   case XG_BALL: ball(g, pt(o->x + 0.5, o->y + 0.5), 5 * S, o->a, C(flip ? L->on : L->surface, 1)); break;
+   case XG_SHEET: sheet(g, px(o->x, o->y, 11, 11), o->a != 0, C(flip ? L->on : L->surface, 1)); break;
+   case XG_WAVE: waveShape(g, px(o->x + 0.5, o->y + 0.5, 12, 8), o->a, C(flip ? L->on : L->surface, 1), 1.8); break;
+   case XG_SIGN: {
+      const NSRect r = px(o->x, o->y, 5, 5);
+      if (o->a == XS_STOP) fillRound(NSInsetRect(r, 1, 1), 2, C(flip ? L->on : L->ink, 1));
+      else if (o->a == XS_PLAY) tri(NSInsetRect(r, 1, 0.5), 0, C(flip ? L->on : PLAYG, 1), NO);
+      else if (o->a == XS_PAUSE) { fillRound(NSMakeRect(NSMinX(r) + 1, NSMinY(r) + 1, r.size.width * 0.32, r.size.height - 2), 1.2, C(flip ? L->on : L->ink, 1));
+                                   fillRound(NSMakeRect(NSMaxX(r) - 1 - r.size.width * 0.32, NSMinY(r) + 1, r.size.width * 0.32, r.size.height - 2), 1.2, C(flip ? L->on : L->ink, 1)); }
+      else { [C(flip ? L->on : RECR, 1) setFill]; CGContextFillEllipseInRect(g, NSInsetRect(r, 0.5, 0.5)); }
+      break;
+   }
+   case XG_HELP: {   /* the controls a window takes, as small keys and knobs */
+      NSColor *c = C(flip ? L->on : SOFT, 1);
+      const NSRect r = px(o->x, o->y, 5, 5);
+      if (o->a == XI_LEVEL) { [c setStroke]; NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(r, 1, 1)]; p.lineWidth = 1.3; [p stroke]; [c setFill]; NSRectFill(NSMakeRect(NSMidX(r) - 0.6, NSMinY(r) + 2, 1.2, r.size.height / 2 - 1)); }
+      else if (o->a == XI_ARROWS) for (int i = 0; i < 4; ++i) fillRound(px(o->x + (i == 0 ? 2 : 2 * (i - 1)), o->y + (i ? 3 : 0), 1.7, 1.7), 1.2, c);
+      else if (o->a == XI_FUNCTION) { strokeRound(NSInsetRect(r, 0.5, 0.5), 2, 1.2, c); say(@"F", mono(S * 2.6, NSFontWeightBold), c, NSMakePoint(NSMidX(r), NSMaxY(r) - S * 1.2), 1); }
+      else if (o->a == XI_TRIGS) for (int i = 0; i < 3; ++i) fillRound(px(o->x + 3 * i, o->y + 2, 2, 3), 1.2, c);
+      else for (int i = 0; i < 8; ++i) { [c setFill]; CGContextFillEllipseInRect(g, CGRectMake(pt(o->x + 2 * (i & 3) + 0.5, 0).x - 1.3, pt(0, o->y + 1.5 + 2 * (i >> 2)).y - 1.3, 2.6, 2.6)); }
+      break;
+   }
+   case XG_WINDOW: {
+      const NSRect r = px(o->x, o->y, o->w, o->h);
+      if (flip) { [C(L->hi, 1) setFill]; NSRectFill(r); break; }
+      CGContextSaveGState(g);
+      CGContextSetShadowWithColor(g, CGSizeMake(0, -3), 10, C(0x000000, 0.65).CGColor);
+      fillRound(r, 6, C(CARD, 1));
+      CGContextRestoreGState(g);
+      strokeRound(r, 6, 1, C(CARD_EDGE, 1));
+      if (o->a) {   /* a title bar, its title on it */
+         const double bar = o->a == 1 ? 9 : 7;
+         NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:px(o->x, o->y, o->w, bar) xRadius:6 yRadius:6];
+         [p appendBezierPathWithRect:px(o->x, o->y + bar / 2, o->w, bar / 2)];
+         [C(L->surface, 1) setFill];
+         [p fill];
+         if (o->a == 2) fillRound(px(o->x + (o->w - (strlen(t) * 4 + 11)) / 2.0, o->y - 2, strlen(t) * 4 + 11, 4), 4, C(L->surface, 1));
+         say(str(t), mono(S * (o->a == 1 ? 4.4 : 3.9), NSFontWeightBold), C(L->on, 1), pt(o->x + o->w / 2.0, o->y + (o->a == 1 ? 7 : 5.4)), 1);
+      }
+      break;
+   }
+   case XG_ROW: {
+      const NSRect r = px(o->x, o->y - 1, o->w, 7);
+      const BOOL current = o->a & 1, cursor = (o->a & 2) != 0;
+      if (current) fillRound(NSInsetRect(r, 0, 0.5), 3.5, C(flip ? L->on : L->surface, 1));
+      else if (cursor) strokeRound(NSInsetRect(r, 0, 0.5), 3.5, 1.2, C(flip ? L->on : L->surface, 1));
+      glyphs(t, XF_FONT_TINY, o->x + 2, o->y, C(current != (flip != 0) ? L->on : L->ink, 1));
+      break;
+   }
+   case XG_TRI: tri(px(o->x, o->y, o->w, o->h), o->a & 3, [self ink:o kind:2 flip:flip], (o->a & 4) != 0); break;
+   case XG_INFINITY: say(@"∞", mono(S * 5.5, NSFontWeightBold), [self ink:o kind:2 flip:flip], pt(o->x + 4.5, o->y + 4.2), 1); break;
+   default: break;
+   }
+}
+/* What lies in the rectangle so far, lit and unlit swapped: its area in the inverted colour, then everything there again
+ * from the last thing that covered it, with the inks the other way. */
+- (void)paintInvert:(int)i flip:(int)flip depth:(int)depth context:(CGContextRef)g {
+   const XGraph *G = &_panel.g;
+   const XGOp *o = &G->op[i];
+   const NSRect r = px(o->x, o->y, o->w, o->h);
+   if (depth > 3) return;
+   int from = 0;
+   for (int j = i - 1; j >= 0; --j) {
+      const XGOp *q = &G->op[j];
+      if ((q->op == XG_FILL || q->op == XG_WINDOW) && q->x <= o->x && q->y <= o->y && q->x + q->w >= o->x + o->w && q->y + q->h >= o->y + o->h) { from = j; break; }
+   }
+   CGContextSaveGState(g);
+   CGContextClipToRect(g, r);
+   const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
+   fillRound(r, S * 0.9, C(flip ? L->paper : L->hi, 1));
+   [self paintFrom:from to:i flip:!flip depth:depth + 1 context:g];
+   CGContextRestoreGState(g);
+}
+- (void)paintFrom:(int)from to:(int)to flip:(int)flip depth:(int)depth context:(CGContextRef)g {
+   const XGraph *G = &_panel.g;
+   for (int i = from; i < to && i < G->n; ++i) {
+      const XGOp *o = &G->op[i];
+      if (o->op == XG_INVERT) [self paintInvert:i flip:flip depth:depth context:g];
+      else if (o->op == XG_MAIN) { if (!depth) [self paintMain:g]; }
+      else [self paintOp:o flip:flip context:g];
+   }
+}
+
+/* ---- the main screen, painted from its values ---- */
+
+static NSString *patName(int p) { return [NSString stringWithFormat:@"%c%02d", 'A' + (p >> 4 & 7), (p & 15) + 1]; }
+- (void)paintMain:(CGContextRef)g {
+   const XGMain *m = &_panel.g.main;
+   if (!_panel.g.has_main) return;
+   NSColor *ink = C(INK, 1), *soft = C(SOFT, 1), *dim = C(0x3a4654, 1);
+   /* the tempo */
+   if (m->ext) say(@"EXT", rounded(S * 7.4, NSFontWeightBold), C(VALUE, 1), pt(2.5, 10.5), 0);
+   else {
+      NSFont *big = rounded(S * 8.6, NSFontWeightBold), *small = rounded(S * 4.6, NSFontWeightSemibold);
+      NSString *n = [NSString stringWithFormat:@"%d", m->bpm];
+      say(n, big, C(VALUE, 1), pt(2.2, 10.5), 0);
+      const CGFloat w = [n sizeWithAttributes:@{NSFontAttributeName: big}].width;
+      say([NSString stringWithFormat:@".%d", m->tenth], small, soft, NSMakePoint(pt(2.2, 0).x + w + 1, pt(0, 10.5).y), 0);
+   }
+   say(@"BPM", mono(S * 2.6, NSFontWeightSemibold), dim, pt(2.6, 14.4), 0);
+   /* the pattern's pages, the one playing lit */
+   for (int i = 0; i < 4; ++i) {
+      const NSRect r = px(12.5 + 4.3 * i, 12.2, 3.4, 2.2);
+      const BOOL on = m->step_page == i;
+      fillRound(r, 2.4, on ? C(ACCENT, 1) : C(i < m->pages ? 0x3c4a59 : 0x1c242d, 1));
+   }
+   /* the track in focus, recording, the transport */
+   const NSRect trk = px(2, 19.3, 12.2, 6);
+   fillRound(trk, 3 * S, C(m->poly ? 0xc4a3ff : 0x26313d, 1));
+   say(m->poly ? @"POLY" : [NSString stringWithFormat:@"T%d", m->track + 1], mono(S * 3, NSFontWeightBold), C(m->poly ? ON : VALUE, 1), pt(8.1, 23.9), 1);
+   if (m->rec) { [C(RECR, 1) setFill]; CGContextFillEllipseInRect(g, px(15.6, 19.8, 5, 5)); }
+   const NSRect sign = px(22.2, 19.3, 6, 6);
+   if (m->run == 1) tri(NSInsetRect(sign, 0.8, 0), 0, C(PLAYG, m->lit ? 1 : 0.4), NO);
+   else if (m->run == 2) { fillRound(NSMakeRect(NSMinX(sign) + 1.5, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, ink); fillRound(NSMakeRect(NSMaxX(sign) - 6, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, ink); }
+   else fillRound(NSInsetRect(sign, 1.5, 1.5), 2.5, C(0x6b7684, 1));
+   /* the level of the track in focus */
+   say(@"LEV", mono(S * 2.6, NSFontWeightSemibold), soft, pt(38.5, 5.6), 1);
+   const NSRect meter = px(35.6, 8, 5.8, 22);
+   fillRound(meter, 4, C(0x161e26, 1));
+   if (m->midi) {   /* MIDI SEQ mode: no level */
+      CGContextSaveGState(g);
+      CGContextClipToRect(g, meter);
+      CGContextSetStrokeColorWithColor(g, C(0x3a4654, 1).CGColor);
+      CGContextSetLineWidth(g, 1.2);
+      for (CGFloat d = -meter.size.height; d < meter.size.width; d += 4) { CGContextMoveToPoint(g, NSMinX(meter) + d, NSMaxY(meter)); CGContextAddLineToPoint(g, NSMinX(meter) + d + meter.size.height, NSMinY(meter)); }
+      CGContextStrokePath(g);
+      CGContextRestoreGState(g);
+   } else if (m->level) {
+      const CGFloat h = meter.size.height * m->level / 127.0;
+      const NSRect bar = NSMakeRect(NSMinX(meter), NSMaxY(meter) - h, meter.size.width, h);
+      CGContextSaveGState(g);
+      [[NSBezierPath bezierPathWithRoundedRect:bar xRadius:4 yRadius:4] addClip];
+      NSGradient *grad = [[NSGradient alloc] initWithColorsAndLocations:C(PLAYG, 1), 0.0, C(0xffd60a, 1), 0.72, C(RECR, 1), 1.0, nil];
+      [grad drawInRect:meter angle:-90];
+      CGContextRestoreGState(g);
+   }
+   [C(0x2a3440, 1) setFill];
+   for (int i = 0; i <= 7; ++i) { NSRectFill(NSMakeRect(pt(33.3, 0).x, pt(0, 8 + 22 * i / 7.0).y - 0.5, S * 1.4, 1)); NSRectFill(NSMakeRect(pt(42.5, 0).x, pt(0, 8 + 22 * i / 7.0).y - 0.5, S * 1.4, 1)); }
+   [dim setFill];
+   NSRectFill(NSMakeRect(pt(30.5, 0).x, pt(0, 2).y, 1, 28 * S));
+   /* the kit */
+   const NSRect kit = px(1.5, 32.5, 44.5, 13);
+   fillRound(kit, 6, C(ACCENT, 0.13));
+   strokeRound(kit, 6, 1, C(ACCENT, 0.35));
+   say([NSString stringWithFormat:@"KIT %02d", m->kit + 1], mono(S * 2.9, NSFontWeightBold), C(ACCENT, 1), pt(23.75, 37.6), 1);
+   sayIn(str(m->kit_name), S * 3.7, NSFontWeightSemibold, C(VALUE, 1), pt(23.75, 43.6), 42 * S);
+   /* the pattern playing, and the one asked for or chained */
+   NSFont *pf = rounded(S * 5.6, NSFontWeightBold);
+   const NSPoint base = pt(2.5, 53.4);
+   if (m->song_row) {
+      say(patName(m->now), pf, C(VALUE, 1), base, 0);
+      if (m->reps[0]) say(str(m->reps), mono(S * 3, NSFontWeightSemibold), soft, pt(30, 53.2), 0);
+   } else if (m->chain >= 0 || m->next != m->now) {
+      say(patName(m->now), pf, C(VALUE, 1), base, 0);
+      const BOOL show = m->chain < 0 || m->run != 1 || m->lit;
+      if (show) {
+         say(m->chain >= 0 ? @"»" : @"→", rounded(S * 4.6, NSFontWeightBold), C(ACCENT, 1), pt(23.4, 53), 1);
+         say(patName(m->chain >= 0 ? m->chain : m->next), pf, C(ACCENT, 1), pt(27, 53.4), 0);
+      }
+   } else {
+      tri(px(2.5, 48.2, 3.2, 5), 0, C(ACCENT, 1), NO);
+      say(patName(m->now), pf, C(VALUE, 1), pt(7.5, 53.4), 0);
+   }
+   /* the machine, in its family's colour */
+   const NSRect strip = px(1.5, 55.5, 44.5, 7.4);
+   fillRound(strip, 3.6 * S, C(m->midi ? kPage[7] : familyColor(m->machine_id), 0.92));
+   char name[24];
+   snprintf(name, sizeof name, "%s", m->machine);
+   NSMutableString *mt = [NSMutableString new];
+   for (int i = 0; name[i]; ++i) [mt appendString:(unsigned char)name[i] == 0x7f ? @" ▸ " : [NSString stringWithFormat:@"%c", name[i]]];
+   sayIn(mt, S * 3.5, NSFontWeightBold, C(ON, 1), pt(23.75, 61.1), 42 * S);
+   /* the data page's eight knobs */
+   const unsigned pc = kPage[m->midi && m->page >= 7 ? 7 : m->page < 8 ? m->page : 0];
+   for (int k = 0; k < 8; ++k) {
+      const XGCell *c = &_panel.g.cell[k];
+      const double x0 = 47.5 + 20 * (k & 3), h = m->song ? 16 : 32, y0 = (k < 4 ? 0 : h) + 0.5;
+      const NSRect tile = px(x0 + 0.4, y0 + 0.4, 19.2, h - 1.8);
+      const BOOL lock = c->locked;
+      fillRound(tile, 5, C(c->kind == XGC_NONE ? TILE_OFF : lock ? 0x2a2112 : TILE, 1));
+      if (lock) strokeRound(tile, 5, 1, C(AMBER, 0.8));
+      else if (c->shown) strokeRound(tile, 5, 1, C(pc, 0.55));
+      if (c->kind == XGC_NONE) continue;
+      NSColor *hue = C(lock ? AMBER : pc, 1);
+      const double cx = x0 + 10;
+      sayIn(str(c->name), S * 2.9, NSFontWeightBold, c->shown || lock ? hue : soft, pt(cx, y0 + 4.6), 18 * S);
+      if (m->song) {   /* SONG MODE: the values as numbers, or in real units */
+         sayIn(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, lock ? hue : C(VALUE, 1), pt(cx, y0 + 12.2), 18 * S);
+         continue;
+      }
+      const NSPoint mid = pt(cx, y0 + 15.2);
+      if (c->kind == XGC_LIST) {
+         NSColor *pic = c->shown || lock ? hue : C(pc, 0.85);
+         if (c->picture == XG_WAVE) waveShape(g, NSMakeRect(mid.x - 5.6 * S, mid.y - 3.2 * S, 11.2 * S, 6.4 * S), c->pic_arg, pic, 2);
+         else if (c->picture == XG_SHEET) sheet(g, NSMakeRect(mid.x - 4.5 * S, mid.y - 4.5 * S, 9 * S, 9 * S), c->pic_arg, pic);
+         else if (c->picture == XG_FRAME) {   /* MIDI's LEN and PCHG: a box with a dotted line */
+            const NSRect r = NSMakeRect(mid.x - 6 * S, mid.y - 3.2 * S, 12 * S, 6.4 * S);
+            strokeRound(r, 4, 1.4, pic);
+            for (int i = 0; i < 5; ++i) { [pic setFill]; CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * (0.2 + 0.15 * i) - 1.1, NSMidY(r) - 1.1, 2.2, 2.2)); }
+         }
+         else ball(g, mid, 4.6 * S, c->pic_arg, pic);
+         sayIn(str(c->number), S * 3, NSFontWeightBold, C(VALUE, 1), pt(cx, y0 + 26.4), 18.4 * S);
+         continue;
+      }
+      gauge(g, mid, 5 * S, c->value / 12700.0, c->bipolar, C(TRACK, 1), hue, C(VALUE, 1), 2.4);
+      if (c->shown || lock) sayIn(str(c->number), S * 3.2, NSFontWeightBold, C(VALUE, 1), pt(cx, y0 + 16.4), 7.6 * S);
+      if (c->precise[0]) sayIn(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), pt(cx, y0 + 26.6), 18.6 * S);
+      else if (!c->shown && !lock) sayIn(str(c->number), S * 2.8, NSFontWeightMedium, C(SOFT, 0.9), pt(cx, y0 + 26.6), 18.6 * S);
+   }
+}
+
+- (void)drawLcd:(CGContextRef)g {
+   fillRound(_bezel, 10, C(0x07090c, 1));
+   strokeRound(_bezel, 10, 1, C(LINE, 1));
+   S = _lcd.size.width / XLCD_W;
+   O = _lcd.origin;
+   NSBezierPath *screen = [NSBezierPath bezierPathWithRoundedRect:_lcd xRadius:7 yRadius:7];
+   CGContextSaveGState(g);
+   [screen addClip];
+   [C(SCREEN, 1) setFill];
+   NSRectFill(_lcd);
+   [self paintFrom:0 to:_panel.g.n flip:0 depth:0 context:g];
+   NSGradient *glass = [[NSGradient alloc] initWithColorsAndLocations:C(0xffffff, 0.045), 0.0, C(0xffffff, 0.0), 0.45, nil];
+   [glass drawInRect:_lcd angle:90];
+   CGContextRestoreGState(g);
+   strokeRound(_lcd, 7, 1, C(0xffffff, 0.06));
 }
 - (void)drawKnob:(int)n context:(CGContextRef)g {
    const NSRect d = _dial[n];
    const CGPoint o = CGPointMake(NSMidX(d), NSMidY(d));
    const int v = _panel.knob[n];
    arc(g, o, 20, 0, 1, 2, C(LINE, 1));
-   if (v >= 0) arc(g, o, 20, 0, v / 127.0, 2, C(ACCENT, 0.8));
+   const BOOL data = n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.has_main;   /* in the colour of the page they edit, as the screen's tiles */
+   if (v >= 0) arc(g, o, 20, 0, v / 127.0, 2, C(data ? kPage[_panel.g.main.page < 8 ? _panel.g.main.page : 0] : ACCENT, data ? 0.9 : 0.8));
    fillRound(NSMakeRect(o.x - 16, o.y - 16, 32, 32), 16, C(KNOB, 1));
    strokeRound(NSMakeRect(o.x - 16, o.y - 16, 32, 32), 16, 1, C(CAP_EDGE, 1));
    if (v < 0) return;
@@ -438,9 +857,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 
 /* ---- the refresh ------------------------------------------------------------------------------------------------------- */
 
-- (void)tick:(id)sender {
-   (void)sender;
-   const double now = CACurrentMediaTime();
+- (void)tick:(id)sender { (void)sender; [self tickAt:CACurrentMediaTime()]; }
+- (void)tickAt:(double)now {   /* a test's own clock */
    if (_resizedAt && now > _resizedAt + kResizePause) [self sizeSettled];
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
@@ -449,11 +867,11 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       _havePrev = YES;
       self.needsDisplay = YES;
    } else {
-      if (memcmp(_panel.lcd, _prev.lcd, sizeof _panel.lcd)) [self setNeedsDisplayInRect:_bezel];
+      if (memcmp(_panel.lcd, _prev.lcd, sizeof _panel.lcd) || memcmp(&_panel.g, &_prev.g, sizeof _panel.g)) [self setNeedsDisplayInRect:_bezel];
       for (int l = 0; l < XL_COUNT; ++l)
          if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:NSInsetRect(_led[l], -4, -4)];
       for (int n = 0; n <= XN_COUNT; ++n)
-         if (_panel.knob[n] != _prev.knob[n]) [self setNeedsDisplayInRect:_dial[n]];
+         if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }
    _prev = _panel;
    for (int b = 0; b < XB_COUNT; ++b) {
@@ -610,6 +1028,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
  * its SysEx dumps read into it, and the kit memory by number. */
 - (NSMenu *)sizeMenu {
    static const int sizes[5] = {50, 75, 100, 125, 150};
+   mt_gui_read_settings();   /* another process may have changed them */
    const int now = percent(self.frame.size.width);
    const NSSize room = self.window.screen.visibleFrame.size, full = self.window.frame.size, view = self.frame.size;
    NSMenu *menu = [NSMenu new];
@@ -628,6 +1047,9 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    NSMenuItem *d = [menu addItemWithTitle:[NSString stringWithFormat:@"Set %d%% as Default Size", now] action:@selector(setDefaultSize:) keyEquivalent:@""];
    d.target = self;
    d.enabled = ![self sizeIsDefault];
+   NSMenuItem *h = [menu addItemWithTitle:@"Hide Precise Values" action:@selector(hidePrecise:) keyEquivalent:@""];
+   h.target = self;
+   h.state = mt_ui_precise_hidden() ? NSControlStateValueOn : NSControlStateValueOff;
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:@"Import SysEx…" action:@selector(importSysex:) keyEquivalent:@""].target = self;
    [menu addItem:NSMenuItem.separatorItem];
@@ -655,12 +1077,20 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 }
 - (void)setDefaultSize:(NSMenuItem *)m {
    (void)m;
-   if (!saveDefaultWidth((unsigned)lround(self.frame.size.width))) {
+   if (!saveSetting(kWidth, (unsigned)lround(self.frame.size.width))) {
       logLine(@"could not save the settings in ~/Library/" SETTINGS);
       NSBeep();
    }
    mx_gui_default_width();
    [self setNeedsDisplayInRect:_about];
+}
+/* What a knob does in real units, under its dial, and in the host's texts: every instance's, a setting kept in the file. */
+- (void)hidePrecise:(NSMenuItem *)m {
+   (void)m;
+   const bool hide = !mt_ui_precise_hidden();
+   mt_ui_hide_precise(hide);
+   if (!saveSetting(kHide, hide)) { logLine(@"could not save the settings in ~/Library/" SETTINGS); NSBeep(); }
+   [self setNeedsDisplayInRect:_bezel];
 }
 /* A file of the unit's SysEx dumps into its memory; what was taken, in words. */
 - (NSString *)importSysexData:(NSData *)d {

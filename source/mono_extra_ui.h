@@ -216,6 +216,7 @@ static void fn_open(Extra *x, int w) {
 /* MIDI SEQ mode's part of it (mono_extra_mseq.h) */
 static void ms_turn(Extra *x, int k, int clicks);
 static void ms_draw_cell(Extra *x, uint8_t *l, int k);
+static void ms_cell(Extra *x, int k, XGCell *c);
 static void ms_trig_play(Extra *x, int i, bool down);
 static void ms_mode(Extra *x, bool on);
 static int ms_ch(const Extra *x, int m);
@@ -349,9 +350,37 @@ static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t
    if (bipolar(s->machine, id)) snprintf(out, cap, "%+d", n - 64); else snprintf(out, cap, "%d", n);
    if (bipolar(s->machine, id) && n == 64) snprintf(out, cap, "0");
 }
+/* What a knob's value does, in real units, as Mono Track's editor writes it in brackets ("1.2 kHz", "1/16"), or the text
+ * it reads as there when that is no number ("+7.02 st (3/2)"); empty if neither, or while precise values are hidden. */
+static bool mx_plain_number(const char *t) {
+   for (; *t; ++t) if (!strchr("0123456789+-. ", *t)) return false;
+   return true;
+}
+static void mx_precise_text(const Plugin *s, int id, double v, char *out, size_t cap) {
+   char unit[64], own[32];
+   *out = 0;
+   if (atomic_load_explicit(&precise_hidden, memory_order_relaxed)) return;   /* the editor's setting (mt_ui_hide_precise) */
+   const int by = beside(s->machine, id);
+   text_for(s, id, v, by < 0 ? 0 : value(s, by), unit, sizeof unit, false);
+   mx_value_text(s, id, v, own, sizeof own);
+   if (!strcmp(unit, own) || mx_plain_number(unit)) return;
+   const char *open = strstr(unit, " (");
+   const size_t n = strlen(unit);
+   if (precise(s->machine, id) && open && unit[n - 1] == ')') {   /* "64 (2 bars)": what is in the brackets */
+      char head[32];
+      snprintf(head, sizeof head, "%.*s", (int)(open - unit), unit);
+      if (mx_plain_number(head)) { snprintf(out, cap, "%.*s", (int)(unit + n - 1 - open - 2), open + 2); return; }
+   }
+   snprintf(out, cap, "%s", unit);
+}
 static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const Plugin *s = mx_tr(x, x->track);
-   if (x->page == MS_PAGE) { ms_draw_cell(x, l, k); return; }
+   XGCell *c = xg_on && xg_lcd == l ? &xg_on->cell[k] : NULL;   /* the editor's copy */
+   if (x->page == MS_PAGE) {
+      ms_draw_cell(x, l, k);
+      if (c) ms_cell(x, k, c);
+      return;
+   }
    const int id = mx_param(x->page, k), x0 = 47 + 20 * (k & 3), cx = x0 + 10, top = x->song ? (k < 4 ? 2 : 18) : k < 4 ? 2 : 34, cy = k < 4 ? 22 : 53;
    if (hidden(s->machine, id)) return;
    char name[24], text[24];
@@ -362,6 +391,25 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const double v = lock >= 0 ? lock : value(s, id);
    const int field = list_field(id);
    mx_value_text(s, id, v, text, sizeof text);
+   if (c) {
+      c->kind = XGC_DIAL;
+      c->shown = x->now < x->shown_until[k];
+      c->locked = lock >= 0;
+      c->bipolar = bipolar(s->machine, id);
+      c->value = (int16_t)lround(clamp(v * 127.0 / hi_of(id), 0, 127) * 100);
+      snprintf(c->name, sizeof c->name, "%s", last ? last + 1 : name);
+      snprintf(c->number, sizeof c->number, "%s", text);
+      mx_precise_text(s, id, v, c->precise, sizeof c->precise);
+      if (field >= 0 && field != L_SPD && field != L_INTL && field != L_DPTH) {
+         c->kind = XGC_LIST;
+         c->picture = field == L_PAGE || field == L_DEST ? XG_SHEET : field == L_WAVE ? XG_WAVE : XG_BALL;
+         c->pic_arg = (uint8_t)(field == L_DEST ? 1 : field == L_PAGE ? 0 : field == L_MULT ? 0 : (int)lrint(v));
+      } else if (id < P_AMP && s->machine >= MT_SID && (syn_list(s->machine, id, &(const char *const *){NULL}) || is_onoff(s->machine, id))) {
+         c->kind = XGC_LIST;
+         c->picture = XG_BALL;
+         c->pic_arg = 3;
+      }
+   }
    if (x->song) {   /* SONG MODE: the value as a number, the song's panel taking the dials' room */
       xd_fat_mid(l, 2 * cx, k < 4 ? 9 : 25, text);
       if (lock >= 0) xf_invert(l, cx - 8, (k < 4 ? 9 : 25) - 1, 17, 7);
@@ -390,11 +438,51 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    }
    if (lock >= 0) xf_invert(l, cx - 8, cy - 6, 17, k < 4 ? 19 : 16);   /* a locked parameter is shown in ink */
 }
+/* The main screen's values, for the editor (mono_extra_draw.h). */
+static void mx_main_values(Extra *x, XGMain *m) {
+   const Super *u = mx_su(x);
+   const Plugin *s = mx_tr(x, x->track);
+   int bpm, tenth;
+   mx_tempo_shown(atomic_load(&x->tempo), &bpm, &tenth);
+   m->bpm = (int16_t)bpm;
+   m->tenth = (int16_t)tenth;
+   m->ext = (uint8_t)(atomic_load(&x->ext_pub) != 0);
+   const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);
+   m->run = (uint8_t)run;
+   m->step_page = (int8_t)(run && step >= 0 ? step / 16 : -1);
+   m->pages = (uint8_t)((pat_length(&s->ui.pat[mx_pattern_now(x)]) + 15) / 16);
+   m->rec = x->rec != 0;
+   m->lit = fmod(atomic_load(&x->clock_pub), 48.0) < 24.0;
+   m->level = (uint8_t)lrint(value(s, P_LEVEL));
+   m->midi = x->midi;
+   m->song = x->song;
+   m->page = (uint8_t)x->page;
+   m->track = (uint8_t)x->track;
+   m->poly = su_value(u, SU_POLY) >= 0.5;
+   m->kit = (uint8_t)u->kit_at;
+   memcpy(m->kit_name, u->kit_now + XK_NAME, 11);
+   m->kit_name[11] = 0;
+   if ((uint8_t)m->kit_name[0] == 0xff) snprintf(m->kit_name, sizeof m->kit_name, "NEW KIT");
+   for (int i = (int)strlen(m->kit_name) - 1; i >= 0 && m->kit_name[i] == ' '; --i) m->kit_name[i] = 0;
+   m->now = (int16_t)mx_pattern_now(x);
+   m->next = (int16_t)mx_pattern_next(x);
+   m->chain = -1;
+   if (x->song && atomic_load(&x->sg_shown)) {
+      m->song_row = 1;
+      m->next = m->now;
+      if (atomic_load(&x->sg_state) == 1) snprintf(m->reps, sizeof m->reps, "%02d'", atomic_load(&x->sg_reps));
+   } else if (atomic_load(&x->ch_pub) >= 0 && !x->song) m->chain = (int16_t)atomic_load(&x->ch_pub);
+   if (x->song) m->next = m->now;
+   if (x->midi) snprintf(m->machine, sizeof m->machine, "MIDI CH:%d", ms_ch(x, x->track) + 1); else mx_machine_text(s->machine, m->machine, sizeof m->machine);
+   m->machine_id = (uint8_t)s->machine;
+}
 static void mx_draw_main(Extra *x, uint8_t *l) {
    const Super *u = mx_su(x);
    const Plugin *s = mx_tr(x, x->track);
    char text[32];
    int bpm, tenth;
+   if (xg_on && xg_lcd == l) { xg_on->has_main = 1; mx_main_values(x, &xg_on->main); }
+   xg_begin(l, XG_MAIN, 0, 0, XLCD_W, XLCD_H, 0);   /* the editor paints the main screen its own way, from those values */
    xf_frame(l, 0, 0, XLCD_W, XLCD_H, 1);
    /* the tempo, the pattern's pages, the transport */
    xf_vline(l, 30, 1, 30, 1);
@@ -467,8 +555,12 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    if (x->song) xd_dots_h(l, 47, 127, 16); else { xd_dots_h(l, 47, 127, 10); xd_dots_h(l, 47, 127, 32); xd_dots_h(l, 47, 127, 41); }
    for (int i = 1; i < 4; ++i) xd_dots_v(l, 47 + 20 * i, 2, x->song ? 30 : 62);
    for (int k = 0; k < 8; ++k) mx_draw_cell(x, l, k);
+   xg_end();
+   xg_role = XC_SONG;
    if (x->song) song_panel(x, l);
+   xg_role = XC_NOTE;
    if (x->held_step >= 0) gr_draw(x, l);
+   xg_role = XC_SCREEN;
 }
 
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
@@ -487,9 +579,17 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    }
    cc_tick(x);
    memset(out, 0, sizeof *out);
+   xg_on = &out->g;   /* and what is drawn, for the editor */
+   xg_lcd = out->lcd;
+   xg_quiet = 0;
+   xg_role = XC_SCREEN;
    mx_draw_main(x, out->lcd);
+   xg_role = XC_WINDOW;
    if (x->nwin) mx_win[mx_top(x)].draw(x, out->lcd);   /* the one on top: the unit shows no window under another */
+   xg_role = XC_MESSAGE;
    if (now < x->msg_until) msg_draw(x, out->lcd);
+   xg_on = NULL;
+   xg_role = XC_SCREEN;
    /* the LEDs */
    const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);
    const double clock = atomic_load(&x->clock_pub);

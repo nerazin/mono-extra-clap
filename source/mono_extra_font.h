@@ -8,13 +8,14 @@
 #include <stdint.h>
 #include <string.h>
 #include "mono_extra_buttons.h"
+#include "mono_extra_draw.h"
 
 /* a row of up to ten pixels written as 0 and 1 digits of an octal literal: digit i (octal) is bit i */
 #define XF_R(o) ((((o) >> 0) & 1) | (((o) >> 2) & 2) | (((o) >> 4) & 4) | (((o) >> 6) & 8) | (((o) >> 8) & 16) | \
                  (((o) >> 10) & 32) | (((o) >> 12) & 64) | (((o) >> 14) & 128) | (((o) >> 16) & 256) | (((o) >> 18) & 512))
 #define XF_R16(h, l) ((XF_R(h) << 8) | XF_R(l))
 
-enum { XF_FONT_SMALL, XF_FONT_TINY, XF_FONT_BIG, XF_FONT_WIDE, XF_FONT_BOLD, XF_FONT_HUGE };
+/* the fonts XF_FONT_.. are mono_extra_draw.h's */
 
 /* symbols in SMALL, after the ASCII codes */
 enum {
@@ -751,17 +752,65 @@ static const uint8_t XF_HUGE[XF_HUGE_N][9] = {
    { XF_R(011111111), XF_R(011111111), XF_R(000000011), XF_R(000001100), XF_R(000011000), XF_R(000110000), XF_R(011000000), XF_R(011111111), XF_R(011111111) },   /* Z */
 };
 
+/* ---- what was drawn (mono_extra_draw.h) ----
+ * While xg_on is set, what is drawn on xg_lcd is also listed there. A helper that draws a thing whole lists it whole and
+ * keeps quiet (xg_quiet) while it draws its pixels. */
+static XGraph *xg_on;
+static const uint8_t *xg_lcd;
+static int xg_quiet;
+static uint8_t xg_role;
+
+static XGOp *xg_add(const uint8_t *lcd, int op, int x, int y, int w, int h, int ink)
+{
+   XGOp *o;
+   if (!xg_on || xg_quiet || lcd != xg_lcd || xg_on->n >= XG_MAX) return NULL;
+   if (op == XG_FILL && xg_on->n) {   /* pixels and lines that go on one another's: one rectangle */
+      XGOp *q = &xg_on->op[xg_on->n - 1];
+      if (q->op == XG_FILL && q->ink == ink && q->role == xg_role) {
+         if (h == 1 && q->h == 1 && q->y == y && q->x + q->w == x) { q->w = (int16_t)(q->w + w); return q; }
+         if (w == 1 && q->w == 1 && q->x == x && q->y + q->h == y) { q->h = (int16_t)(q->h + h); return q; }
+      }
+   }
+   o = &xg_on->op[xg_on->n++];
+   o->op = (uint8_t)op; o->ink = (uint8_t)(ink != 0); o->role = xg_role; o->font = 0;
+   o->x = (int16_t)x; o->y = (int16_t)y; o->w = (int16_t)w; o->h = (int16_t)h; o->a = 0;
+   o->text = 0xffff;
+   return o;
+}
+static void xg_text(XGOp *o, const char *s)
+{
+   size_t n = strlen(s);
+   if (!o || xg_on->nt + (int)n + 1 > XG_CHARS) return;
+   o->text = (uint16_t)xg_on->nt;
+   memcpy(xg_on->text + xg_on->nt, s, n + 1);
+   xg_on->nt += (int)n + 1;
+}
+/* a thing listed whole: its pixels are not */
+static inline XGOp *xg_begin(const uint8_t *lcd, int op, int x, int y, int w, int h, int a)
+{
+   XGOp *o = xg_add(lcd, op, x, y, w, h, 1);
+   if (o) o->a = (int16_t)a;
+   ++xg_quiet;
+   return o;
+}
+static inline void xg_end(void) { --xg_quiet; }
+
 /* ---- drawing, all clipped ---- */
 
 static void xf_pixel(uint8_t *lcd, int x, int y, int ink)
 {
+   xg_add(lcd, XG_FILL, x, y, 1, 1, ink);
    if (x >= 0 && y >= 0 && x < XLCD_W && y < XLCD_H) lcd[y * XLCD_W + x] = (uint8_t)(ink != 0);
 }
 
 static void xf_fill(uint8_t *lcd, int x, int y, int w, int h, int ink)
 {
    int i, j;
+   if (w < 1 || h < 1) return;
+   xg_add(lcd, XG_FILL, x, y, w, h, ink);
+   ++xg_quiet;
    for (j = 0; j < h; j++) for (i = 0; i < w; i++) xf_pixel(lcd, x + i, y + j, ink);
+   --xg_quiet;
 }
 
 static void xf_hline(uint8_t *lcd, int x, int y, int w, int ink) { xf_fill(lcd, x, y, w, 1, ink); }
@@ -770,13 +819,17 @@ static void xf_vline(uint8_t *lcd, int x, int y, int h, int ink) { xf_fill(lcd, 
 static void xf_frame(uint8_t *lcd, int x, int y, int w, int h, int ink)
 {
    if (w < 1 || h < 1) return;
+   xg_add(lcd, XG_FRAME, x, y, w, h, ink);
+   ++xg_quiet;
    xf_hline(lcd, x, y, w, ink); xf_hline(lcd, x, y + h - 1, w, ink);
    xf_vline(lcd, x, y, h, ink); xf_vline(lcd, x + w - 1, y, h, ink);
+   --xg_quiet;
 }
 
 static void xf_invert(uint8_t *lcd, int x, int y, int w, int h)
 {
    int i, j;
+   xg_add(lcd, XG_INVERT, x, y, w, h, 1);
    for (j = 0; j < h; j++)
       for (i = 0; i < w; i++)
          if (x + i >= 0 && y + j >= 0 && x + i < XLCD_W && y + j < XLCD_H) lcd[(y + j) * XLCD_W + x + i] ^= 1;
@@ -786,6 +839,8 @@ static void xf_line(uint8_t *lcd, int x0, int y0, int x1, int y1, int ink)
 {
    int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;   /* dy <= 0 */
    int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+   xg_add(lcd, XG_LINE, x0, y0, x1, y1, ink);
+   ++xg_quiet;
    for (;;) {
       int e2;
       xf_pixel(lcd, x0, y0, ink);
@@ -794,6 +849,7 @@ static void xf_line(uint8_t *lcd, int x0, int y0, int x1, int y1, int ink)
       if (e2 >= dy) { err += dy; x0 += sx; }
       if (e2 <= dx) { err += dx; y0 += sy; }
    }
+   --xg_quiet;
 }
 
 static int xf_cell_w(int font)
@@ -859,10 +915,14 @@ static int xf_width(const char *s, int font) { return (int)strlen(s) * xf_cell_w
 static int xf_text(uint8_t *lcd, int x, int y, const char *s, int font, int ink)
 {
    int cw = xf_cell_w(font);
+   XGOp *o = xg_add(lcd, XG_TEXT, x, y, cw, xf_cell_h(font), ink);
+   if (o) { o->font = (uint8_t)font; xg_text(o, s); }
+   ++xg_quiet;
    for (; *s; s++, x += cw) {
       if (x + cw <= 0 || x >= XLCD_W) continue;   /* wholly off to the side; the next one may still show */
       xf_glyph(lcd, x, y, (unsigned char)*s, font, ink);
    }
+   --xg_quiet;
    return x;
 }
 

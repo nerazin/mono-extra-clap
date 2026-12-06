@@ -10,11 +10,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "mono_extra_buttons.h"
+#include "mono_extra_draw.h"
 
 typedef struct {
    uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
    uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
    int8_t knob[XN_COUNT + 1];      /* where a knob's pointer stands, 0-127, to draw it; -1: nothing under it now. [XN_MASTER] is always there */
+   XGraph g;                       /* the LCD as drawn, for the editor to paint in colour (mono_extra_draw.h) */
 } XPanel;
 
 /* Implemented by the plug-in. */
@@ -33,6 +35,12 @@ void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, 
 int mx_ui_kit(const clap_plugin_t *p);                              /* the kit being played, 0-127 */
 bool mx_ui_kit_load(const clap_plugin_t *p, int n);                 /* kit n of the memory is played, as KIT > LOAD; false: no such number */
 bool mx_ui_kit_save(const clap_plugin_t *p, int n);                 /* the kit being played is saved as kit n under the name it has */
+
+/* Mono Track's editor's settings, which this bundle shares: whether knobs read in real units too (the screen's values under
+   the dials and the host's texts), and the settings file read again. */
+bool mt_ui_precise_hidden(void);
+void mt_ui_hide_precise(bool hide);
+void mt_gui_read_settings(void);
 
 /* The same for a test, which has only the bundle: p->get_extension(p, MX_PANEL_EXT). */
 #define MX_PANEL_EXT "works.reconstruction.monoextra.panel/1"
