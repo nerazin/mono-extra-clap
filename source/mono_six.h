@@ -86,9 +86,10 @@ static void mk_block(MonoKernel *k, const int32_t w[MK_TRACKS][MT_WORDS], const 
       t->neighbour = n ? k->track[n - 1]->pitch : 0;   /* X:(r6-1): the track before wrote its pitch there in this block */
       mt_block(t, w[n], out);
       memcpy(k->y62, t->delay.y62, sizeof k->y62);
-      if (t->machine == MT_RINGMOD) memcpy(k->yad, t->ringmod.yad, sizeof k->yad);
-      if (t->machine == MT_FLANGER) memcpy(k->yad, t->flanger.yad, sizeof k->yad);
-      if (t->machine == MT_SID) memcpy(k->yad, t->sid.yad, sizeof k->yad);   /* Mono Extra: SID's samples lie over them too */
+      if (t->none) {}   /* no machine yet: nothing writes them */
+      else if (t->machine == MT_RINGMOD) memcpy(k->yad, t->ringmod.yad, sizeof k->yad);
+      else if (t->machine == MT_FLANGER) memcpy(k->yad, t->flanger.yad, sizeof k->yad);
+      else if (t->machine == MT_SID) memcpy(k->yad, t->sid.yad, sizeof k->yad);   /* Mono Extra: SID's samples lie over them too */
       memcpy(mono + n * MT_FRAMES, t->mono, sizeof t->mono);
       for (int i = 0; i < MT_FRAMES; ++i) { aux[2 * i] = out[0][i]; aux[2 * i + 1] = out[1][i]; }
 

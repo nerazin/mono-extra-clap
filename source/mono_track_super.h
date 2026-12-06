@@ -158,8 +158,8 @@ static double su_def(int k) {
 
 /* A track takes a machine, as the unit's assign routine does it from the machine list (0x24144e, mode 1): the kit's SYN page
  * at the machine's defaults, AMP, FILT, EFX and the three LFOs at theirs, the other pages and the level left. The machine
- * itself starts at the track's next frame (control_frame), the track going on. An effect's DEC and REL are the plug-in's
- * 127, where the unit puts 64: here it is held open with no trig. */
+ * itself starts at the track's next note-on (control_frame), the old one going on until then. An effect's DEC and REL
+ * are 127 by this way in (a host's parameter), where the unit puts 64 and EDIT KIT does too: one trig holds it open. */
 static void set_machine(Plugin *s, int m) {
    if (m == s->machine) return;
    s->machine = m;

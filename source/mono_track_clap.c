@@ -419,22 +419,28 @@ static void control_frame(Plugin *s, Voice *v) {
       for (int k = 0; k < MT_KNOBS; ++k) h->word[k < 8 ? W_SYN + k : k - 8] = h->knob[k];
       h->word[W_LEVEL] = h->level;
    }
-   if (v->assign && !start) {
-      /* Another machine on the running track (the kernel's P:$e5, the OS's reload 0x242590): the machine's init and trig
-         routines, the words straight at the kit's values. The unit does this at the track's next note-on; here the
-         trig word's bit 7 goes out at once, so an effect needs no note, and it is opened as at the start. */
-      mt_assign(&v->track, s->machine, h->word[W_PITCH]);
-      for (int k = 0; k < MT_KNOBS; ++k) h->word[k < 8 ? W_SYN + k : k - 8] = h->knob[k];
-      h->word[W_LEVEL] = h->level;
-      if (MT_FX(s->machine)) v->track.amp.stage = 0;
-      h->word[W_NOTE] |= 0x80;
-   }
-   v->assign = false;
-   if (start) {   /* the machine's assignment: its init and trig routines, the glide at the note, the AMP idle */
+   if (start && s->super && !v->quick) {
+      /* Mono Extra: one of the six tracks starts as the unit's at power-on: no machine until its first note-on, which
+         brings the kit's, and so an effect passes nothing before its first trig. */
+      mt_power_on(&v->track, s->machine);
+      md_settle(&v->track.delay, h->knob[24 + 3], (uint32_t)tick);
+      v->assign = true;
+   } else if (start) {   /* the machine's assignment: its init and trig routines, the glide at the note, the AMP idle */
+      v->assign = false;
       mt_reset(&v->track, s->machine, h->word[W_PITCH]);
       if (MT_FX(s->machine) && !v->quick) v->track.amp.stage = 0;   /* an effect open from the start: the attack the AMP's RAM at 0 begins at power-on */
       md_settle(&v->track.delay, h->knob[24 + 3], (uint32_t)tick);
       h->word[W_NOTE] |= 0x80;
+   }
+   if (v->assign && (news & PEND_ON)) {
+      /* Another machine on the running track (the kernel's P:$e5, the OS's reload 0x242590): the machine's init and trig
+         routines, the words straight at the kit's values. Mono Extra: at the track's next note-on, as on the unit, whose
+         kernel looks at the machine's number only when the trig word's bit 7 is set; until then the old machine goes on
+         with the new one's knobs, and an effect is opened by that note and no sooner. */
+      if (v->track.none || v->track.machine != s->machine) mt_assign(&v->track, s->machine, h->word[W_PITCH]);   /* the same one again, by way of another: it goes on */
+      for (int k = 0; k < MT_KNOBS; ++k) h->word[k < 8 ? W_SYN + k : k - 8] = h->knob[k];
+      h->word[W_LEVEL] = h->level;
+      v->assign = false;
    }
    mt_host_begin(h);
    unsigned lfos = 0;
@@ -447,7 +453,7 @@ static void control_frame(Plugin *s, Voice *v) {
    if (lfos) mt_host_locked_lfos(h, any ? mod : NULL, lfos);
    mt_host_frame(h, any ? mod : NULL);
    h->word[W_NOTE] = h->word[W_FTRIG] = 0;
-   if (start && !v->quick) machine_start(s, v);
+   if (start && !v->quick && !v->track.none) machine_start(s, v);
    v->quick = false;
    v->settled = true;
 }

@@ -9,8 +9,9 @@
  *  - OUT AB/CD/EF put a track on those outputs; 6xMONO puts track n alone on output n
  *  - NEIBOR: an FX machine hears the track before it, on track 4 track 3 (the other DSP sends it) and on track 1
  *    track 3 as well (its own DSP's last); nothing hears track 6
- *  - INP A+B: an FX machine passes the plug-in's input with no note
+ *  - INP A+B: an FX machine passes the plug-in's input once its first note has started it, and nothing before
  *  - MACHINE renames a track's SYN knobs, sets them to the machine's defaults and tells the host
+ *  - a machine assigned to a running track starts at the track's next note-on, and an effect makes no sound before
  *  - a parameter event reaches its own track only, and reads back
  *  - state: round trip to the same bytes and the same sound; a cut, a wrong and a single track's state refused;
  *    0.24.0's, with no auto track channel, loads with it off
@@ -437,6 +438,7 @@ int main(int argc, char **argv) {
          set(p, O(t, OUT_AB), 0);
          set(p, O(t, OUT_EF), 1);
          set(p, O(from, OUT_AB), 0);
+         render(p, t, 60, 0);   /* an effect starts at its first note, as any machine */
          render(p, from, 60, 0);
          CHECK(loud() == (pair[i][2] ? 0x30 : 0), "NEIBOR on track %d, track %d playing: outputs %x", t + 1, from + 1, loud());
          done(p);
@@ -448,19 +450,24 @@ int main(int argc, char **argv) {
          set(p, O(3 + i, MACHINE), THRU);
          set(p, O(3 + i, INPUT), 0);
          set(p, O(2 + i, OUT_AB), 0);
+         set(p, O(2 + i, MACHINE), PULS);   /* the same source both times */
+         render(p, 3 + i, 60, 0);
          render(p, 2 + i, 60, 0);
-         for (start[i] = 0; start[i] < FRAMES && out[0][start[i]] == 0; ++start[i]) {}
+         for (start[i] = 0; start[i] < FRAMES && fabsf(out[0][start[i]]) < 16 / 8388608.f; ++start[i]) {}   /* past an LSB of the envelope's start */
          done(p);
       }
       CHECK(start[0] == start[1] + 32 && start[0] < FRAMES, "track 3 into 4 starts at %d, track 4 into 5 at %d", start[0], start[1]);
    }
-   {  /* the input through an FX machine, no note */
+   {  /* the input through an FX machine: nothing before its first note, as the unit after power-on; then with no more notes */
       const clap_plugin_t *p = create(44100);
       set(p, O(4, MACHINE), THRU);
       set(p, O(4, OUT_AB), 0);
       set(p, O(4, OUT_CD), 1);
+      render(p, 0, -1, 1);
+      CHECK(loud() == 0, "no note yet: no machine runs, the input does not pass: outputs %x", loud());
+      render(p, 4, 60, 0);
       render(p, 0, -1, 0);
-      CHECK(loud() == 0, "no input: outputs %x", loud());
+      CHECK(loud() == 0, "trigged, no input: outputs %x", loud());
       render(p, 0, -1, 1);
       CHECK(loud() == 0xc, "the input on CD: outputs %x", loud());
       done(p);
@@ -561,9 +568,11 @@ int main(int argc, char **argv) {
       static float first[6][FRAMES];
       p->reset(p);   /* the kits went in and out through blocks of sound, more on one than on the other */
       q->reset(q);
+      render(p, 1, 60, 0);   /* the effect's first note starts it */
       render(p, 0, 60, 0);
       memcpy(first, out, sizeof first);
       CHECK(loud() == 0xf, "track 1 on AB, through track 2's THRU on AB and CD: outputs %x", loud());
+      render(q, 1, 60, 0);
       render(q, 0, 60, 0);
       CHECK(!memcmp(first, out, sizeof first), "the loaded one sounds as the saved one");
       /* refused: cut short, one byte more, another magic, a track's own state, a kit of fewer bytes than a kit has */
@@ -1231,23 +1240,23 @@ int main(int argc, char **argv) {
       CHECK(loud() & 0x08, "and track 4: outputs %x", loud());
       done(p);
    }
-   {  /* a machine change leaves the track running: an effect assigned passes the input at once, with no note */
+   {  /* a machine change waits for the track's next note-on, as on the unit: until then the old machine goes on */
       const clap_plugin_t *p = create(44100);
       set(p, OWN + ROUTING, 2);
-      render(p, 0, 60, 0);
-      set(p, O(0, MACHINE), THRU);
       render(p, 0, -1, 0);
-      CHECK(tail(0) < 1e-5, "THRU on track 1, no input: the instrument is gone: %g", tail(0));
+      set(p, O(0, MACHINE), THRU);
       render(p, 0, -1, 1);
-      CHECK((loud() & 1) && tail(0) > 1e-3, "and it passes the input: outputs %x, %g", loud(), tail(0));
+      CHECK(rms(0) < 1e-5, "THRU on track 1, no note yet: nothing passes and nothing sounds at the assign: %g", rms(0));
+      render(p, 0, 60, 1);
+      CHECK((loud() & 1) && tail(0) > 1e-3, "its first note starts it and it passes the input: outputs %x, %g", loud(), tail(0));
+      render(p, 0, -1, 0);
+      CHECK(tail(0) < 1e-5, "no input: silence: %g", tail(0));
       set(p, O(0, MACHINE), SAW);
       render(p, 0, -1, 1);
-      const double early = tail(0);
-      render(p, 0, -1, 1);
-      render(p, 0, -1, 1);
-      CHECK(tail(0) < 0.2 * early, "an instrument again: the input is gone, and the envelope that was open falls: %g then %g", early, tail(0));
+      CHECK(rms(0) < 1e-5, "SAW assigned: the routing word has no input any more, so nothing passes: %g", rms(0));
       render(p, 0, 60, 0);
-      CHECK(loud() & 1, "and it plays: outputs %x", loud());
+      render(p, 0, -1, 0);
+      CHECK((loud() & 1) && crossings(0) > 20, "and plays from its note: outputs %x, %d crossings", loud(), crossings(0));
       done(p);
    }
    {  /* the kit memory and SysEx */

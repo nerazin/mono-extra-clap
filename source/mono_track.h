@@ -90,6 +90,7 @@ typedef struct {
    int32_t pitch;               /* the pitch index of the last block, X:(r6-$27): the next track's SID or WAVE can follow it */
    int32_t neighbour;           /* X:(r6-1), the track before's pitch index in this block; 0 on a kernel's first track and on a track alone */
    int init;                    /* an FX machine's init routine is still to run (it reads the SYN words) */
+   int none;                    /* Mono Extra: no machine yet, as the kernel after power-on (its number 0 writes zeros) */
    int32_t in[2][MT_FRAMES];    /* an FX machine's input for the next block, and RINGMOD's EXT */
    int32_t ext[2][MT_FRAMES];
    MfPitch glide, trn;   /* the note's glide, and the transpose's (words 34 and 28) */
@@ -147,11 +148,21 @@ static void mt_reset(MonoTrack *t, int machine, int32_t word) {
    t->fade = MC_ONE;
 }
 
+/* Mono Extra: the kernel's track at power-on. Its RAM is zeros: no machine yet
+ * (number 0, which writes zeros), the pitch glide at 0, the AMP's stage 0, an
+ * attack begun. The kit's machine comes with mt_assign, at the first trig. */
+static void mt_power_on(MonoTrack *t, int machine) {
+   mt_reset(t, machine, 0);
+   t->none = 1;
+   t->amp.stage = 0;
+}
+
 /* Another machine on a running track (P:$e5-$f6, on a block whose trig word has
  * bit 7 and whose word 36 names another machine): the machine's own init, and
  * the glide put at the note. The filter, AMP, SRR, the delay and LEVEL go on. */
 static void mt_assign(MonoTrack *t, int machine, int32_t word) {
    t->machine = machine;
+   t->none = 0;
    t->glide.now = mc_w(word) + (t->glide.now & 0xffffff);   /* X:(r6-$20) alone: the low word stays */
    t->init = MT_FX(machine) || MT_KNOBS_INIT(machine);
    if (t->init) return;
@@ -268,7 +279,7 @@ static void mt_filter(MonoTrack *t, const int32_t *w, int32_t hp_target, int32_t
    a -= mc_w(0x800000);
    if (a < 0) a = 0;
    const int32_t over = mc_sat(a);
-   const int32_t headroom = mt_headroom[t->machine];
+   const int32_t headroom = t->none ? 0 : mt_headroom[t->machine];   /* X:(r6-$1d), which an assign sets: zero until the first, so the first note's block ramps up from nothing */
    const int32_t post = mc_sat(mc_mpy(0x7deccd, mc_sat(mc_mpy(over, over))) + mc_w(0x021333));
    const int32_t comp = mc_sat(mc_mpy(mc_comp[over >> 15], headroom));
    k.clip_gain = mc_sat(mc_mpy(mc_div(mc_w(0x080000), headroom), post));
@@ -296,7 +307,7 @@ static void mt_filter(MonoTrack *t, const int32_t *w, int32_t hp_target, int32_t
    mc_channel(&m->ch[0], &k, io[0], u);
    low[0][0] = y[0]; low[0][1] = y[1]; low[0][2] = y[2]; low[0][3] = comp;
    memcpy(&low[0][4], u, sizeof u);
-   if (mt_stereo[t->machine]) {
+   if (t->none || mt_stereo[t->machine]) {   /* the mono flag is an assign's too */
       mc_channel(&m->ch[1], &k, io[1], u);
       for (int k = 0; k < 3; ++k) low[1][k] = lad ? lad[k] : t->yad[k];
       low[1][3] = k.clip_gain;
@@ -332,7 +343,8 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
 
    /* the machine */
    int32_t x[2][MT_FRAMES];
-   if (MT_FX(m)) mt_fx(t, syn, pitch, x);
+   if (t->none) memset(x, 0, sizeof x);
+   else if (MT_FX(m)) mt_fx(t, syn, pitch, x);
    else if (m == MT_VO6) {
       if (t->init) { mv_init(&t->vo6, syn); t->init = 0; }
       mv_block(&t->vo6, syn, ms_freq(pitch), t->amp.level, trig, x[0]);
@@ -353,8 +365,8 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
    mt_filter_env(t, w);
    int32_t hp, lp, low[2][MT_FRAMES];
    const int32_t *l6d = NULL, *lad = NULL;
-   if (MT_FX(m)) mt_fx_low(t, &l6d, &lad);
-   if (m == MT_SID) l6d = t->sid.y6d;   /* SID's samples lie over Y:$6d.. */
+   if (MT_FX(m) && !t->none) mt_fx_low(t, &l6d, &lad);
+   if (m == MT_SID && !t->none) l6d = t->sid.y6d;   /* SID's samples lie over Y:$6d.. */
    mt_positions(w, t->fenv, pitch, &hp, &lp);
    mt_filter(t, w, hp, lp, x, low, l6d, lad);
 
@@ -366,7 +378,7 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
 
    /* SRR, then ENS's chorus (its hook, P:$97c) */
    sr_srr(&t->srr, w[W_SRR], y);
-   if (m == MT_ENS || m == MT_DENS) {
+   if ((m == MT_ENS || m == MT_DENS) && !t->none) {
       int32_t pan[2];
       ms_pan(w[W_PAN], pan);
       ms_chorus(&t->sw, syn, pan, y);

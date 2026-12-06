@@ -37,10 +37,12 @@ are.
 The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts.
 
-This is 0.2.1. 0.2.0 added the SID machine and the four DigiPRO machines;
+This is 0.2.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
-which earlier versions left silent. Read "Differences from the hardware" and
-"Accuracy" before relying on a detail.
+which earlier versions left silent, and starts a machine as the unit does: at
+its track's next note, so an effect passes nothing until its track has been
+trigged once. Read "Differences from the hardware" and "Accuracy" before
+relying on a detail.
 
 ## Controls
 
@@ -141,6 +143,13 @@ their dials and in the host; the unit's pictures for them are not drawn.
   outputs, A/B, C/D and E/F. Each output is hard clipped at 0 dBFS, which is
   where the unit's own 24-bit limiter stops. MASTER VOLUME acts after the
   clip, on A/B only.
+- **A machine starts at its track's next note-on**, as on the unit, whose
+  DSPs look at a track's machine only when a note trigs it. After the plug-in
+  starts (a project opened, the host's reset) no track runs a machine yet,
+  like the unit after power-on: an FX track passes nothing until it has had
+  one note or trig, and a track's very first note comes up over 16 samples.
+  A machine picked in EDIT KIT, or a kit loaded, is heard from the track's
+  next note; until then the old machine goes on, with the new one's knobs.
 - **Clock and transport.** GLOBAL > CONTROL IN decides. With TEMPO SYNC at EXT
   MIDI CLK and TRANSPORT at ACCEPT, which is how a new instance starts, the
   host is the unit's MIDI clock: its tempo is the tempo ("EXT" on the screen),
@@ -210,9 +219,12 @@ Not built or simplified:
   for the last step of the row before.
 - **The tempo nudge** steps 1% each tenth of a second to 10%; the unit's own
   ramp was not measured.
-- **An effect makes a short sound when it is assigned** in EDIT KIT with
-  no note played; the unit stays silent until the track's first trig. Found
-  in 0.2.1's checks, not yet traced.
+- **A machine that replaces another on a track that has played** starts
+  from a clean memory here. On the unit it finds what the old machine left
+  there (an oscillator's phase, say), and after a mono machine the right
+  channel's last filter stages hold older sound. When the old machine was
+  sounding behind a shut envelope, that first note starts with a thump on
+  the unit and here; its shape differs.
 - Bytes the unit leaves stale in unused places (a song row's 22nd byte, a
   name's tail, four bytes of a pattern) are zero here.
 
@@ -337,6 +349,21 @@ by 36 dB below the signal, as they do for a track alone (that emulator
 resamples its output, so it gives no sample-exact reference). A path one
 block early or late differs by 11 dB. Not compared: the FX machines' other
 inputs (INP A/B, the buses) and RINGMOD's EXT on the whole unit.
+
+**A machine's start (0.2.1).** Until 0.2.1 a machine started the moment it
+was assigned and an effect was opened with it, which let the filter's
+settling through as a short sound; the unit is silent then. Now the six
+tracks start as the DSPs' memory is at power-on (no machine, the level word
+zero, the AMP's first attack begun) and take a machine at a note. The engine
+comparison above runs from that power-on state with nothing set by hand:
+0 differ on eight seeds (280,000 blocks). On the whole emulated unit: an
+effect assigned makes no sound on either; a note held while another machine
+is assigned goes on as the old machine on both and the next note plays the
+new one (peaks 365,020 and 365,022); the first note after an assign on a
+track that had not played starts alike (the first samples -26, -156, -681,
+-2311 on the unit, -26, -154, -674, -2292 here). With machine changes
+during the run the engine comparison differs, for the reasons under
+"Differences": what the old machine leaves in memory is not modelled.
 
 ## Build
 
