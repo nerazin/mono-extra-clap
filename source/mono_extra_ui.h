@@ -499,10 +499,9 @@ static void mx_main_values(Extra *x, XGMain *m) {
    m->bpm = (int16_t)bpm;
    m->tenth = (int16_t)tenth;
    m->ext = (uint8_t)(atomic_load(&x->ext_pub) != 0);
-   const int run = atomic_load(&x->run_pub), step = atomic_load_explicit(&s->ui.step, memory_order_relaxed);
+   const int run = atomic_load(&x->run_pub);
    m->run = (uint8_t)run;
-   m->step_page = (int8_t)(run && step >= 0 ? step / 16 : -1);
-   m->pages = (uint8_t)((pat_length(&s->ui.pat[mx_pattern_now(x)]) + 15) / 16);
+   m->beat = (int8_t)(run ? (long)(atomic_load(&x->clock_pub) / 24) % 4 : -1);   /* 24 clocks a beat */
    m->rec = x->rec != 0;
    m->lit = fmod(atomic_load(&x->clock_pub), 48.0) < 24.0;
    m->level = (uint8_t)lrint(value(s, P_LEVEL));
@@ -668,6 +667,8 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    else if (top == W_MUTE) mute_leds(x, out->led);
    else if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
    else if (x->rec & XR_GRID) gr_leds(x, out->led);
+   out->play = -1;   /* the playhead over the trigs a recording shows, which the unit does not show (the user's, 2026-12-07) */
+   if (top != W_ARP && top != W_SWING && top != W_SLIDE && top != W_MUTE && (x->rec & (XR_STEP | XR_GRID)) && run == 1 && step >= 0 && step / 16 == x->spage) out->play = (int8_t)(step & 15);
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
    if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything (the manual, 9) */
       if (!x->down[XB_BANK_A + k]) continue;
@@ -678,6 +679,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
             for (int m = 0; m < UI_MASKS && !has; ++m) has = pat_mask(&mx_tr(x, t)->ui.pat[pat], m) || pat_mask(&x->mpat[t][pat], m);
          out->led[XL_TRIG1 + i] = has ? 2 : 0;
       }
+      out->play = -1;
       break;
    }
    out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;

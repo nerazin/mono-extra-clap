@@ -286,6 +286,10 @@ void mx_ui_resized(const clap_plugin_t *p) {
    const clap_host_state_t *hs = host->get_extension ? host->get_extension(host, CLAP_EXT_STATE) : NULL;
    if (hs && hs->mark_dirty) hs->mark_dirty(host);
 }
+bool mx_ui_close_by_window(const clap_plugin_t *p) {   /* as Mono Track's mt_ui_close_by_window (Bitwig 6.1, 2026-11-28) */
+   const clap_host_t *host = ((Super *)p->plugin_data)->host;
+   return host->name && strstr(host->name, "Bitwig");
+}
 bool mx_ui_close(const clap_plugin_t *p) {
    const clap_host_t *host = ((Super *)p->plugin_data)->host;
    const clap_host_gui_t *hg = host->get_extension ? host->get_extension(host, CLAP_EXT_GUI) : NULL;
@@ -694,7 +698,18 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       }
    }
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click};
+/* The key scripts compare the front end with the unit: they start where the unit's EMPTY RESET leaves it, at 120.5 BPM
+   and with a new kit's tracks at LEVEL 90, where the plug-in's own start has 120.0 and 127. */
+static void mx_ui_as_unit(const clap_plugin_t *p) {
+   Extra *x = mx_of(p);
+   Super *u = mx_su(x);
+   u->new_level = 90;
+   for (int t = 0; t < SU_TRACKS; ++t) u->kit_now[XK_LEVEL + t] = u->new_level;
+   su_kit_walk(u, u->kit_now, true);
+   atomic_store(&u->changed, false);
+   atomic_store(&x->tempo, 2893);
+}
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
@@ -727,7 +742,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    u->extra = x;
    x->p = p;
    atomic_init(&x->master, 127);
-   atomic_init(&x->tempo, 2893);   /* as the unit's EMPTY RESET leaves it: 120.5 */
+   atomic_init(&x->tempo, 2880);   /* 120.0, the plug-in's own: the unit's EMPTY RESET leaves 120.5 (mx_ui_as_unit) */
    memset(x->auto_to, -1, sizeof x->auto_to);
    for (int i = 0; i < 8; ++i) gl_default(x->glob[i]);
    {   /* the song memory after the unit's EMPTY RESET (0x23d80c): every place unused, the active one a NEW SONG */
@@ -771,8 +786,11 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    x->held_step = x->arp_held = -1;
    memset(x->trig_key, -1, sizeof x->trig_key);
    memset(x->key_step, -1, sizeof x->key_step);
-   /* The unit after its EMPTY RESET: a new kit (six GND SIN tracks at level 90), and in every pattern the swing track
-      a cleared pattern has, every second step of the first 32 (0x22d0b8). */
+   /* The unit after its EMPTY RESET: a new kit (six GND SIN tracks, at LEVEL 127 here where the unit has 90: the user's,
+      2026-12-07; mx_ui_as_unit), and in every pattern the swing track a cleared pattern has, every second step of the first
+      32 (0x22d0b8). */
+   u->new_level = 127;
+   for (int t = 0; t < SU_TRACKS; ++t) u->kit_now[XK_LEVEL + t] = u->new_level;
    u->kit_now[0x1cd] = 1;                                 /* two details of the unit's own empty kit that no parameter reads */
    memset(u->kit_now + XK_LEGATO, 0xff, 3);
    su_kit_walk(u, u->kit_now, true);

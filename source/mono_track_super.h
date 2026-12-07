@@ -73,6 +73,7 @@ typedef struct {
    const clap_host_t *host;
    Plugin *track[SU_TRACKS];
    struct Extra *extra;               /* Mono Extra: the unit's front end (mono_extra_unit.h) */
+   uint8_t new_level;                 /* a new kit's tracks' LEVEL: the unit's 90; Mono Extra's own 127 (mx_new) */
    _Atomic uint64_t value[SU_PARAMS];
    _Atomic bool changed;              /* a machine or EDIT TRACK changed: the host rescans, the editor follows */
    _Atomic uint8_t told;              /* tracks whose MACHINE the editor set: the host is told as of a knob, begin, value, end */
@@ -210,14 +211,14 @@ static uint32_t su_route(const Super *u, int t) {
  * back until its next note; MULTI ENV is one for the six (track 1's is taken, all six written). */
 static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11, 3, 6, 7, 32, 33};   /* the unit's numbers */
 /* A new kit, as the unit makes it (0x24333a). */
-static void su_kit_new(uint8_t *b) {
+static void su_kit_new(uint8_t *b, uint8_t level) {   /* level: the tracks' LEVEL, the unit's 90 (Mono Extra: 127) */
    static const uint8_t page[9][8] = {{0, 0, 0, 0, 0, 0, 0, 64}, {0, 0, 64, 64, 64, 64, 64, 0}, {0, 127, 0, 0, 0, 32, 64, 64}, {64, 64, 0, 64, 64, 28, 0, 127},
       {0, 64, 0, 0, 1, 64, 0, 0}, {0, 64, 0, 0, 1, 64, 0, 0}, {0, 64, 0, 0, 1, 64, 0, 0}, {6, 100, 64, 0, 0, 0, 0, 0}, {0, 0, 127, 127, 0, 0, 0, 0}};
    static const int8_t row[6][2][3] = {{{0, 1, 63}}, {{0, 1, -63}}, {{3, 1, -63}}, {{3, 0, 63}}, {{2, 5, 0}}, {{1, 0, 0}}};
    memset(b, 0, MX_KIT_SIZE);
    b[XK_NAME] = 0xff;
    for (int t = 0; t < SU_TRACKS; ++t) {
-      b[XK_LEVEL + t] = 90;
+      b[XK_LEVEL + t] = level;
       memcpy(b + XK_PAGES + XK_PER * t, page, sizeof page);
       b[XK_MACHINE + t] = b[XK_ROUTE + t] = 1;
       b[XK_TRIG_POS + t] = 0xff;
@@ -532,7 +533,7 @@ static bool su_sysex(Super *u, const uint8_t *msg, int n) {
       const int size = mx_open(msg, n, &version, &number, mem, MX_KIT_SIZE);
       if (size < 0 || version != MX_KIT_VERSION || number >= SU_KITS) return false;
       memcpy(u->kit[number], mem, (size_t)size);   /* a shorter one leaves the rest, as the unit's copy does */
-      if (!u->kit_has[number] && size < MX_KIT_SIZE) { su_kit_new(mem); memcpy(u->kit[number] + size, mem + size, (size_t)(MX_KIT_SIZE - size)); }
+      if (!u->kit_has[number] && size < MX_KIT_SIZE) { su_kit_new(mem, u->new_level); memcpy(u->kit[number] + size, mem + size, (size_t)(MX_KIT_SIZE - size)); }
       u->kit_has[number] = 1;   /* the kit being played stays as it is until it is loaded, as on the unit */
       return true;
    }
@@ -544,7 +545,7 @@ static bool su_sysex(Super *u, const uint8_t *msg, int n) {
    case MX_KIT_ASK:
       if (n != 9 || msg[7] >= SU_KITS || atomic_load(&u->sx_out_size)) return false;   /* one answer at a time */
       if (u->kit_has[msg[7]]) memcpy(mem, u->kit[msg[7]], MX_KIT_SIZE);   /* the memory's, as the unit: the one being played is saved first */
-      else su_kit_new(mem);
+      else su_kit_new(mem, u->new_level);
       atomic_store(&u->sx_out_size, (uint32_t)mx_dump(MX_KIT, MX_KIT_VERSION, msg[7], mem, MX_KIT_SIZE, u->sx_out, runs));
       return true;
    default: return mx_sysex(u, msg, n);   /* Mono Extra */
@@ -1537,7 +1538,7 @@ static bool su_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    /* the kit memory, from version 12; before it none */
    static uint8_t kit[SU_KITS][MX_KIT_SIZE], has[SU_KITS], now[MX_KIT_SIZE];   /* main thread only */
    memset(has, 0, sizeof has);
-   su_kit_new(now);
+   su_kit_new(now, u->new_level);
    int kit_at = 0;
    if (ok && buf[7] >= 12) {
       ok = got - at >= 2 && buf[at] < SU_KITS && buf[at + 1] <= SU_KITS;
@@ -1902,7 +1903,8 @@ static const clap_plugin_t *su_new(const clap_host_t *host) {
    atomic_init(&u->kit_wanted, -1);
    for (int k = 0; k < UI_PATTERNS; ++k) atomic_init(&u->pat_kit[k], SU_NO_KIT);
    u->pat_played = -1;
-   su_kit_new(u->kit_now);
+   u->new_level = 90;
+   su_kit_new(u->kit_now, u->new_level);
    for (int t = 0; t < SU_TRACKS; ++t) {
       Plugin *s = u->track[t] = plugin_new(host, su_first[t]);
       if (!s) {

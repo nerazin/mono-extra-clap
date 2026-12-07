@@ -129,6 +129,7 @@ int main(int argc, char **argv) {
    const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
    const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
    if (!px || !params || !state) DIE("no panel extension");
+   px->as_unit(p);   /* the scripts were compared with the unit: its start, not the plug-in's own */
    FILE *in = strcmp(argv[2], "-") ? fopen(argv[2], "r") : stdin;
    if (!in) DIE("cannot read %s", argv[2]);
    run(64);

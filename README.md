@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.5.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.6.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -57,8 +57,11 @@ clicks, and lets a list knob's clicks toward its next entry go as the unit
 does. 0.4.3 makes a knob's turn one undo step in the host, keeps the unit's
 value in the middle of every dial, and stops PAGE and MULT from making the
 host read every parameter's text again at each click. 0.5.0: a click on a
-knob removes its lock from the held trig's step. Read "Differences from the hardware" and "Accuracy" before relying on a
-detail.
+knob removes its lock from the held trig's step. 0.6.0: Esc closes the
+editor, the keys' letters are larger, a new instance starts at 120.0 BPM with
+every track at LEVEL 127, the boxes under the tempo count the beats, and the
+step playing shows while recording. Read "Differences from the hardware" and
+"Accuracy" before relying on a detail.
 
 ## Controls
 
@@ -91,7 +94,9 @@ Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
 | Data pages SYN AMP FILT EFX LFO1 LFO2 LFO3 | `A` `S` `D` `F` `G` `H` `;` |
 | DATA PAGE previous, next | `[`, `]` |
 
-Escape, or the editor losing the focus, lets go of every key held.
+Esc lets go of every key held, and with none held closes the editor, as in
+Mono Track; the editor losing the focus lets go of them too. Each key's
+computer key is written on it, large in the middle of the TRIG keys.
 
 **The menu.** The two faint lines at the top left, the version with the
 commit it was built from and the size, open a menu when clicked:
@@ -267,6 +272,16 @@ Different by design:
 
 - DDRW's and DENS's interpolator table is a formula's, not the firmware's;
   the two machines are not bit-exact (see Accuracy).
+
+- A new instance starts at 120.0 BPM with every track at LEVEL 127, and a new
+  kit (an empty place of the kit memory loaded) has its tracks at 127; the
+  unit's EMPTY RESET leaves 120.5 and 90. The key scripts start as the unit
+  does (see Tests).
+- The four boxes under the tempo light the beat of the bar playing, four to
+  the bar from the start, where the unit's screen marks the pattern's page
+  playing. While GRID or STEP RECORDING shows the trigs and the sequencer
+  plays, the TRIG key of the step playing has a white LED; the unit shows no
+  playhead there.
 
 - A new GLOBAL slot has TEMPO SYNC at EXT MIDI CLK and TRANSPORT at ACCEPT,
   where the unit's default is INTERNAL and IGNORE.
@@ -540,7 +555,8 @@ if it is installed. The editor tests need the window server.
   beside it. They are the scripts that were compared with the emulated unit;
   the expected output is the plug-in's own from then, so this guards against
   a change and does not prove the unit again. Scripts named `own_` were never
-  compared with the unit.
+  compared with the unit. They start where the unit's EMPTY RESET leaves it
+  (120.5 BPM, LEVEL 90), not at the plug-in's own start.
 - `tests/keys_test.c` checks the keyboard map, `tests/font_test.c` the LCD's
   fonts and drawing, `tests/panel_test.m` the panel view with real AppKit
   events and its menu (the sizes, the default size, precise values hidden and

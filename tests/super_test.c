@@ -1518,7 +1518,7 @@ int main(int argc, char **argv) {
          else CHECK(m[XP_CHORDS] == 3 && m[XP_PITCH + 64 + 9] == 70 && m[LIST + 4] == 50 << 1 && m[LIST + 5] == (0x40 | 9), "version %d: step 10's notes %d, %d (%d in all)", v, m[XP_PITCH + 64 + 9], m[LIST + 4] >> 1, m[XP_CHORDS]);
       }
       /* a file: each dump to its place, the others counted; the playing pattern's kit is loaded */
-      CHECK(get(p, T(0, LEVEL)) == 90, "track 1's level before: %g", get(p, T(0, LEVEL)));
+      CHECK(get(p, T(0, LEVEL)) == 127, "track 1's level before (the plug-in's own start, 0.6.0): %g", get(p, T(0, LEVEL)));
       kit_of(p, 0, kit);
       int n = 0, taken[6];
       memcpy(file + n, "junk\xf0\x7e\x00\xf7", 8); n += 8;                                       /* not the unit's: not counted */

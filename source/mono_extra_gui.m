@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_5_0
+#define PanelView MonoExtraPanelView_0_6_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -32,7 +32,7 @@ static NSColor *C(unsigned rgb, double a) {
 }
 enum : unsigned { BG = 0x141518, PANEL = 0x1d1f24, LINE = 0x31343c, TEXT = 0xd5d8df, MUTED = 0x858a96, VALUE = 0xeef1f6, DARK = 0x101114,
                   CAP = 0x2a2d35, CAP_EDGE = 0x4a4f5a, CAP_DOWN = 0x6b7486, ACCENT = 0x8fd3ff, LED_OFF = 0x2a2e36,
-                  LED_RED = 0xff453a, LED_GREEN = 0x32d74b, LED_YELLOW = 0xffd60a, LCD_BG = 0x0d1a1c, LCD_ON = 0xd2f7ee, KNOB = 0x2f323a };
+                  LED_RED = 0xff453a, LED_GREEN = 0x32d74b, LED_YELLOW = 0xffd60a, LED_PLAY = 0xf4f8ff, LCD_BG = 0x0d1a1c, LCD_ON = 0xd2f7ee, KNOB = 0x2f323a };
 
 static FILE *libraryFile(const char *name, const char *mode) {
    const char *home = getenv("HOME");   /* not NSHomeDirectory(), so a test can point it elsewhere */
@@ -153,6 +153,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    BOOL _scrollHeld;        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
    double _scrollUntil, _tickNow;
    id _refresh;
+   id _escape;              /* the Esc key's monitor while the editor is in a window */
    double _redrawAt, _resizedAt;
    /* a window dragged by its edge (Bitwig): see holdEdges */
    NSRect _liveFrame, _liveLast;
@@ -859,8 +860,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    }
    const double bpmY = tempoY + big.capHeight / S / 2 + 2.6;
    sayAt(@"BPM", mono(S * 2.5, NSFontWeightSemibold), dim, 2.6, bpmY, 0);
-   for (int i = 0; i < 4; ++i)   /* the pattern's pages, the one playing lit */
-      fillRound(px(12.8 + 4.25 * i, bpmY - 1.1, 3.4, 2.2), 2.4 * S / 3, m->step_page == i ? C(ACCENT, 1) : C(i < m->pages ? 0x3c4a59 : 0x1c242d, 1));
+   for (int i = 0; i < 4; ++i)   /* the beats of the bar, the one playing lit */
+      fillRound(px(12.8 + 4.25 * i, bpmY - 1.1, 3.4, 2.2), 2.4 * S / 3, m->beat == i ? C(ACCENT, 1) : C(0x3c4a59, 1));
    /* the track in focus, recording, the transport: one row */
    const double rowY = 22.4;
    const NSRect trk = px(2.4, rowY - 3, 12, 6);
@@ -1017,6 +1018,13 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    if (v) color = two ? (v == 1 ? LED_GREEN : v == 2 ? LED_RED : LED_YELLOW) : LED_RED;
    const BOOL round = r.size.width == r.size.height;
    const CGFloat rad = round ? r.size.width / 2 : 3;
+   if (l >= XL_TRIG1 && l <= XL_TRIG16 && l - XL_TRIG1 == _panel.play) {   /* the playhead while recording: white, ringed in the trig's colour */
+      CGContextSetFillColorWithColor(g, C(LED_PLAY, 0.3).CGColor);
+      CGContextFillEllipseInRect(g, NSInsetRect(r, -4, -4));
+      fillRound(r, rad, C(LED_PLAY, 1));
+      strokeRound(r, rad, 1.6, C(v ? color : LED_PLAY, 1));
+      return;
+   }
    if (v) {   /* a glow */
       CGContextSetFillColorWithColor(g, C(color, 0.25).CGColor);
       CGContextFillEllipseInRect(g, NSInsetRect(r, -3, -3));
@@ -1046,10 +1054,9 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       [face setFill];
       [p fill];
    }
-   const char *k = xk_label(b);   /* the computer key, faint, in the corner */
-   const CGFloat h = page ? 10 : 10;
-   drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - h - 2, r.size.width - 6, h), 8, NSFontWeightRegular, C(down ? DARK : MUTED, 0.75),
-            page || dir == 3 || dir == 4 ? NSTextAlignmentRight : NSTextAlignmentRight);
+   const char *k = b == XB_UP ? "↑" : b == XB_DOWN ? "↓" : b == XB_LEFT ? "←" : b == XB_RIGHT ? "→" : xk_label(b);   /* the computer key: in the middle of a TRIG key, else in the corner */
+   if (b >= XB_TRIG1 && b <= XB_TRIG16) drawText(k, NSMakeRect(r.origin.x, NSMidY(r) - 9.5, r.size.width, 19), 15, NSFontWeightSemibold, C(down ? DARK : TEXT, down ? 0.8 : 0.62), NSTextAlignmentCenter);
+   else drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
 }
 
 /* ---- the refresh ------------------------------------------------------------------------------------------------------- */
@@ -1069,6 +1076,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       if (memcmp(_panel.lcd, _prev.lcd, sizeof _panel.lcd) || memcmp(&_panel.g, &_prev.g, sizeof _panel.g)) [self setNeedsDisplayInRect:_bezel];
       for (int l = 0; l < XL_COUNT; ++l)
          if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:NSInsetRect(_led[l], -4, -4)];
+      if (_panel.play != _prev.play)
+         for (int i = 0; i < 2; ++i) { const int at = i ? _panel.play : _prev.play; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
       for (int n = 0; n <= XN_COUNT; ++n)
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }
@@ -1096,6 +1105,11 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
 }
 - (void)startRefresh {
    if (_refresh || !self.window) return;
+   __weak PanelView *weak = self;
+   _escape = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
+      PanelView *view = weak;   /* strong until this returns: the host may destroy the editor inside its answer */
+      return view ? [view escape:e] : e;
+   }];
    if (@available(macOS 14.0, *)) {
       CADisplayLink *link = [self displayLinkWithTarget:self selector:@selector(tick:)];
       link.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 60);
@@ -1110,6 +1124,22 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
 - (void)stopRefresh {
    [_refresh invalidate];   /* both retain their target and would keep ticking */
    _refresh = nil;
+   if (_escape) [NSEvent removeMonitor:_escape];
+   _escape = nil;
+}
+/* Esc lets go of whatever the panel holds, else closes the editor, as in Mono Track. A monitor sees it whatever has the
+ * window's keys; Esc in a text field, or with a modifier, passes by. */
+- (NSEvent *)escape:(NSEvent *)e {
+   const NSEventModifierFlags mods = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift;
+   if (e.keyCode != XK_ESCAPE || e.modifierFlags & mods || !self.window || e.window != self.window) return e;
+   if ([self.window.firstResponder isKindOfClass:NSText.class]) return e;
+   if (e.isARepeat) return nil;   /* one press does one thing */
+   BOOL held = _mouseBtn >= 0 || _dragKnob >= 0;
+   for (int b = 0; b < XB_COUNT && !held; ++b) held = xk_down(&_xk, b) != 0;
+   if (held) { [self letKeysGo]; return nil; }
+   NSWindow *w = self.window;   /* touch nothing of self after closing: the host may destroy the editor inside it */
+   if (mx_ui_close_by_window(_p) && w.styleMask & NSWindowStyleMaskClosable) { [w performClose:nil]; return nil; }
+   return mx_ui_close(_p) ? nil : e;
 }
 
 /* ---- keys -------------------------------------------------------------------------------------------------------------- */

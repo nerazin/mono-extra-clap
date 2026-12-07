@@ -20,7 +20,9 @@ static int fails;
 static void host_cb(const clap_host_t *h) { (void)h; }
 static uint32_t askedW, askedH;   /* the size the editor last asked the host for */
 static bool host_resize(const clap_host_t *h, uint32_t w, uint32_t hh) { (void)h; askedW = w; askedH = hh; return true; }
-static const clap_host_gui_t host_gui = {NULL, host_resize, NULL, NULL, NULL};
+static int hides;   /* the editor asked the host to close it */
+static bool host_hide(const clap_host_t *h) { (void)h; ++hides; return true; }
+static const clap_host_gui_t host_gui = {NULL, host_resize, NULL, host_hide, NULL};
 /* what the plug-in tells the host: text rescans, gestures and values (from params flush), undo steps */
 static int rescans, begins, ends, values, undoBegins, undoMade, undoCancels;
 static void h_rescan(const clap_host_t *h, clap_param_rescan_flags f) { (void)h; rescans += (f & CLAP_PARAM_RESCAN_TEXT) != 0; }
@@ -62,6 +64,37 @@ static const clap_plugin_t *P;
 static const mx_panel_ext_t *X;
 static KeyWin *W;
 static NSView *V;
+/* the plug-in run for so many frames, as a host would */
+static void play(uint32_t frames) {
+   static float o[6][64], i[2][64];
+   while (frames) {
+      const uint32_t n = frames < 64 ? frames : 64;
+      float *ob[3][2] = {{o[0], o[1]}, {o[2], o[3]}, {o[4], o[5]}}, *ib[2] = {i[0], i[1]};
+      clap_audio_buffer_t out[3], in;
+      memset(out, 0, sizeof out);
+      memset(&in, 0, sizeof in);
+      for (int b = 0; b < 3; ++b) { out[b].data32 = ob[b]; out[b].channel_count = 2; }
+      in.data32 = ib;
+      in.channel_count = 2;
+      clap_event_transport_t tr;
+      memset(&tr, 0, sizeof tr);
+      tr.tempo = 120;
+      tr.flags = CLAP_TRANSPORT_HAS_TEMPO;
+      clap_process_t pr;
+      memset(&pr, 0, sizeof pr);
+      pr.frames_count = n;
+      pr.steady_time = -1;
+      pr.transport = &tr;
+      pr.audio_outputs = out;
+      pr.audio_outputs_count = 3;
+      pr.audio_inputs = &in;
+      pr.audio_inputs_count = 1;
+      pr.in_events = &(clap_input_events_t){NULL, in_size, in_get};
+      pr.out_events = &(clap_output_events_t){NULL, ev_push};
+      P->process(P, &pr);
+      frames -= n;
+   }
+}
 
 static void pump(void) {
    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
@@ -169,6 +202,21 @@ int main(int argc, char **argv) {
    P = f->create_plugin(f, &host, "works.reconstruction.monoextra");
    if (!P || !P->init(P)) { printf("FAIL create\n"); return 1; }
    X = P->get_extension(P, MX_PANEL_EXT);
+   {   /* the plug-in's own start (0.6.0): 120.0 BPM, every track at LEVEL 127, where the unit's EMPTY RESET has 120.5 and 90 */
+      static XPanel pn;
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.bpm == 120 && pn.g.main.tenth == 0, "the start's tempo: %d.%d", pn.g.main.bpm, pn.g.main.tenth);
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      int found = 0;
+      for (uint32_t i = 0; i < pp->count(P); ++i) {
+         clap_param_info_t info;
+         double v = -1;
+         if (!pp->get_info(P, i, &info) || strlen(info.name) != 7 || strcmp(info.name + 1, " LEVEL")) continue;
+         ++found;
+         CHECK(pp->get_value(P, info.id, &v) && v == 127 && info.default_value == 127, "%s: %g, default %g", info.name, v, info.default_value);
+      }
+      CHECK(found == 6, "%d track LEVELs", found);
+   }
    const clap_plugin_gui_t *gui = P->get_extension(P, CLAP_EXT_GUI);
    if (!X || !gui) { printf("FAIL extensions\n"); return 1; }
    CHECK(gui->create(P, CLAP_WINDOW_API_COCOA, false), "gui create");
@@ -181,7 +229,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_5_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_6_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -463,6 +511,54 @@ int main(int argc, char **argv) {
       X->button(P, XB_REC, true); X->button(P, XB_REC, false);
       noneHeld("after the lock clicks");
    }
+   {   /* 0.6.0: the plug-in's own start, 120.0 BPM and every track at LEVEL 127; the beats of the bar under the tempo; the
+          playhead over the trigs while recording; Esc lets go, else closes the editor */
+      static XPanel pn;
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.beat == -1 && pn.play == -1, "stopped at %d.%d: beat %d, playhead %d", pn.g.main.bpm, pn.g.main.tenth, pn.g.main.beat, pn.play);
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");
+      X->button(P, XB_PLAY, true); X->button(P, XB_PLAY, false);
+      play(4096 + 22050 + 11025);   /* past the first beat, half the second: step 7 of 16ths */
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.beat == 1 && pn.play == -1, "playing: beat %d, playhead %d (not recording)", pn.g.main.beat, pn.play);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);   /* GRID RECORDING while it plays */
+      X->panel(P, 0, &pn);
+      const int at = pn.play;
+      CHECK(at >= 5 && at <= 7 && pn.g.main.rec, "GRID RECORDING: playhead on TRIG %d", at + 1);
+      pump();
+      if (at >= 0) {
+         NSBitmapImageRep *rep = render(all);
+         int c[3];
+         const NSRect led = [kv(@"ledRects")[XL_TRIG1 + at] rectValue];
+         rgbAt(rep, NSMidX(led), NSMidY(led), c);
+         CHECK(c[0] > 200 && c[1] > 200 && c[2] > 200, "the playhead's LED is not white: %d %d %d", c[0], c[1], c[2]);
+      }
+      play(22050);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.beat == 2 && pn.play >= 0 && pn.play != at, "a beat on: beat %d, playhead %d", pn.g.main.beat, pn.play);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);
+      X->button(P, XB_STOP, true); X->button(P, XB_STOP, false);
+      play(4096);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.beat == -1 && pn.play == -1, "stopped: beat %d, playhead %d", pn.g.main.beat, pn.play);
+      P->deactivate(P);
+      /* Esc goes through the editor's monitor, which sees it whatever has the keys */
+      void (^esc)(NSEventModifierFlags) = ^(NSEventModifierFlags m) {
+         [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:m timestamp:0 windowNumber:W.windowNumber context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:XK_ESCAPE]];
+         pump();
+      };
+      hides = 0;
+      kd(XK_J);
+      CHECK(X->held(P, XB_REC), "J holds REC");
+      esc(0);
+      CHECK(!heldCount() && !hides, "Esc with REC held: %d held, %d closes", heldCount(), hides);
+      ku(XK_J);
+      esc(0);
+      CHECK(hides == 1, "Esc with nothing held: %d closes", hides);
+      esc(NSEventModifierFlagCommand);
+      CHECK(hides == 1, "Cmd+Esc closed the editor");
+      noneHeld("after Esc");
+   }
 
    /* ---- what is drawn ---- */
    for (int b = 0; b < XB_COUNT; ++b) {
@@ -659,7 +755,7 @@ int main(int argc, char **argv) {
       CHECK(m[0] == 'F' && m[0x0b] == 41, "kit 9 of the memory: %d, level %d", m[0], m[0x0b]);
       CHECK(kit("loadKitNumber:", 1) && item(@"Load Kit… (playing kit 1)"), "Load Kit 1");
       X->memory(P, 0x700028, MX_KIT_SIZE, m);
-      CHECK(m[0] == 0xff && m[0x0b] == 90, "an empty place gives a new kit: %d, level %d", m[0], m[0x0b]);
+      CHECK(m[0] == 0xff && m[0x0b] == 127, "an empty place gives a new kit: %d, level %d", m[0], m[0x0b]);
       CHECK(kit("loadKitNumber:", 6), "Load Kit 6");
       X->memory(P, 0x700028, MX_KIT_SIZE, m);
       CHECK(m[0] == 'F' && m[0x0b] == 41, "kit 6 loaded: %d, level %d", m[0], m[0x0b]);

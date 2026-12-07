@@ -22,7 +22,7 @@ static void kit_load(Extra *x, int n) {
    const int at = u->kit_at;
    if (n < 0) { if (!x->kit_undo_full) return; memcpy(u->kit_now, x->kit_undo, MX_KIT_SIZE); u->kit_at = x->kit_undo_at; }
    else {
-      if (u->kit_has[n]) memcpy(u->kit_now, u->kit[n], MX_KIT_SIZE); else su_kit_new(u->kit_now);
+      if (u->kit_has[n]) memcpy(u->kit_now, u->kit[n], MX_KIT_SIZE); else su_kit_new(u->kit_now, u->new_level);
       u->kit_at = (uint8_t)n;
    }
    memcpy(x->kit_undo, was, MX_KIT_SIZE);

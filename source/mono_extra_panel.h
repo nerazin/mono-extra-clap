@@ -16,6 +16,7 @@ typedef struct {
    uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
    uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
    int8_t knob[XN_COUNT + 1];      /* where a knob's pointer stands, 0-127, to draw it; -1: nothing under it now. [XN_MASTER] is always there */
+   int8_t play;                    /* the TRIG key the playing step is under while a recording shows the trigs, -1 none (the editor's, not the unit's LEDs) */
    XGraph g;                       /* the LCD as drawn, for the editor to paint in colour (mono_extra_draw.h) */
 } XPanel;
 
@@ -30,6 +31,7 @@ void mx_ui_knob_click(const clap_plugin_t *p, int knob);            /* XN_DATA_.
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
 bool mx_ui_close(const clap_plugin_t *p);                           /* asks the host to close the editor; false if it won't */
+bool mx_ui_close_by_window(const clap_plugin_t *p);                 /* the host's request_hide leaves its window button lit (Bitwig): close the window itself */
 /* A .syx file's bytes: every kit, pattern, song and GLOBAL slot dump of the unit's in it goes to its own place in the
    memory. taken: how many kits, patterns, songs and slots; then how many such dumps were refused, and how many other
    messages of the unit's were passed over. */
@@ -59,6 +61,7 @@ typedef struct {
    void (*sysex)(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);   /* mx_ui_sysex_import */
    void (*touch)(const clap_plugin_t *p, bool held);                                      /* mx_ui_touch */
    void (*knob_click)(const clap_plugin_t *p, int knob);                                  /* mx_ui_knob_click */
+   void (*as_unit)(const clap_plugin_t *p);   /* start as the unit's EMPTY RESET leaves it (120.5 BPM, LEVEL 90), not the plug-in's 120.0 and 127; before anything runs */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */
