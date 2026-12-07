@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_8_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -257,7 +257,7 @@ int main(int argc, char **argv) {
       for (int b = 0; b < XB_COUNT; ++b) CHECK(!NSIntersectsRect(r, capOf(b)), "LED %d lies on cap %d", l, b);
    }
    CHECK(NSContainsRect(all, lcdRect()) && lcdRect().size.width == 2 * lcdRect().size.height, "the LCD: %g x %g", lcdRect().size.width, lcdRect().size.height);
-   CHECK(legs.count > 60, "%d legends", (int)legs.count);
+   CHECK(legs.count > 50, "%d legends", (int)legs.count);
    for (NSUInteger i = 0; i < legs.count; ++i) {
       const NSRect r = [legs[i] rectValue];
       CHECK(NSContainsRect(all, r), "legend %d outside the panel", (int)i);
@@ -722,6 +722,97 @@ int main(int argc, char **argv) {
       twice(a);
       X->turn(P, XN_MASTER, master - 127);
       noneHeld("after the double clicks");
+   }
+
+   {   /* 0.9.0: what each TRIG key stands for, written on it and under it: the steps of the page (trigs, locks, notes, the
+          step playing), in ARPEGGIATOR the rhythm's steps, in MUTE the tracks, with a BANK key held the patterns, in SCALE
+          SETUP the lengths */
+      static XPanel pn;
+      void (^press)(int) = ^(int b) { X->button(P, b, true); X->button(P, b, false); };
+      void (^withFn)(int) = ^(int b) { X->button(P, XB_FUNCTION, true); press(b); X->button(P, XB_FUNCTION, false); };
+      void (^shot)(const char *) = ^(const char *name) {
+         pump();
+         if (dir) [[render(all) representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[NSString stringWithFormat:@"%s/%s.png", dir, name] atomically:YES];
+      };
+      X->panel(P, 0, &pn);
+      if (pn.g.main.rec) press(XB_REC);
+      press(XB_TRACK1);
+      press(XB_PAGE_SYN + 1);   /* AMP */
+      X->panel(P, 0, &pn);
+      for (int i = 0; i < 16; ++i) {
+         char want[4];
+         snprintf(want, sizeof want, "%d", i + 1);
+         CHECK(pn.pad[i].kind == XT_STEP && !strcmp(pn.pad[i].label, want) && !(pn.pad[i].flags & XTF_DIM), "TRIG %d: kind %d, label %s, flags %d", i + 1, pn.pad[i].kind, pn.pad[i].label, pn.pad[i].flags);
+      }
+      CHECK(!pn.pad[9].trigs && !pn.pad[9].locks && !pn.pad[9].text[0], "step 10 before: trigs %d, locks %d, %s", pn.pad[9].trigs, pn.pad[9].locks, pn.pad[9].text);
+      press(XB_REC);   /* GRID RECORDING: step 10 a trig with a lock of AMP's, step 12 a NOTE OFF */
+      X->button(P, XB_TRIG1 + 9, true); X->turn(P, XN_DATA_A, 5); X->button(P, XB_TRIG1 + 9, false);
+      withFn(XB_TRIG1 + 11);
+      X->panel(P, 0, &pn);
+      CHECK((pn.pad[9].trigs & 7) && pn.pad[9].locks == 2 && (pn.pad[11].trigs & 8) && !pn.pad[13].trigs, "step 10: trigs %#x locks %#x; step 12: %#x; step 14: %#x", pn.pad[9].trigs, pn.pad[9].locks, pn.pad[11].trigs, pn.pad[13].trigs);
+      pump();
+      {
+         NSBitmapImageRep *rep = render(all);
+         const NSRect k = capOf(XB_TRIG1 + 9), o = capOf(XB_TRIG1 + 11);
+         int red[3], amber[3], yellow[3];
+         int bit = 0;
+         while (bit < 2 && !(pn.pad[9].trigs >> bit & 1)) ++bit;   /* the trig TRIG SELECT put there */
+         rgbAt(rep, k.origin.x + 7.5 + 6 * bit, k.origin.y + 6.5, red);
+         rgbAt(rep, NSMaxX(k) - 31 + 3.8 + 1.5, k.origin.y + 6.5, amber);
+         rgbAt(rep, o.origin.x + 10, o.origin.y + 6, yellow);
+         CHECK(red[0] > 200 && red[1] < 120 && amber[0] > 200 && amber[1] > 120 && amber[2] < 80 && yellow[0] > 200 && yellow[1] > 180 && yellow[2] < 80,
+               "drawn: AMP %d %d %d, AMP's lock %d %d %d, NOTE OFF %d %d %d", red[0], red[1], red[2], amber[0], amber[1], amber[2], yellow[0], yellow[1], yellow[2]);
+      }
+      shot("trigs_grid");
+      press(XB_REC);
+      /* the step playing */
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");
+      press(XB_PLAY);
+      play(4096 + 11025);
+      X->panel(P, 0, &pn);
+      int playing = -1;
+      for (int i = 0; i < 16; ++i) if (pn.pad[i].flags & XTF_PLAY) { CHECK(playing < 0, "two steps playing"); playing = i; }
+      CHECK(playing >= 2 && playing <= 4, "the step playing: %d", playing + 1);
+      shot("trigs_play");
+      press(XB_STOP);
+      play(4096);
+      P->deactivate(P);
+      X->panel(P, 0, &pn);
+      for (int i = 0; i < 16; ++i) CHECK(!(pn.pad[i].flags & XTF_PLAY), "stopped, step %d plays", i + 1);
+      /* ARPEGGIATOR: the rhythm track's steps */
+      withFn(XB_BANK_A);
+      X->panel(P, 0, &pn);
+      int len = 0;
+      while (len < 16 && !(pn.pad[len].flags & XTF_DIM)) ++len;
+      CHECK(pn.pad[0].kind == XT_ARP && !strcmp(pn.pad[0].text, "0") && len >= 1 && len < 16 && (pn.pad[15].flags & XTF_DIM), "ARPEGGIATOR: kind %d, text %s, %d steps", pn.pad[0].kind, pn.pad[0].text, len);
+      shot("trigs_arp");
+      press(XB_NO);
+      /* MUTE: the tracks */
+      withFn(XB_BANKGROUP);
+      X->panel(P, 0, &pn);
+      CHECK(pn.pad[0].kind == XT_TRACK && !strcmp(pn.pad[0].label, "T1") && pn.pad[0].text[0] && !strchr(pn.pad[0].text, ' ') && strcmp(pn.pad[0].text, "MIDI") && !strcmp(pn.pad[13].label, "M6") && !strcmp(pn.pad[8].text, "MIDI") && !pn.pad[6].label[0],
+            "MUTE: %s %s, %s %s, TRIG 7 %s", pn.pad[0].label, pn.pad[0].text, pn.pad[13].label, pn.pad[8].text, pn.pad[6].label);
+      press(XB_TRIG1 + 1);   /* track 2 muted */
+      X->panel(P, 0, &pn);
+      CHECK((pn.pad[1].flags & XTF_DIM) && !(pn.pad[0].flags & XTF_DIM), "track 2 muted: flags %d", pn.pad[1].flags);
+      shot("trigs_mute");
+      press(XB_TRIG1 + 1);
+      press(XB_NO);
+      /* a BANK key held: its patterns */
+      X->button(P, XB_BANK_A, true);
+      X->panel(P, 0, &pn);
+      CHECK(pn.pad[0].kind == XT_PATTERN && !strcmp(pn.pad[0].label, "A01") && !strcmp(pn.pad[15].label, "A16") && (pn.pad[0].flags & XTF_LIT) && !(pn.pad[0].flags & XTF_DIM) && (pn.pad[5].flags & XTF_DIM),
+            "BANK A: %s %s, flags %d %d", pn.pad[0].label, pn.pad[15].label, pn.pad[0].flags, pn.pad[5].flags);
+      shot("trigs_bank");
+      X->button(P, XB_BANK_A, false);
+      /* SCALE SETUP: the lengths */
+      withFn(XB_SCALE);
+      X->panel(P, 0, &pn);
+      CHECK(pn.pad[15].kind == XT_LENGTH && !strcmp(pn.pad[15].label, "16") && (pn.pad[15].flags & XTF_LIT) && !(pn.pad[3].flags & (XTF_LIT | XTF_DIM)), "SCALE SETUP: %s flags %d", pn.pad[15].label, pn.pad[15].flags);
+      press(XB_NO);
+      X->panel(P, 0, &pn);
+      CHECK(pn.pad[0].kind == XT_STEP && !pn.g.main.rec, "back on the main screen: kind %d", pn.pad[0].kind);
+      noneHeld("after the TRIG keys");
    }
 
    /* ---- what is drawn ---- */

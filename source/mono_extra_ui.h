@@ -641,6 +641,87 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    xg_role = XC_SCREEN;
 }
 
+static bool mx_pat_used(const Extra *x, int pat) {   /* a pattern with any trig on a track or a MIDI track */
+   for (int t = 0; t < SU_TRACKS; ++t)
+      for (int m = 0; m < UI_MASKS; ++m) if (pat_mask(&mx_tr(x, t)->ui.pat[pat], m) || pat_mask(&x->mpat[t][pat], m)) return true;
+   return false;
+}
+/* What each TRIG key stands for, for the editor to write on it (the plug-in's own), as its LED does: with a BANK key
+   held a pattern; in MUTE and SONG XTRA a track; in ARPEGGIATOR the rhythm track's step; in SCALE SETUP a length; else
+   the step of the page the keys edit, or of the one playing. */
+static void mx_pads(Extra *x, XPad *pd, int run, int step) {
+   const int top = mx_top(x);
+   int bank = -1;
+   for (int k = 3; k >= 0; --k) if (x->down[XB_BANK_A + k]) bank = k;
+   if (bank >= 0 && (!top || top == W_SONG_EDIT)) {
+      const int now = mx_pattern_now(x), next = mx_pattern_next(x);
+      for (int i = 0; i < 16; ++i) {
+         const int pat = 16 * (4 * x->group + bank) + i;
+         pd[i].kind = XT_PATTERN;
+         pd[i].flags = (uint8_t)((mx_pat_used(x, pat) ? 0 : XTF_DIM) | (pat == now ? XTF_LIT : 0) | (pat == next && next != now ? XTF_WAIT : 0));
+         snprintf(pd[i].label, sizeof pd[i].label, "%c%02d", 'A' + pat / 16, pat % 16 + 1);
+      }
+      return;
+   }
+   if (top == W_MUTE || top == W_SONG_XTRA) {
+      for (int i = 0; i < 16; ++i) {
+         const int t = i & 7, midi = i >= 8;
+         if (t > 5) continue;
+         const bool off = top == W_MUTE ? (midi ? x->midi_mute >> t & 1 : mx_own(x, SU_MUTE + t) != 0) : sg_b(x, x->se_row, midi ? R_MIDI : R_MUTE) >> t & 1;
+         pd[i].kind = XT_TRACK;
+         pd[i].flags = (uint8_t)((off ? XTF_DIM : 0) | (top == W_MUTE && x->mute_wait >> i & 1 ? XTF_WAIT : 0));
+         snprintf(pd[i].label, sizeof pd[i].label, "%s%d", midi ? "M" : "T", t + 1);
+         const char *name = midi ? "MIDI" : mt_ui_machine_name(mx_tr(x, t)->machine), *gap = strchr(name, ' ');
+         snprintf(pd[i].text, sizeof pd[i].text, "%s", gap ? gap + 1 : name);   /* SWAVE SAW: SAW */
+      }
+      return;
+   }
+   if (top == W_ARP) {
+      const int n = ap_get(x, A_LEN) + 1;
+      for (int i = 0; i < 16; ++i) {
+         const int v = arp_step(x, i);
+         pd[i].kind = XT_ARP;
+         pd[i].flags = i >= n ? XTF_DIM : 0;
+         snprintf(pd[i].label, sizeof pd[i].label, "%d", i + 1);
+         if (v < 0) snprintf(pd[i].text, sizeof pd[i].text, "REST");
+         else if (v == 64) snprintf(pd[i].text, sizeof pd[i].text, "0");
+         else snprintf(pd[i].text, sizeof pd[i].text, "%+d", v - 64);
+      }
+      return;
+   }
+   const MtPattern *q = gr_pat(x);
+   const int n = pat_length(q);
+   if (top == W_SCALE) {
+      const int base = 16 * ((n - 1) / 16);
+      for (int i = 0; i < 16; ++i) {
+         pd[i].kind = XT_LENGTH;
+         pd[i].flags = (uint8_t)((base + i + 1 > n ? XTF_DIM : 0) | (base + i + 1 == n ? XTF_LIT : 0));
+         snprintf(pd[i].label, sizeof pd[i].label, "%d", base + i + 1);
+      }
+      return;
+   }
+   const bool editing = (x->rec & (XR_GRID | XR_STEP)) || top == W_SWING || top == W_SLIDE;
+   const int page = editing || run != 1 || step < 0 ? x->spage : step / 16, k = mx_pattern_now(x);
+   const uint64_t slide = x->midi ? atomic_load(&x->mslide[k][x->track]) : mt_ui_track_mask(&mx_tr(x, x->track)->plugin, 0),
+                  swing = !mx_own(x, SU_SWING) && top != W_SWING ? 0   /* at 50% the swing track does nothing: marked only in its window */
+                        : x->midi ? atomic_load(&x->mswing[k][x->track]) : mt_ui_track_mask(&mx_tr(x, x->track)->plugin, 1);
+   for (int i = 0; i < 16; ++i) {
+      const int s = 16 * page + i;
+      XPad *d = &pd[i];
+      d->kind = XT_STEP;
+      d->trigs = (uint8_t)pat_bits(q, s);
+      for (int id = 0; id < UI_LOCKS; ++id) if (atomic_load_explicit(&q->lock[s][id], memory_order_relaxed) >= 0) d->locks |= (uint8_t)(1u << (id / 8));
+      d->flags = (uint8_t)((s >= n ? XTF_DIM : 0) | (run == 1 && step == s ? XTF_PLAY : 0) | ((x->rec & XR_STEP) && s == x->cursor ? XTF_LIT : 0)
+                           | (slide >> s & 1 ? XTF_SLIDE : 0) | (swing >> s & 1 ? XTF_SWING : 0));
+      snprintf(d->label, sizeof d->label, "%d", s + 1);
+      const int notes = gr_count(q, s);
+      if (notes && (d->trigs & GR_ALL)) {   /* the note, and how many more the chord has */
+         char name[8];
+         gr_note_name(gr_note(q, s, 0), name, sizeof name);
+         if (notes > 1) snprintf(d->text, sizeof d->text, "%s+%d", name, notes - 1); else snprintf(d->text, sizeof d->text, "%s", name);
+      }
+   }
+}
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    Extra *x = mx_of(p);
    const Super *u = mx_su(x);
@@ -699,13 +780,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
    if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything (the manual, 9) */
       if (!x->down[XB_BANK_A + k]) continue;
-      for (int i = 0; i < 16; ++i) {
-         const int pat = 16 * (4 * x->group + k) + i;
-         bool has = false;
-         for (int t = 0; t < SU_TRACKS && !has; ++t)
-            for (int m = 0; m < UI_MASKS && !has; ++m) has = pat_mask(&mx_tr(x, t)->ui.pat[pat], m) || pat_mask(&x->mpat[t][pat], m);
-         out->led[XL_TRIG1 + i] = has ? 2 : 0;
-      }
+      for (int i = 0; i < 16; ++i) out->led[XL_TRIG1 + i] = mx_pat_used(x, 16 * (4 * x->group + k) + i) ? 2 : 0;
       out->play = -1;
       break;
    }
@@ -719,6 +794,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
       out->knob[XN_DATA_A + k] = (int8_t)(x->page == MS_PAGE ? *ms_byte(x, x->track, k) & 127 : hidden(s->machine, id) ? -1 : lrint(value(s, id) * 127.0 / hi_of(id)));
    }
    out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
+   mx_pads(x, out->pad, run, step);
    /* each track's level since the last call (mono_track_super.h's su_block) */
    Super *su = mx_su(x);
    const uint64_t heard = atomic_exchange_explicit(&su->meter_n, 0, memory_order_relaxed);

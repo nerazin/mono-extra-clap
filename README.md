@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.8.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.9.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -64,7 +64,9 @@ step playing shows while recording. 0.7.0 puts a level meter beside each
 track's key, where the unit prints MUTE, and names the tracks T1-T6. 0.8.0:
 Option turns a knob five times finer, and a double click on a knob puts its
 value back to the default. 0.8.1 makes the track keys and their meters taller
-and the meters quicker. Read
+and the meters quicker. 0.9.0 writes on each TRIG key what it stands for:
+the step's trigs, locks, notes, slide and swing, the step playing, and in the
+windows the arpeggiator's steps, the tracks, the patterns or the lengths. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -115,6 +117,27 @@ it counts the echoes of its delay too); a sample there lights the red lamp on
 top of the meter, which stays lit until the meter is clicked. The meters show
 each track's own output, before the mix buses and MASTER VOLUME, and move
 only while the editor is open.
+
+Each TRIG key shows what it stands for, as Mono Super's pads show a step (the
+plug-in's own; the LED above it is the unit's):
+
+- On the main screen and in most windows, the step it edits: on the page
+  GRID or STEP RECORDING shows, else on the page playing. At the top left its
+  trigs (AMP, FILT, LFO red squares; a green bar for a trigless step, a yellow
+  one for a NOTE OFF), at the top right its locks by data page (seven cells,
+  SYN to LFO3, amber where a page has a lock), at the bottom left its note
+  (C-4, with +2 for a chord of two more), at the bottom right ↗ for slide
+  and ~ for swing (swing only while the pattern swings, or in its window).
+  The step playing is ringed in white, STEP RECORDING's step in blue, and a
+  step past the pattern's end is dim. Under the key is the step's number,
+  17-32 on the second page and so on. MIDI SEQ mode shows the MIDI track's.
+- ARPEGGIATOR: the rhythm track's steps, each with its offset (0, +3) or
+  REST, dim past its length.
+- MUTE and SONG XTRA: T1-T6 on TRIG 1-6 with each track's machine, M1-M6 on
+  TRIG 9-14; dim when muted, dashed while a mute waits for FUNCTION.
+- A BANK key held: the bank's patterns, A01 to A16; ringed the one playing,
+  dashed the one next, dim the empty ones.
+- SCALE SETUP: the length each key sets, ringed the pattern's own.
 
 Esc lets go of every key held, and with none held closes the editor, as in
 Mono Track; the editor losing the focus lets go of them too. Each key's
@@ -587,7 +610,8 @@ if it is installed. The editor tests need the window server.
   shown, a SysEx file, the kit memory by number), that the screen is listed
   and painted, the level meters (a note on track 1 moves only its meter,
   which falls back in silence; full scale lights its clip lamps, a click puts
-  them out), and Option's finer turns and the double click's default.
+  them out), Option's finer turns and the double click's default, and what
+  the TRIG keys show in each place (and that it is drawn).
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

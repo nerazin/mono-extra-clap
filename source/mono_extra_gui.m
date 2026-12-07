@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_8_1
+#define PanelView MonoExtraPanelView_0_9_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -273,13 +273,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    [self leg:"LFO" x:1034 y:333 size:8 align:L_LEFT alpha:0.8];
    [self key:XB_TRIGSEL x:1108 y:308 w:56 h:26 above:"TRIG SELECT" below:"MIDI SEQ"];
    /* lower band, the trigs */
-   for (int i = 0; i < 16; ++i) {
+   for (int i = 0; i < 16; ++i) {   /* what each one stands for is written on it and under it (drawPad:) */
       const CGFloat x = 16 + 72 * i;
-      char s[4];
-      snprintf(s, sizeof s, "%d", i + 1);
-      [self ledL:XL_TRIG1 + i x:x + 17 y:422 w:22 h:8];
-      [self capB:XB_TRIG1 + i x:x y:436 w:56 h:30];
-      [self leg:s x:x + 28 y:470 size:9 align:L_MID alpha:0.9];
+      [self ledL:XL_TRIG1 + i x:x + 17 y:420 w:22 h:8];
+      [self capB:XB_TRIG1 + i x:x y:432 w:56 h:36];
    }
    /* SCALE with its page LEDs, under REC and PLAY */
    [self key:XB_SCALE x:812 y:362 w:56 h:26 above:"SCALE" below:"SCALE SETUP"];
@@ -365,7 +362,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    if ([self wants:_bezel]) [self drawLcd:g];
    for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:_dial[n]]) [self drawKnob:n context:g];
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
-   for (int b = 0; b < XB_COUNT; ++b) if ([self wants:_cap[b]]) [self drawCap:b];
+   for (int b = 0; b < XB_COUNT; ++b) if ([self wants:[self areaOf:b]]) [self drawCap:b];
    for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
 }
@@ -1067,7 +1064,10 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       [p fill];
    }
    const char *k = b == XB_UP ? "↑" : b == XB_DOWN ? "↓" : b == XB_LEFT ? "←" : b == XB_RIGHT ? "→" : xk_label(b);   /* the computer key: in the middle of a TRIG key, else in the corner */
-   if (b >= XB_TRIG1 && b <= XB_TRIG16) drawText(k, NSMakeRect(r.origin.x, NSMidY(r) - 9.5, r.size.width, 19), 15, NSFontWeightSemibold, C(down ? DARK : TEXT, down ? 0.8 : 0.62), NSTextAlignmentCenter);
+   if (b >= XB_TRIG1 && b <= XB_TRIG16) {
+      drawText(k, NSMakeRect(r.origin.x, NSMidY(r) - 9.5, r.size.width, 19), 15, NSFontWeightSemibold, C(down ? DARK : TEXT, down ? 0.8 : 0.62), NSTextAlignmentCenter);
+      [self drawPad:b - XB_TRIG1 down:down];
+   }
    else drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
 }
 
@@ -1136,6 +1136,50 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
    }
 }
 
+/* ---- the TRIG keys: what each stands for (mx_pads) ---------------------------------------------------------------------- */
+
+/* A key and, for a TRIG key, what is written round it. */
+- (NSRect)areaOf:(int)b {
+   const NSRect r = _cap[b];
+   return b >= XB_TRIG1 && b <= XB_TRIG16 ? NSMakeRect(r.origin.x - 3, r.origin.y - 3, r.size.width + 6, r.size.height + 19) : r;
+}
+/* As Mono Super's pads show a step: on the key its trigs at the top left (AMP, FILT, LFO red; a green bar a trigless
+ * step; a yellow bar a NOTE OFF), at the top right its locks by data page (SYN to LFO3, amber), at the bottom left its
+ * notes, at the bottom right slide and swing; a white ring round the step playing; under it the step's number. In the
+ * other windows the rhythm step's offset, the track and its machine, the pattern, the length. Dim: past the end, muted,
+ * empty or out of reach; ringed in blue the one in use, dashed the one about to change. */
+- (void)drawPad:(int)i down:(BOOL)down {
+   const XPad *d = &_panel.pad[i];
+   const NSRect r = _cap[XB_TRIG1 + i];
+   const double a = d->flags & XTF_DIM ? 0.35 : 1;
+   drawText(d->label, NSMakeRect(r.origin.x - 8, NSMaxY(r) + 3, r.size.width + 16, 12), 9, NSFontWeightMedium, C(d->flags & XTF_LIT ? ACCENT : TEXT, 0.9 * a), NSTextAlignmentCenter);
+   if (d->flags & (XTF_PLAY | XTF_LIT | XTF_WAIT)) {
+      NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r, -2, -2) xRadius:7 yRadius:7];
+      ring.lineWidth = 1.5;
+      if (!(d->flags & (XTF_PLAY | XTF_LIT))) { const CGFloat dash[2] = {3, 2.5}; [ring setLineDash:dash count:2 phase:0]; }
+      [C(d->flags & XTF_PLAY ? LED_PLAY : ACCENT, 0.95) setStroke];
+      [ring stroke];
+   }
+   if (d->kind == XT_STEP) {
+      if (d->trigs & 8) fillRound(NSMakeRect(r.origin.x + 5, r.origin.y + 4, 17, 5), 1.2, C(LED_YELLOW, a));   /* NOTE OFF */
+      else if (d->trigs & 7) for (int k = 0; k < 3; ++k) {
+         const NSRect m = NSMakeRect(r.origin.x + 5 + 6 * k, r.origin.y + 4, 5, 5);
+         if (d->trigs >> k & 1) fillRound(m, 1.2, C(LED_RED, a)); else strokeRound(m, 1.2, 0.8, C(down ? DARK : TEXT, 0.4 * a));
+      }
+      else if (d->trigs) fillRound(NSMakeRect(r.origin.x + 5, r.origin.y + 4, 17, 5), 1.2, C(LED_GREEN, a));   /* trigless */
+      if (d->locks)
+         for (int k = 0; k < 7; ++k) {
+            const BOOL on = d->locks >> k & 1;
+            fillRound(NSMakeRect(NSMaxX(r) - 31 + 3.8 * k, r.origin.y + 4, 3, 5), 0.7, C(on ? AMBER : down ? DARK : MUTED, on ? a : 0.35 * a));
+         }
+      const NSRect mark = NSMakeRect(NSMaxX(r) - 21, NSMaxY(r) - 13, 9, 11);
+      if (d->flags & XTF_SLIDE) drawText("↗", mark, 9, NSFontWeightSemibold, C(down ? DARK : ACCENT, a), NSTextAlignmentCenter);
+      if (d->flags & XTF_SWING) drawText("~", NSOffsetRect(mark, 9, 0), 9, NSFontWeightSemibold, C(down ? DARK : 0xc4a3ff, a), NSTextAlignmentCenter);
+   }
+   const BOOL faint = d->kind == XT_ARP && !strcmp(d->text, "REST");
+   if (d->text[0]) drawText(d->text, NSMakeRect(r.origin.x + 5, NSMaxY(r) - 13, r.size.width - 10, 11), 8, NSFontWeightMedium, C(down ? DARK : VALUE, (faint ? 0.45 : 0.9) * a), NSTextAlignmentLeft);
+}
+
 /* ---- the refresh ------------------------------------------------------------------------------------------------------- */
 
 - (void)tick:(id)sender { (void)sender; [self tickAt:CACurrentMediaTime()]; }
@@ -1155,6 +1199,8 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
          if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:NSInsetRect(_led[l], -4, -4)];
       if (_panel.play != _prev.play)
          for (int i = 0; i < 2; ++i) { const int at = i ? _panel.play : _prev.play; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
+      for (int i = 0; i < 16; ++i)
+         if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:NSInsetRect([self areaOf:XB_TRIG1 + i], -2, -2)];
       for (int n = 0; n <= XN_COUNT; ++n)
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }

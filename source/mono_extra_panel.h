@@ -12,6 +12,21 @@
 #include "mono_extra_buttons.h"
 #include "mono_extra_draw.h"
 
+/* What the editor writes on a TRIG key and under it (the plug-in's own): what the key stands for in the window shown. */
+enum { XT_STEP, XT_ARP, XT_TRACK, XT_PATTERN, XT_LENGTH };
+enum { XTF_DIM = 1,      /* past the pattern's or the rhythm's end; a track muted; a pattern with nothing; a length not reached */
+       XTF_PLAY = 2,     /* the step playing */
+       XTF_LIT = 4,      /* the one in use: STEP RECORDING's step, the pattern playing, the pattern's length */
+       XTF_WAIT = 8,     /* about to change: the pattern next, a mute waiting for FUNCTION */
+       XTF_SLIDE = 16, XTF_SWING = 32 };
+typedef struct {
+   uint8_t kind, flags;   /* XT_, XTF_ */
+   uint8_t trigs;         /* XT_STEP: the step's trigs, as the unit's bits (AMP 1, FILT 2, LFO 4, NOTE OFF 8, trigless 0x40) */
+   uint8_t locks;         /* XT_STEP: the data pages with a lock on the step, bit 0 SYN to 6 LFO3 */
+   char label[6];         /* under the key: the step, the pattern, the track or the length it stands for */
+   char text[10];         /* on it: the step's notes, the rhythm step's offset, the track's machine */
+} XPad;
+
 typedef struct {
    uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
    uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
@@ -22,6 +37,7 @@ typedef struct {
       and its RMS, full scale 1, over `heard` samples at 44.1 kHz; heard 0: no new ones (all 0). */
    float peak[6][2], rms[6][2];
    uint32_t heard;
+   XPad pad[16];                   /* the TRIG keys */
 } XPanel;
 
 /* Implemented by the plug-in. */
