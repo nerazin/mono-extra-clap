@@ -18,6 +18,10 @@ typedef struct {
    int8_t knob[XN_COUNT + 1];      /* where a knob's pointer stands, 0-127, to draw it; -1: nothing under it now. [XN_MASTER] is always there */
    int8_t play;                    /* the TRIG key the playing step is under while a recording shows the trigs, -1 none (the editor's, not the unit's LEDs) */
    XGraph g;                       /* the LCD as drawn, for the editor to paint in colour (mono_extra_draw.h) */
+   /* Each track's output since the last call, left and right, for the editor's meters (the plug-in's own): its largest sample
+      and its RMS, full scale 1, over `heard` samples at 44.1 kHz; heard 0: no new ones (all 0). */
+   float peak[6][2], rms[6][2];
+   uint32_t heard;
 } XPanel;
 
 /* Implemented by the plug-in. */

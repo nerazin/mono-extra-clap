@@ -89,9 +89,10 @@ static void play(uint32_t frames) {
       pr.audio_outputs_count = 3;
       pr.audio_inputs = &in;
       pr.audio_inputs_count = 1;
-      pr.in_events = &(clap_input_events_t){NULL, in_size, in_get};
+      pr.in_events = &(clap_input_events_t){NULL, one ? one_size : in_size, one ? one_get : in_get};   /* `one` with the first frames */
       pr.out_events = &(clap_output_events_t){NULL, ev_push};
       P->process(P, &pr);
+      one = NULL;
       frames -= n;
    }
 }
@@ -229,7 +230,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_6_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_7_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -558,6 +559,87 @@ int main(int argc, char **argv) {
       esc(NSEventModifierFlagCommand);
       CHECK(hides == 1, "Cmd+Esc closed the editor");
       noneHeld("after Esc");
+   }
+   {   /* 0.7.0: each track's meter, right of its key and as tall, where the unit has MUTE; the tracks named T1..T6; a note on
+          track 1 lights its meter alone, which falls when the track is silent; a click puts its clip lamps out */
+      NSArray *meters = kv(@"meterRects");
+      CHECK(meters.count == 6, "%d meters", (int)meters.count);
+      for (int t = 0; t < (int)meters.count; ++t) {
+         const NSRect m = [meters[t] rectValue], k = capOf(XB_TRACK1 + t);
+         CHECK(m.origin.y == k.origin.y && m.size.height == k.size.height && m.origin.x > NSMaxX(k) && m.origin.x < NSMaxX(k) + 12 && m.size.width >= 12 && NSContainsRect(all, m),
+               "meter %d at %g,%g %gx%g, its key at %g,%g %gx%g", t + 1, m.origin.x, m.origin.y, m.size.width, m.size.height, k.origin.x, k.origin.y, k.size.width, k.size.height);
+         for (int b = 0; b < XB_COUNT; ++b) CHECK(!NSIntersectsRect(m, capOf(b)), "meter %d lies on cap %d", t + 1, b);
+         for (int l = 0; l < XL_COUNT; ++l) CHECK(!NSIntersectsRect(m, ledOf(l)), "meter %d lies on LED %d", t + 1, l);
+         for (NSUInteger i = 0; i < legs.count; ++i) CHECK(!NSIntersectsRect(m, [legs[i] rectValue]), "meter %d lies on legend %d", t + 1, (int)i);
+      }
+      int names = 0;
+      for (NSUInteger i = 0; i < legs.count; ++i) {   /* by the track keys only their short names: no TRACK n, no MUTE */
+         const NSRect r = [legs[i] rectValue];
+         if (r.origin.x < 1040 || r.origin.y > 290) continue;
+         ++names;
+         CHECK(r.origin.x < 1100 && r.size.width < 20, "legend %d at %g,%g, %g wide, by the track keys", (int)i, r.origin.x, r.origin.y, r.size.width);
+      }
+      CHECK(names == 6, "%d legends by the track keys", names);
+      SEL tickSel = NSSelectorFromString(@"tickAt:");
+      __block double clock = [[V valueForKey:@"tickNow"] doubleValue];
+      void (^tick)(double) = ^(double dt) { clock += dt; ((void (*)(id, SEL, double))objc_msgSend)(V, tickSel, clock); };
+      double (^lv)(int, int, int) = ^(int t, int c, int k) { return [kv(@"meterLevels")[2 * t + c][k] doubleValue]; };
+      X->button(P, XB_TRACK1, true); X->button(P, XB_TRACK1, false);   /* track 1 has the keys */
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");
+      tick(0.05);   /* what gathered before goes */
+      const clap_event_note_t on = {{sizeof on, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, 0, 48, 1.0};
+      one = &on.header;
+      play(4096);
+      tick(0.05);
+      CHECK(lv(0, 0, 0) > 0.05 && lv(0, 1, 0) > 0.05 && lv(0, 0, 1) > 0.01 && lv(0, 0, 1) <= lv(0, 0, 0) && !lv(0, 0, 2), "track 1's meter: peak %g %g, RMS %g, clip %g", lv(0, 0, 0), lv(0, 1, 0), lv(0, 0, 1), lv(0, 0, 2));
+      for (int t = 1; t < 6; ++t) for (int c = 0; c < 2; ++c) CHECK(lv(t, c, 0) < 1e-5 && lv(t, c, 1) < 1e-5, "track %d's meter: %g %g", t + 1, lv(t, c, 0), lv(t, c, 1));
+      int (^colour)(int, int) = ^(int t, int red) {   /* the meter's green (or its clip lamps' red) pixels */
+         NSBitmapImageRep *rep = render(all);
+         const NSRect m = [meters[t] rectValue];
+         int n = 0;
+         for (CGFloat y = m.origin.y + (red ? 2 : 8); y < (red ? m.origin.y + 6 : NSMaxY(m) - 2); y += 1)
+            for (CGFloat x = m.origin.x + 2; x < NSMaxX(m) - 2; x += 1) {
+               int c[3];
+               rgbAt(rep, x + 0.5, y + 0.5, c);
+               n += red ? c[0] > 180 && c[1] < 120 : c[1] > 120 && c[1] > c[2] + 40;
+            }
+         return n;
+      };
+      void (^shot)(const char *) = ^(const char *name) {
+         if (dir) [[render(all) representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[NSString stringWithFormat:@"%s/%s.png", dir, name] atomically:YES];
+      };
+      shot("meters_note");
+      CHECK(colour(0, 0) > 20 && !colour(1, 0) && !colour(0, 1), "the meters drawn: track 1 %d green, track 2 %d, track 1's lamps %d red", colour(0, 0), colour(1, 0), colour(0, 1));
+      const clap_event_note_t off = {{sizeof off, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, 0}, -1, 0, 0, 48, 0};
+      one = &off.header;
+      for (int i = 0; i < 80; ++i) { play(2205); tick(0.05); }   /* four seconds */
+      CHECK(lv(0, 0, 0) < 0.001 && lv(0, 0, 1) < 0.001, "track 1's meter after the note: peak %g, RMS %g", lv(0, 0, 0), lv(0, 0, 1));
+      /* DIST and VOL up, and echoes on top: the track's limiter at full scale lights the clip lamps, a click puts them out */
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      const clap_output_events_t out = {NULL, ev_push};
+      void (^set)(BOOL) = ^(BOOL loud) {
+         for (uint32_t i = 0; i < pp->count(P); ++i) {
+            clap_param_info_t info;
+            if (!pp->get_info(P, i, &info) || (strcmp(info.name, "1 AMP DIST") && strcmp(info.name, "1 AMP VOL") && strcmp(info.name, "1 EFX DSND") && strcmp(info.name, "1 EFX DFB"))) continue;
+            const clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, info.id, NULL, -1, -1, -1, -1, loud ? info.max_value : info.default_value};
+            const clap_input_events_t list = {NULL, one_size, one_get};
+            one = &e.header;
+            pp->flush(P, &list, &out);
+         }
+         one = NULL;
+      };
+      set(YES);
+      one = &on.header;
+      for (int i = 0; i < 40; ++i) { play(2205); tick(0.05); }
+      one = &off.header;
+      play(64);
+      set(NO);
+      CHECK(lv(0, 0, 2) && lv(0, 1, 2) && colour(0, 1) >= 4 && !colour(1, 1), "full scale: clip %g %g, red %d, track 2's %d", lv(0, 0, 2), lv(0, 1, 2), colour(0, 1), colour(1, 1));
+      shot("meters_clip");
+      click(mid([meters[0] rectValue]).x, mid([meters[0] rectValue]).y);
+      CHECK(!lv(0, 0, 2) && !lv(0, 1, 2) && !colour(0, 1), "clicked: clip %g %g, red %d", lv(0, 0, 2), lv(0, 1, 2), colour(0, 1));
+      noneHeld("after the meters");
+      P->deactivate(P);
    }
 
    /* ---- what is drawn ---- */

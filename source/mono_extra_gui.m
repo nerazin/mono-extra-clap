@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_6_0
+#define PanelView MonoExtraPanelView_0_7_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -161,6 +161,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    BOOL _liveSeen, _liveShift, _liveMid, _scrollFlip;
    double _turn[8];         /* where a list knob's disc on the screen is drawn turned to, easing to its place; -1 not yet */
    char _turnOf[8][12];     /* the knob it was */
+   NSRect _meter[6];        /* the tracks' meters (meters:), right of their keys */
+   double _mPeak[6][2], _mPow[6][2], _mAt, _mPowAt, _mHeardAt;
+   BOOL _mClip[6][2];
+   int _mDrawn[6][2][3];
 }
 - (instancetype)initWithPlugin:(const clap_plugin_t *)p;
 - (void)takeKeys;
@@ -230,11 +234,11 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int t = 0; t < 6; ++t) {
       const CGFloat y = 14 + 46 * t;
       char s[12];
-      snprintf(s, sizeof s, "TRACK %d", t + 1);
+      snprintf(s, sizeof s, "T%d", t + 1);
       [self ledL:XL_TRACK1 + t x:1026 y:y + 9 w:10 h:10];
       [self leg:s x:1042 y:y + 8 size:9 align:L_LEFT alpha:1];
       [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:28];
-      [self leg:"MUTE" x:1146 y:y + 9 size:8 align:L_LEFT alpha:0.7];
+      _meter[t] = NSMakeRect(1149, y, 18, 28);   /* where the unit has MUTE: the user's (0.7.0) */
    }
    /* lower band, first row */
    [self key:XB_KIT x:20 y:308 w:56 h:26 above:"KIT/SONG" below:"GLOBAL"];
@@ -295,6 +299,12 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (NSArray *)caps { return [self rects:_cap count:XB_COUNT]; }
 - (NSArray *)dials { return [self rects:_dial count:XN_COUNT + 1]; }
 - (NSArray *)ledRects { return [self rects:_led count:XL_COUNT]; }
+- (NSArray *)meterRects { return [self rects:_meter count:6]; }
+- (NSArray *)meterLevels {   /* each track's left and right as drawn: the peak, the RMS (full scale 1) and the clip lamp */
+   NSMutableArray *a = [NSMutableArray new];
+   for (int t = 0; t < 6; ++t) for (int c = 0; c < 2; ++c) [a addObject:@[@(_mPeak[t][c]), @(sqrt(_mPow[t][c])), @(_mClip[t][c])]];
+   return a;
+}
 - (NSData *)ledStates { return [NSData dataWithBytes:_panel.led length:sizeof _panel.led]; }
 - (NSValue *)lcdRect { return [NSValue valueWithRect:_lcd]; }
 - (NSValue *)aboutRect { return [NSValue valueWithRect:_about]; }
@@ -355,6 +365,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:_dial[n]]) [self drawKnob:n context:g];
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:_cap[b]]) [self drawCap:b];
+   for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
 }
 /* Barely there until the pointer is on them: the version with the commit it was built from, and the size. */
@@ -1059,6 +1070,70 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    else drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
 }
 
+/* ---- the tracks' meters ------------------------------------------------------------------------------------------------ */
+
+static const double kFull = 8388607 / 8388608.0;   /* a track's output is limited to the 24-bit word: a sample there has clipped */
+static double meterPos(double lin) {   /* where a level stands on a meter, 0 bottom to 1 top: -60 dB to 0, wider at the top */
+   if (lin <= 0.001) return 0;
+   const double db = 20 * log10(lin);
+   return db >= 0 ? 1 : pow((db + 60) / 60, 1.5);
+}
+static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange at the top */
+   static CGGradientRef made;
+   if (made) return made;
+   static const unsigned rgb[4] = {0x2fb855, 0x45d35e, 0xe2dc45, 0xff9f2e};
+   CGFloat comp[16], at[4] = {0, meterPos(pow(10, -18 / 20.0)), meterPos(pow(10, -6 / 20.0)), 1};
+   for (int i = 0; i < 4; ++i) for (int k = 0; k < 3; ++k) comp[4 * i + k] = (rgb[i] >> (16 - 8 * k) & 255) / 255.0;
+   for (int i = 0; i < 4; ++i) comp[4 * i + 3] = 1;
+   CGColorSpaceRef s = CGColorSpaceCreateDeviceRGB();
+   made = CGGradientCreateWithColorComponents(s, comp, at, 4);
+   CGColorSpaceRelease(s);
+   return made;
+}
+/* As a DAW's track meter: the peak (faint) jumps up and falls 24 dB a second, the RMS (solid) is the power over about 300 ms (its time constant 0.15 s),
+ * and a sample at full scale lights the clip lamp on top until the meter is clicked. */
+- (void)meters:(double)now {
+   const double dt = _mAt > 0 ? fmax(0, fmin(now - _mAt, 0.5)) : 0;
+   _mAt = now;
+   if (_panel.heard) _mHeardAt = now;
+   const BOOL update = _panel.heard || now - _mHeardAt > 0.3;   /* a new measure, or none for long: the host stopped processing, so silence */
+   const double fall = pow(10, -24 * dt / 20), k = 1 - exp(-fmax(0, fmin(now - _mPowAt, 0.5)) / 0.15);
+   if (update) _mPowAt = now;
+   for (int t = 0; t < 6; ++t) {
+      BOOL redraw = NO;
+      for (int c = 0; c < 2; ++c) {
+         const double p = _panel.peak[t][c], r = _panel.rms[t][c];
+         _mPeak[t][c] = fmax(p, _mPeak[t][c] * fall);
+         if (update) _mPow[t][c] += (r * r - _mPow[t][c]) * k;
+         if (p >= kFull) _mClip[t][c] = YES;
+         const int drawn[3] = {(int)lrint(48 * meterPos(_mPeak[t][c])), (int)lrint(48 * meterPos(sqrt(_mPow[t][c]))), _mClip[t][c]};
+         if (memcmp(drawn, _mDrawn[t][c], sizeof drawn)) { memcpy(_mDrawn[t][c], drawn, sizeof drawn); redraw = YES; }
+      }
+      if (redraw) [self setNeedsDisplayInRect:NSInsetRect(_meter[t], -1, -1)];
+   }
+}
+- (void)drawMeter:(int)t context:(CGContextRef)g {
+   const NSRect r = _meter[t];
+   fillRound(r, 3, C(DARK, 1));
+   strokeRound(r, 3, 1, C(CAP_EDGE, 0.8));
+   const CGFloat bw = (r.size.width - 6) / 2, top = r.origin.y + 7, h = r.size.height - 9, bottom = top + h;
+   for (int c = 0; c < 2; ++c) {
+      const CGFloat x = r.origin.x + 2 + c * (bw + 2);
+      fillRound(NSMakeRect(x, r.origin.y + 2, bw, 4), 1, C(_mClip[t][c] ? LED_RED : LED_OFF, 1));   /* the clip lamp */
+      fillRound(NSMakeRect(x, top, bw, h), 1, C(0x1f2228, 1));   /* the trough */
+      const CGFloat pk = h * meterPos(_mPeak[t][c]), rm = fmin(pk, h * meterPos(sqrt(_mPow[t][c])));
+      for (int k = 0; k < 2; ++k) {   /* the peak, then the RMS over it */
+         const CGFloat l = k ? rm : pk;
+         if (l < 0.25) continue;
+         CGContextSaveGState(g);
+         CGContextClipToRect(g, NSMakeRect(x, bottom - l, bw, l));
+         CGContextSetAlpha(g, k ? 1 : 0.42);
+         CGContextDrawLinearGradient(g, meterGradient(), CGPointMake(x, bottom), CGPointMake(x, top), 0);
+         CGContextRestoreGState(g);
+      }
+   }
+}
+
 /* ---- the refresh ------------------------------------------------------------------------------------------------------- */
 
 - (void)tick:(id)sender { (void)sender; [self tickAt:CACurrentMediaTime()]; }
@@ -1082,6 +1157,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }
    _prev = _panel;
+   [self meters:now];
    [self turnDiscs];
    for (int b = 0; b < XB_COUNT; ++b) {
       const uint8_t d = (uint8_t)(xk_down(&_xk, b) != 0);
@@ -1208,6 +1284,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    const NSPoint p = [self pointOf:e];
    if (_mouseBtn >= 0 || _dragKnob >= 0) return;
    if (NSPointInRect(p, _about)) { [self openMenu]; return; }   /* the editor may be gone */
+   for (int t = 0; t < 6; ++t)
+      if (NSPointInRect(p, _meter[t])) { _mClip[t][0] = _mClip[t][1] = NO; [self setNeedsDisplayInRect:_meter[t]]; return; }   /* its clip lamps go out */
    const int b = [self capAt:p];
    if (b >= 0) {
       XkOut o = {0};

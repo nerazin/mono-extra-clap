@@ -97,6 +97,9 @@ typedef struct {
    uint8_t scale[2][UI_PATTERNS];     /* each pattern's length and speed as last given to them, 0xff not yet */
    _Atomic uint8_t pat_told;          /* which of the three a track's own moved: the host is told SUPER's new value */
    _Atomic bool stale;                /* the tracks' own were moved here: the host reads the values again */
+   _Atomic uint32_t meter_peak[SU_TRACKS][2];   /* Mono Extra: each track's output since the editor last looked: its largest sample, */
+   _Atomic uint64_t meter_sq[SU_TRACKS][2];     /* the sum of its samples' squares (each >> 8), */
+   _Atomic uint64_t meter_n;                    /* over so many samples (mx_meters) */
    _Atomic bool pat_fresh;            /* a state was loaded: SUPER's pattern and track 1's lengths are the ones to give */
    _Atomic bool scale_fresh;          /* a pattern was received or pasted: its lengths as the tracks have them are the ones to keep */
    _Atomic bool scene_fresh;          /* and the playing pattern's settings the ones to show */
@@ -862,6 +865,17 @@ static void su_block(Super *u) {
    w[0][39] = u->six.a.track[MK_TRACKS - 1]->pitch;
    w[MK_TRACKS][39] = u->six.b.track[MK_TRACKS - 1]->pitch;
    m6_block(&u->six, (const int32_t (*)[MT_WORDS])w, u->adc, bus);
+   if (u->extra) {   /* Mono Extra: each track's level, for the editor's meters, until mx_ui_panel takes it */
+      for (int t = 0; t < SU_TRACKS; ++t)
+         for (int c = 0; c < 2; ++c) {
+            const MonoKernel *k = t < MK_TRACKS ? &u->six.b : &u->six.a;
+            const uint32_t pk = (uint32_t)k->peak[t % MK_TRACKS][c];
+            uint32_t was = atomic_load_explicit(&u->meter_peak[t][c], memory_order_relaxed);
+            while (pk > was && !atomic_compare_exchange_weak_explicit(&u->meter_peak[t][c], &was, pk, memory_order_relaxed, memory_order_relaxed)) {}
+            atomic_fetch_add_explicit(&u->meter_sq[t][c], k->sq[t % MK_TRACKS][c], memory_order_relaxed);
+         }
+      atomic_fetch_add_explicit(&u->meter_n, MT_FRAMES, memory_order_relaxed);
+   }
 #ifdef MT_CHECK
    if (mt_super_hook) mt_super_hook((const int32_t (*)[MT_WORDS])w, u->adc, (const int32_t (*)[MK_BUS])bus);
 #endif
@@ -1883,6 +1897,8 @@ static const clap_plugin_t *su_new(const clap_host_t *host) {
    for (int k = 0; k < SU_PARAMS; ++k) atomic_init(&u->value[k], to_bits(su_def(k)));
    atomic_init(&u->changed, false);
    atomic_init(&u->stale, false);
+   for (int t = 0; t < SU_TRACKS; ++t) for (int c = 0; c < 2; ++c) { atomic_init(&u->meter_peak[t][c], 0); atomic_init(&u->meter_sq[t][c], 0); }
+   atomic_init(&u->meter_n, 0);
    atomic_init(&u->pat_fresh, false);
    atomic_init(&u->scale_fresh, false);
    atomic_init(&u->scene_fresh, false);

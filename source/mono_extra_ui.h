@@ -692,4 +692,17 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
       out->knob[XN_DATA_A + k] = (int8_t)(x->page == MS_PAGE ? *ms_byte(x, x->track, k) & 127 : hidden(s->machine, id) ? -1 : lrint(value(s, id) * 127.0 / hi_of(id)));
    }
    out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
+   /* each track's level since the last call (mono_track_super.h's su_block) */
+   Super *su = mx_su(x);
+   const uint64_t heard = atomic_exchange_explicit(&su->meter_n, 0, memory_order_relaxed);
+   const bool fresh = heard && heard <= 22050;   /* else gathered while no editor looked */
+   for (int t = 0; t < SU_TRACKS; ++t)
+      for (int c = 0; c < 2; ++c) {
+         const uint32_t pk = atomic_exchange_explicit(&su->meter_peak[t][c], 0, memory_order_relaxed);
+         const uint64_t sq = atomic_exchange_explicit(&su->meter_sq[t][c], 0, memory_order_relaxed);
+         if (!fresh) continue;
+         out->peak[t][c] = (float)(pk / 8388608.0);
+         out->rms[t][c] = (float)(sqrt((double)sq / (double)heard) / 32768.0);   /* the squares were of the samples >> 8 */
+      }
+   out->heard = fresh ? (uint32_t)heard : 0;
 }

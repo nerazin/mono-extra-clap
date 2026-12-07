@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.6.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.7.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -60,7 +60,9 @@ host read every parameter's text again at each click. 0.5.0: a click on a
 knob removes its lock from the held trig's step. 0.6.0: Esc closes the
 editor, the keys' letters are larger, a new instance starts at 120.0 BPM with
 every track at LEVEL 127, the boxes under the tempo count the beats, and the
-step playing shows while recording. Read "Differences from the hardware" and
+step playing shows while recording. 0.7.0 puts a level meter beside each
+track's key, where the unit prints MUTE, and names the tracks T1-T6. Read
+"Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
 ## Controls
@@ -93,6 +95,16 @@ Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
 | SCALE, TRIG SELECT, TEMPO | `N`, `M`, `\` |
 | Data pages SYN AMP FILT EFX LFO1 LFO2 LFO3 | `A` `S` `D` `F` `G` `H` `;` |
 | DATA PAGE previous, next | `[`, `]` |
+
+Beside each TRACK key, as tall as the key, is that track's level meter, left
+and right, much as a DAW's track meter: the solid bar is the RMS (the power
+over about 300 ms), the faint one above it the peak, which falls 24 dB a
+second; the scale runs from -60 dB to full scale, green, then yellow from
+-6 dB. A track's output is limited to full scale by the DSP (after LEVEL, so
+it counts the echoes of its delay too); a sample there lights the red lamp on
+top of the meter, which stays lit until the meter is clicked. The meters show
+each track's own output, before the mix buses and MASTER VOLUME, and move
+only while the editor is open.
 
 Esc lets go of every key held, and with none held closes the editor, as in
 Mono Track; the editor losing the focus lets go of them too. Each key's
@@ -282,6 +294,8 @@ Different by design:
   playing. While GRID or STEP RECORDING shows the trigs and the sequencer
   plays, the TRIG key of the step playing has a white LED; the unit shows no
   playhead there.
+- The level meters beside the TRACK keys are the plug-in's own; the unit
+  prints MUTE there (FUNCTION + a TRACK key mutes it, as on the unit).
 
 - A new GLOBAL slot has TEMPO SYNC at EXT MIDI CLK and TRANSPORT at ACCEPT,
   where the unit's default is INTERNAL and IGNORE.
@@ -560,8 +574,10 @@ if it is installed. The editor tests need the window server.
 - `tests/keys_test.c` checks the keyboard map, `tests/font_test.c` the LCD's
   fonts and drawing, `tests/panel_test.m` the panel view with real AppKit
   events and its menu (the sizes, the default size, precise values hidden and
-  shown, a SysEx file, the kit memory by number), and that the screen is
-  listed and painted.
+  shown, a SysEx file, the kit memory by number), that the screen is listed
+  and painted, and the level meters (a note on track 1 moves only its meter,
+  which falls back in silence; full scale lights its clip lamps, a click puts
+  them out).
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)
