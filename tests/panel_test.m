@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "../source/mono_extra_panel.h"
+#include <clap/ext/draft/undo.h>
 #include "../source/mono_extra_keys.h"
 #include "../source/mono_six_sysex.h"   /* to make a dump */
 #include <objc/message.h>
@@ -20,7 +21,31 @@ static void host_cb(const clap_host_t *h) { (void)h; }
 static uint32_t askedW, askedH;   /* the size the editor last asked the host for */
 static bool host_resize(const clap_host_t *h, uint32_t w, uint32_t hh) { (void)h; askedW = w; askedH = hh; return true; }
 static const clap_host_gui_t host_gui = {NULL, host_resize, NULL, NULL, NULL};
-static const void *host_ext(const clap_host_t *h, const char *id) { (void)h; return !strcmp(id, CLAP_EXT_GUI) ? &host_gui : NULL; }
+/* what the plug-in tells the host: text rescans, gestures and values (from params flush), undo steps */
+static int rescans, begins, ends, values, undoBegins, undoMade, undoCancels;
+static void h_rescan(const clap_host_t *h, clap_param_rescan_flags f) { (void)h; rescans += (f & CLAP_PARAM_RESCAN_TEXT) != 0; }
+static void h_clear(const clap_host_t *h, clap_id id, clap_param_clear_flags f) { (void)h; (void)id; (void)f; }
+static const clap_host_params_t host_params = {h_rescan, h_clear, host_cb};
+static void u_begin(const clap_host_t *h) { (void)h; ++undoBegins; }
+static void u_cancel(const clap_host_t *h) { (void)h; ++undoCancels; }
+static void u_made(const clap_host_t *h, const char *name, const void *d, size_t n, bool redo) { (void)h; (void)name; (void)d; (void)n; (void)redo; ++undoMade; }
+static const clap_host_undo_t host_undo = {.begin_change = u_begin, .cancel_change = u_cancel, .change_made = u_made};
+static const void *host_ext(const clap_host_t *h, const char *id) {
+   (void)h;
+   return !strcmp(id, CLAP_EXT_GUI) ? (const void *)&host_gui : !strcmp(id, CLAP_EXT_PARAMS) ? (const void *)&host_params : !strcmp(id, CLAP_EXT_UNDO) ? (const void *)&host_undo : NULL;
+}
+static bool ev_push(const clap_output_events_t *o, const clap_event_header_t *e) {
+   (void)o;
+   begins += e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
+   ends += e->type == CLAP_EVENT_PARAM_GESTURE_END;
+   values += e->type == CLAP_EVENT_PARAM_VALUE;
+   return true;
+}
+static uint32_t in_size(const clap_input_events_t *l) { (void)l; return 0; }
+static const clap_event_header_t *in_get(const clap_input_events_t *l, uint32_t i) { (void)l; (void)i; return NULL; }
+static const clap_event_header_t *one;   /* an input list of this one event */
+static uint32_t one_size(const clap_input_events_t *l) { (void)l; return one != NULL; }
+static const clap_event_header_t *one_get(const clap_input_events_t *l, uint32_t i) { (void)l; (void)i; return one; }
 static const clap_host_t host = {CLAP_VERSION_INIT, NULL, "panel_test", "", "", "1", host_ext, host_cb, host_cb, host_cb};
 
 static BOOL keyed = YES;
@@ -156,7 +181,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_4_2"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_4_3"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -341,6 +366,65 @@ int main(int argc, char **argv) {
       CHECK(X->turns(P, n) - t == 3, "scrolling over knob %d's name turned it", n);
    }
    noneHeld("after the knobs");
+   {   /* a knob held in the editor is one step of the host's undo, and a click that changes nothing tells it nothing (0.4.3) */
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      const clap_input_events_t in = {NULL, in_size, in_get};
+      const clap_output_events_t out = {NULL, ev_push};
+      static XPanel pn;
+      const NSPoint c = mid(dialOf(XN_DATA_A));
+      X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);   /* AMP: A is ATK */
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.has_main && pn.g.main.page == 1 && pn.g.cell[0].value < 9000, "AMP's ATK: page %d, %d", pn.g.main.page, pn.g.cell[0].value);
+      pp->flush(P, &in, &out);
+      begins = ends = values = 0;
+      mouse(NSEventTypeLeftMouseDown, c.x, c.y);
+      for (int i = 1; i <= 6; ++i) { mouse(NSEventTypeLeftMouseDragged, c.x, c.y - 5 * i); pp->flush(P, &in, &out); }
+      CHECK(begins == 1 && !ends && values == 6, "a drag held: %d begins, %d ends, %d values", begins, ends, values);
+      mouse(NSEventTypeLeftMouseUp, c.x, c.y - 30);
+      pp->flush(P, &in, &out);
+      CHECK(begins == 1 && ends == 1, "a drag let go: %d begins, %d ends", begins, ends);
+      begins = ends = 0;
+      natural = NO;
+      scroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
+      scroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
+      CHECK(begins == 1 && !ends, "a scroll: %d begins, %d ends", begins, ends);
+      ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1);   /* a second later on its clock */
+      pp->flush(P, &in, &out);
+      CHECK(begins == 1 && ends == 1, "a scroll at rest: %d begins, %d ends", begins, ends);
+      /* a lock dragged: one change */
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);   /* GRID RECORDING */
+      X->button(P, XB_TRIG1, true);
+      undoBegins = undoMade = undoCancels = 0;
+      drag(c.x, c.y, -30);
+      X->button(P, XB_TRIG1, false);
+      CHECK(undoBegins == 1 && undoMade == 1 && !undoCancels, "a lock dragged: %d begins, %d made, %d cancelled", undoBegins, undoMade, undoCancels);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);
+      /* LFO1's PAGE: DEST's texts are read again only when PAGE moves, an entry every four clicks */
+      X->button(P, XB_PAGE_SYN + 4, true); X->button(P, XB_PAGE_SYN + 4, false);
+      P->on_main_thread(P);
+      rescans = begins = ends = 0;
+      for (int i = 0; i < 3; ++i) { const int t = X->turns(P, XN_DATA_A); drag(c.x, c.y, -3); P->on_main_thread(P); pp->flush(P, &in, &out); CHECK(X->turns(P, XN_DATA_A) == t + 1, "PAGE's click %d: %+d", i, X->turns(P, XN_DATA_A) - t); }
+      CHECK(!rescans && !begins, "three clicks of PAGE: %d text rescans, %d gestures", rescans, begins);
+      drag(c.x, c.y, -3); P->on_main_thread(P);
+      drag(c.x, c.y, -12); P->on_main_thread(P);
+      CHECK(rescans >= 1 && rescans <= 2, "PAGE an entry up, then down: %d text rescans", rescans);
+      /* and from the host: PAGE set to what it is makes no rescan, set anew one */
+      clap_id page = CLAP_INVALID_ID;
+      for (uint32_t i = 0; i < pp->count(P); ++i) { clap_param_info_t info; if (pp->get_info(P, i, &info) && !strcmp(info.name, "1 LFO1 PAGE")) page = info.id; }
+      double v = -1;
+      CHECK(page != CLAP_INVALID_ID && pp->get_value(P, page, &v), "no 1 LFO1 PAGE");
+      for (int k = 0; k < 2; ++k) {
+         const clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, page, NULL, -1, -1, -1, -1, k ? (v < 8 ? v + 1 : v - 1) : v};
+         const clap_input_events_t list = {NULL, one_size, one_get};
+         one = &e.header;
+         rescans = 0;
+         pp->flush(P, &list, &out);
+         P->on_main_thread(P);
+         CHECK(rescans == k, "the host set PAGE %s: %d text rescans", k ? "anew" : "to what it was", rescans);
+      }
+      one = NULL;
+      noneHeld("after the undo steps");
+   }
 
    /* ---- what is drawn ---- */
    for (int b = 0; b < XB_COUNT; ++b) {

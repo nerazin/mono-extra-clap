@@ -13,13 +13,14 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_4_2
+#define PanelView MonoExtraPanelView_0_4_3
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
 
 static const double kClick = 3;          /* points of a drag that make a click of a knob */
 static const double kScrollClick = 8;    /* points of scroll that make one */
+static const double kScrollRest = 0.3;   /* a scroll idle this long has let go of its knob: its turns were one undo step */
 static const double kGrab = 16;          /* points from a window's edges: near two of them AppKit drags the corner (macOS 27) */
 static const double kResizePause = 0.5;  /* seconds after which a resize has settled */
 static const double kRedrawPause = 0.1;  /* seconds until a text left out is tried again */
@@ -148,6 +149,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    uint8_t _shown[XB_COUNT];   /* what was drawn as held */
    int _mouseBtn, _dragKnob, _scrollKnob;
    double _lastY, _acc, _scrollAcc;
+   BOOL _scrollHeld;        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
+   double _scrollUntil, _tickNow;
    id _refresh;
    double _redrawAt, _resizedAt;
    /* a window dragged by its edge (Bitwig): see holdEdges */
@@ -965,9 +968,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
          continue;
       }
       gauge(g, mid, 5 * S, c->value / 12700.0, c->bipolar, C(TRACK, 1), hue, C(VALUE, 1), 2.4);
-      if (c->shown || lock) sayFit(str(c->number), S * 3.2, NSFontWeightBold, C(VALUE, 1), cx, midY, 7.4);
+      sayFit(str(c->number), S * 3.2, NSFontWeightBold, C(VALUE, 1), cx, midY, 7.4);   /* the unit's value, always in the dial */
       if (c->precise[0]) sayFit(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), cx, lineY, kTileW - 1.2);
-      else if (!c->shown && !lock) sayFit(str(c->number), S * 2.8, NSFontWeightMedium, C(SOFT, 0.9), cx, lineY, kTileW - 1.2);
    }
 }
 
@@ -1053,6 +1055,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
 
 - (void)tick:(id)sender { (void)sender; [self tickAt:CACurrentMediaTime()]; }
 - (void)tickAt:(double)now {   /* a test's own clock */
+   _tickNow = now;
+   if (_scrollHeld && now > _scrollUntil) [self scrollRests];
    if (_resizedAt && now > _resizedAt + kResizePause) [self sizeSettled];
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
@@ -1119,6 +1123,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    XkOut o = {0};
    xk_release_all(&_xk, &o);
    _mouseBtn = -1;
+   if (_dragKnob >= 0) mx_ui_touch(_p, false);
+   [self scrollRests];
    _dragKnob = _scrollKnob = -1;
    [self applyOut:&o];
 }
@@ -1182,6 +1188,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    _dragKnob = [self dialAt:p];
    _lastY = p.y;
    _acc = 0;
+   if (_dragKnob >= 0) { [self scrollRests]; mx_ui_touch(_p, true); }   /* held until the button is let go: one undo step */
 }
 - (void)mouseDragged:(NSEvent *)e {
    if (_dragKnob < 0) return;
@@ -1201,6 +1208,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       _mouseBtn = -1;
       [self applyOut:&o];
    }
+   if (_dragKnob >= 0) mx_ui_touch(_p, false);
    _dragKnob = -1;
 }
 /* How far the fingers or the wheel went, up positive: macOS inverts it for natural scrolling, which a knob does not follow.
@@ -1215,13 +1223,16 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    if (_dragKnob >= 0 || px == 0) return;
    const int n = [self dialAt:[self pointOf:e]];
    if (n < 0) return;
-   if (n != _scrollKnob || e.phase == NSEventPhaseBegan) { _scrollKnob = n; _scrollAcc = 0; }
+   if (n != _scrollKnob || e.phase == NSEventPhaseBegan) { [self scrollRests]; _scrollKnob = n; _scrollAcc = 0; }
    _scrollAcc += px / kScrollClick;
+   if (_scrollHeld) _scrollUntil = _tickNow + kScrollRest;   /* still turning */
    const int clicks = (int)_scrollAcc;
    if (!clicks) return;
    _scrollAcc -= clicks;
+   if (!_scrollHeld) { _scrollHeld = YES; _scrollUntil = _tickNow + kScrollRest; mx_ui_touch(_p, true); }
    mx_ui_turn(_p, n, clicks);
 }
+- (void)scrollRests { if (_scrollHeld) { _scrollHeld = NO; mx_ui_touch(_p, false); } }
 
 /* ---- the menu ---------------------------------------------------------------------------------------------------------- */
 

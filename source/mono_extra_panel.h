@@ -25,6 +25,7 @@ void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks);      /* XN_.. tur
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out);  /* what the panel shows at the editor's clock `now` (seconds, any origin): call at every tick */
 bool mx_ui_held(const clap_plugin_t *p, int button);                /* the unit has it down */
 int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the clicks a knob was turned by, in all (a test's) */
+void mx_ui_touch(const clap_plugin_t *p, bool held);                /* a knob is held (a drag, a scroll until it rests): its turns until it is let go are one undo step */
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
 bool mx_ui_close(const clap_plugin_t *p);                           /* asks the host to close the editor; false if it won't */
@@ -55,6 +56,7 @@ typedef struct {
       or -1 where there is nothing of the plug-in's. For the lab's comparison with the unit. */
    void (*memory)(const clap_plugin_t *p, uint32_t address, uint32_t n, int16_t *out);
    void (*sysex)(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);   /* mx_ui_sysex_import */
+   void (*touch)(const clap_plugin_t *p, bool held);                                      /* mx_ui_touch */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

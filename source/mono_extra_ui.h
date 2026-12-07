@@ -8,7 +8,16 @@
 static Super *mx_su(const Extra *x) { return x->p->plugin_data; }
 static Plugin *mx_tr(const Extra *x, int t) { return mx_su(x)->track[t]; }
 static double mx_get(const Extra *x, int t, int id) { return value(mx_tr(x, t), id); }
-static void mx_put(Extra *x, int t, int id, double v) { mt_ui_set(&mx_tr(x, t)->plugin, id, v); }
+static void mx_put(Extra *x, int t, int id, double v) {
+   const clap_plugin_t *p = &mx_tr(x, t)->plugin;
+   if (x->touching) {   /* a held knob's first move of a parameter opens its gesture; the release closes it (mx_ui_touch) */
+      const uint16_t what = (uint16_t)(256 * t + id);
+      int i = 0;
+      while (i < x->touch_n && x->touch_id[i] != what) ++i;
+      if (i == x->touch_n && i < (int)(sizeof x->touch_id / sizeof *x->touch_id)) { x->touch_id[x->touch_n++] = what; mt_ui_begin(p, id); }
+   }
+   mt_ui_set(p, id, v);
+}
 static int mx_own(const Extra *x, int k) { return (int)lrint(su_value(mx_su(x), k)); }
 static void mx_told(Super *u) {   /* a parameter of SUPER's own moved here: the host reads the values again */
    atomic_store(&u->stale, true);
@@ -302,8 +311,8 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    const int at = x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
    if (at >= 0) { gr_turn(x, k, clicks, at); return; }   /* a held trig, or the step being entered: its lock */
    if (hidden(mx_tr(x, t)->machine, id)) return;
-   const int was = (int)lrint(mx_get(x, t, id));
-   mx_put(x, t, id, mx_turned(x, k, t, id, was, clicks, false));
+   const int was = (int)lrint(mx_get(x, t, id)), to = mx_turned(x, k, t, id, was, clicks, false);
+   if (to != mx_get(x, t, id)) mx_put(x, t, id, to);   /* a click short of a list's next entry tells the host nothing */
    if (mx_lfo_list(id))   /* the kit has the knob's place, as the unit writes it: its entry's middle, from the first click */
       mx_su(x)->kit_now[XK_PAGES + XK_PER * t + id] = (uint8_t)mx_list_mid((int)lrint(mx_get(x, t, id)), mx_lfo_list(id));
    if ((int)lrint(mx_get(x, t, id)) != was) mx_cc_out(x, t, id);
@@ -335,6 +344,15 @@ void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    const int w = mx_top(x);
    if (w && mx_win[w].turn && mx_win[w].turn(x, knob, clicks)) return;
    mx_main_turn(x, knob, clicks);
+}
+void mx_ui_touch(const clap_plugin_t *p, bool held) {
+   Extra *x = mx_of(p);
+   x->touching = held;
+   if (held) return;
+   for (int i = 0; i < x->touch_n; ++i) mt_ui_end(&mx_tr(x, x->touch_id[i] >> 8)->plugin, x->touch_id[i] & 255);
+   for (int t = 0; t < SU_TRACKS; ++t) if (x->touch_pattern >> t & 1) mt_ui_change_end(&mx_tr(x, t)->plugin);
+   x->touch_n = 0;
+   x->touch_pattern = 0;
 }
 bool mx_ui_held(const clap_plugin_t *p, int b) { return b >= 0 && b < XB_COUNT && mx_of(p)->down[b]; }
 int mx_ui_turns(const clap_plugin_t *p, int knob) { return knob >= 0 && knob <= XN_MASTER ? mx_of(p)->turns[knob] : 0; }

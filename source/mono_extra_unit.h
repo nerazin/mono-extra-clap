@@ -13,6 +13,10 @@
 #ifdef MT_CHECK   /* the lab's build has no editor's side: what the front end asks of it is a value set, or nothing */
 void mt_ui_set(const clap_plugin_t *p, int id, double value) { set_value(p->plugin_data, id, value); }
 void mt_ui_pattern_changed(const clap_plugin_t *p, const char *what) { (void)p; (void)what; }
+void mt_ui_begin(const clap_plugin_t *p, int id) { (void)p; (void)id; }
+void mt_ui_end(const clap_plugin_t *p, int id) { (void)p; (void)id; }
+void mt_ui_change_begin(const clap_plugin_t *p) { (void)p; }
+void mt_ui_change_end(const clap_plugin_t *p) { (void)p; }
 void mt_ui_rec(const clap_plugin_t *p, bool on) { (void)p; (void)on; }
 void mt_ui_rec_turn(const clap_plugin_t *p, int id, double value) { (void)p; (void)id; (void)value; }
 void mt_ui_set_length(const clap_plugin_t *p, int length) { (void)p; (void)length; }
@@ -59,6 +63,10 @@ typedef struct Extra {
    int8_t knob_acc[8];                /* a DATA ENTRY knob's clicks toward a list's next entry: the unit keeps them by knob, */
    double knob_at[8];                 /* for half a second after its last click, */
    int16_t knob_for[8];               /* for one thing turned (track x 256 + parameter, + 0x4000 a lock), until mx_knobs_fresh */
+   bool touching;                     /* a knob held in the editor (mx_ui_touch): what it moves is one undo step */
+   int touch_n;                       /* the parameters whose gesture it holds open, track x 256 + parameter */
+   uint16_t touch_id[32];
+   uint8_t touch_pattern;             /* the tracks whose pattern edit it holds open (mt_ui_change_begin) */
    double shown_until[8];             /* how long each DATA ENTRY knob's value is written under its dial */
    int8_t trig_key[16], trig_track[16];   /* the note each held TRIG key plays and on which track, -1 none */
    /* GRID RECORDING (mono_extra_grid.h) */
@@ -233,6 +241,7 @@ static void mx_gui_destroy_(const clap_plugin_t *p) {
    x->hidden = false;
    gr_let_go(x);
    for (int b = 0; b < XB_COUNT; ++b) mx_ui_button(p, b, false);   /* nobody is left to let go of them */
+   mx_ui_touch(p, false);
 }
 static bool mx_gui_get_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { const Extra *x = mx_of(p); *w = x->gui_w; *h = x->gui_h; return x->gui_w > 0; }
 static bool mx_gui_hints(const clap_plugin_t *p, clap_gui_resize_hints_t *r) {
@@ -685,7 +694,7 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       }
    }
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 

@@ -17,7 +17,13 @@ static MtPattern *gr_pat(const Extra *x) {
    return q;
 }
 static void gr_changed(Extra *x, const char *what) {
-   if (x->midi) su_state_changed(mx_su(x), what); else mt_ui_pattern_changed(&mx_tr(x, x->track)->plugin, what);
+   if (x->midi) { su_state_changed(mx_su(x), what); return; }
+   const clap_plugin_t *p = &mx_tr(x, x->track)->plugin;
+   if (x->touching && !(x->touch_pattern >> x->track & 1)) {   /* a held knob's locks: one undo step, ended by its release */
+      x->touch_pattern |= (uint8_t)(1u << x->track);
+      mt_ui_change_begin(p);
+   }
+   mt_ui_pattern_changed(p, what);
 }
 static void gr_masks(MtPattern *q, int s, unsigned bits, bool on) {
    static const unsigned bit[UI_MASKS] = {GR_AMP, GR_FILT, GR_LFO, GR_OFF, GR_NONE};
@@ -277,11 +283,12 @@ static void gr_turn(Extra *x, int k, int clicks, int s) {
    if (hidden(p->machine, id)) return;
    const int was = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed);
    const int v = mx_turned(x, k, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks, true);   /* a list's lock is taken to turn as the list does */
+   const bool same = v == was && (pat_bits(q, s) & GR_ANY);   /* a click short of a list's next entry */
    x->drop = 0;   /* the held trigs stay (0x21a326) */
    if (!gr_lock(x, id, s, v)) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
    if (!(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);
    x->shown_until[k] = x->now + 3.0;
-   gr_changed(x, "Lock");
+   if (!same) gr_changed(x, "Lock");
 }
 /* The TRIG LEDs in GRID RECORDING (0x21a8c4): green for any trig, yellow for a NOTE OFF, red where the trigs TRIG
  * SELECT shows are all there. A step with locks flashes fast. */
