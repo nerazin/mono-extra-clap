@@ -694,7 +694,7 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       }
    }
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 

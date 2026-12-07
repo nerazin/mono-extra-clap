@@ -345,6 +345,23 @@ void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    if (w && mx_win[w].turn && mx_win[w].turn(x, knob, clicks)) return;
    mx_main_turn(x, knob, clicks);
 }
+/* A click on a DATA ENTRY knob in the editor, the plug-in's own (the unit's knobs have no push): the lock of what it turns
+   goes from the step it would lock, the held trig's or the step being entered. The trig stays, as after a turn. */
+void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
+   Extra *x = mx_of(p);
+   const int k = knob - XN_DATA_A, midi = x->page == MS_PAGE;
+   if (k < 0 || k > 7 || mx_top(x)) return;
+   const int at = x->held_step >= 0 ? x->held_step : !midi && (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
+   const int id = midi ? k : mx_param(x->page, k);
+   if (at < 0 || (!midi && hidden(mx_tr(x, x->track)->machine, id))) return;
+   MtPattern *q = gr_pat(x);
+   if (atomic_load_explicit(&q->lock[at][id], memory_order_relaxed) < 0) return;
+   atomic_store_explicit(&q->lock[at][id], -1, memory_order_relaxed);
+   x->knob_acc[k] = 0;
+   x->drop = 0;
+   x->shown_until[k] = x->now + 3.0;
+   gr_changed(x, "Clear Lock");
+}
 void mx_ui_touch(const clap_plugin_t *p, bool held) {
    Extra *x = mx_of(p);
    x->touching = held;

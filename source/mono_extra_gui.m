@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_4_3
+#define PanelView MonoExtraPanelView_0_5_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -149,6 +149,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    uint8_t _shown[XB_COUNT];   /* what was drawn as held */
    int _mouseBtn, _dragKnob, _scrollKnob;
    double _lastY, _acc, _scrollAcc;
+   BOOL _dragTurned;        /* the knob pressed has turned: its release is no click */
    BOOL _scrollHeld;        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
    double _scrollUntil, _tickNow;
    id _refresh;
@@ -1188,6 +1189,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    _dragKnob = [self dialAt:p];
    _lastY = p.y;
    _acc = 0;
+   _dragTurned = NO;
    if (_dragKnob >= 0) { [self scrollRests]; mx_ui_touch(_p, true); }   /* held until the button is let go: one undo step */
 }
 - (void)mouseDragged:(NSEvent *)e {
@@ -1198,6 +1200,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    const int clicks = (int)(_acc / kClick);
    if (!clicks) return;
    _acc -= clicks * kClick;
+   _dragTurned = YES;
    mx_ui_turn(_p, _dragKnob, clicks);
 }
 - (void)mouseUp:(NSEvent *)e {
@@ -1208,6 +1211,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       _mouseBtn = -1;
       [self applyOut:&o];
    }
+   if (_dragKnob >= 0 && !_dragTurned) mx_ui_knob_click(_p, _dragKnob);   /* a click: the held step's lock of it goes */
    if (_dragKnob >= 0) mx_ui_touch(_p, false);
    _dragKnob = -1;
 }

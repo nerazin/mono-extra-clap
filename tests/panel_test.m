@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_4_3"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_5_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -424,6 +424,44 @@ int main(int argc, char **argv) {
       }
       one = NULL;
       noneHeld("after the undo steps");
+   }
+   {   /* a click on a knob's dial, with a trig held, takes that parameter's lock off the step; the trig stays (0.5.0) */
+      static XPanel pn;
+      const NSPoint a = mid(dialOf(XN_DATA_A)), b = mid(dialOf(XN_DATA_A + 1));
+      X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);   /* AMP: ATK, HOLD */
+      X->panel(P, 0, &pn);
+      const int atk = pn.g.cell[0].value;
+      click(a.x, a.y);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].value == atk && !pn.g.cell[0].locked, "a click with no trig held: %d, was %d", pn.g.cell[0].value, atk);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);   /* GRID RECORDING */
+      X->button(P, XB_TRIG1 + 2, true);
+      drag(a.x, a.y, -30); drag(b.x, b.y, -30);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].locked && pn.g.cell[1].locked, "ATK and HOLD locked on step 3: %d %d", pn.g.cell[0].locked, pn.g.cell[1].locked);
+      undoBegins = undoMade = undoCancels = 0;
+      click(a.x, a.y);
+      X->panel(P, 0, &pn);
+      CHECK(!pn.g.cell[0].locked && pn.g.cell[0].value == atk && pn.g.cell[1].locked, "ATK's lock clicked off: %d (%d, was %d), HOLD %d", pn.g.cell[0].locked, pn.g.cell[0].value, atk, pn.g.cell[1].locked);
+      CHECK(undoBegins == 1 && undoMade == 1 && !undoCancels, "the click: %d begins, %d undo steps, %d cancelled", undoBegins, undoMade, undoCancels);
+      click(a.x, a.y);
+      CHECK(undoMade == 1, "a click on a knob with no lock made %d undo steps", undoMade);
+      mouse(NSEventTypeLeftMouseDown, a.x, a.y); mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 6); mouse(NSEventTypeLeftMouseDragged, a.x, a.y); mouse(NSEventTypeLeftMouseUp, a.x, a.y); pump();
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].locked, "a drag back to where it began is a turn: its lock stays");
+      click(a.x, a.y);
+      const NSPoint d = mid(dialOf(XN_DATA_A + 2));
+      drag(d.x, d.y, -30);   /* DEC too */
+      X->button(P, XB_TRIG1 + 2, false);
+      X->button(P, XB_TRIG1 + 2, true);   /* a trig that is there goes at its release, unless a knob is turned or clicked */
+      click(b.x, b.y);
+      X->button(P, XB_TRIG1 + 2, false);
+      X->button(P, XB_TRIG1 + 2, true);   /* the trig stayed, or its last lock would be gone with it */
+      X->panel(P, 0, &pn);
+      CHECK(!pn.g.cell[0].locked && !pn.g.cell[1].locked && pn.g.cell[2].locked, "step 3 again: ATK %d, HOLD %d, DEC %d", pn.g.cell[0].locked, pn.g.cell[1].locked, pn.g.cell[2].locked);
+      X->button(P, XB_TRIG1 + 2, false);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);
+      noneHeld("after the lock clicks");
    }
 
    /* ---- what is drawn ---- */

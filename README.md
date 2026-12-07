@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.4.3. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.5.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -56,7 +56,8 @@ knobs (PAGE, DEST, TRIG, WAVE, MULT) as the unit does, an entry every four
 clicks, and lets a list knob's clicks toward its next entry go as the unit
 does. 0.4.3 makes a knob's turn one undo step in the host, keeps the unit's
 value in the middle of every dial, and stops PAGE and MULT from making the
-host read every parameter's text again at each click. Read "Differences from the hardware" and "Accuracy" before relying on a
+host read every parameter's text again at each click. 0.5.0: a click on a
+knob removes its lock from the held trig's step. Read "Differences from the hardware" and "Accuracy" before relying on a
 detail.
 
 ## Controls
@@ -66,8 +67,10 @@ dial, or scroll over it, to turn it (the knobs are encoders, a click at a
 time). What one drag turns, or one scroll until it rests 0.3 s, is one step of
 the host's undo: one gesture for each parameter it moves, one change for the
 locks of a held trig. A click that leaves the value as it was (three of a
-list knob's four) tells the host nothing. The window resizes from half to
-twice its size.
+list knob's four) tells the host nothing. A click on a DATA ENTRY knob's dial
+(pressed and let go without turning it) while a trig is held, or while STEP
+RECORDING enters a step, removes that knob's lock from the step; the trig and
+its other locks stay. The window resizes from half to twice its size.
 
 Every key of the panel is on the computer keyboard while the editor has the
 keyboard focus. Keys are by position, so the layout holds on any keyboard.
@@ -255,9 +258,9 @@ Left out on purpose:
   a pattern's request is answered with its dump, a song's or a slot's is not.
 - **The analog output stage** is not modelled; MASTER VOLUME's taper is a
   square law, not measured from a unit.
-- **The knobs have no push.** A single lock cannot be removed by clicking its
-  knob (CLEAR NOTE LOCKS removes a step's), and there is no accelerated
-  turning. A turned knob's value is written under its dial for three seconds
+- **The knobs have no push** on the unit, where a single lock cannot be
+  removed (CLEAR NOTE LOCKS removes a step's); here a click on a knob's dial
+  removes it (the plug-in's own). There is no accelerated turning. A turned knob's value is written under its dial for three seconds
   (the colour screen keeps every dial's value in its middle).
 
 Different by design:
