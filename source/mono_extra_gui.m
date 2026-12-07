@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_8_0
+#define PanelView MonoExtraPanelView_0_8_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -236,10 +236,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       const CGFloat y = 14 + 46 * t;
       char s[12];
       snprintf(s, sizeof s, "T%d", t + 1);
-      [self ledL:XL_TRACK1 + t x:1026 y:y + 9 w:10 h:10];
-      [self leg:s x:1042 y:y + 8 size:9 align:L_LEFT alpha:1];
-      [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:28];
-      _meter[t] = NSMakeRect(1149, y, 18, 28);   /* where the unit has MUTE: the user's (0.7.0) */
+      [self ledL:XL_TRACK1 + t x:1026 y:y + 13 w:10 h:10];
+      [self leg:s x:1042 y:y + 12 size:9 align:L_LEFT alpha:1];
+      [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:36];   /* 28 until 0.8.1, taller for the meters (the user's) */
+      _meter[t] = NSMakeRect(1149, y, 18, 36);   /* where the unit has MUTE: the user's (0.7.0) */
    }
    /* lower band, first row */
    [self key:XB_KIT x:20 y:308 w:56 h:26 above:"KIT/SONG" below:"GLOBAL"];
@@ -1091,14 +1091,15 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
    CGColorSpaceRelease(s);
    return made;
 }
-/* As a DAW's track meter: the peak (faint) jumps up and falls 24 dB a second, the RMS (solid) is the power over about 300 ms (its time constant 0.15 s),
+/* As a DAW's track meter: the peak (faint) jumps up and falls 24 dB a second, the RMS (solid) is the power over about 100 ms (its time constant 0.05 s,
+ * 0.15 until 0.8.1: the user asked for transients to show),
  * and a sample at full scale lights the clip lamp on top until the meter is clicked. */
 - (void)meters:(double)now {
    const double dt = _mAt > 0 ? fmax(0, fmin(now - _mAt, 0.5)) : 0;
    _mAt = now;
    if (_panel.heard) _mHeardAt = now;
    const BOOL update = _panel.heard || now - _mHeardAt > 0.3;   /* a new measure, or none for long: the host stopped processing, so silence */
-   const double fall = pow(10, -24 * dt / 20), k = 1 - exp(-fmax(0, fmin(now - _mPowAt, 0.5)) / 0.15);
+   const double fall = pow(10, -24 * dt / 20), k = 1 - exp(-fmax(0, fmin(now - _mPowAt, 0.5)) / 0.05);
    if (update) _mPowAt = now;
    for (int t = 0; t < 6; ++t) {
       BOOL redraw = NO;

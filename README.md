@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.8.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.8.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -63,7 +63,8 @@ every track at LEVEL 127, the boxes under the tempo count the beats, and the
 step playing shows while recording. 0.7.0 puts a level meter beside each
 track's key, where the unit prints MUTE, and names the tracks T1-T6. 0.8.0:
 Option turns a knob five times finer, and a double click on a knob puts its
-value back to the default. Read
+value back to the default. 0.8.1 makes the track keys and their meters taller
+and the meters quicker. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -107,7 +108,7 @@ Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
 
 Beside each TRACK key, as tall as the key, is that track's level meter, left
 and right, much as a DAW's track meter: the solid bar is the RMS (the power
-over about 300 ms), the faint one above it the peak, which falls 24 dB a
+over about 100 ms, so transients show), the faint one above it the peak, which falls 24 dB a
 second; the scale runs from -60 dB to full scale, green, then yellow from
 -6 dB. A track's output is limited to full scale by the DSP (after LEVEL, so
 it counts the echoes of its delay too); a sample there lights the red lamp on
