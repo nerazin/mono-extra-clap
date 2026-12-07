@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.9.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.9.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -66,7 +66,9 @@ Option turns a knob five times finer, and a double click on a knob puts its
 value back to the default. 0.8.1 makes the track keys and their meters taller
 and the meters quicker. 0.9.0 writes on each TRIG key what it stands for:
 the step's trigs, locks, notes, slide and swing, the step playing, and in the
-windows the arpeggiator's steps, the tracks, the patterns or the lengths. Read
+windows the arpeggiator's steps, the tracks, the patterns or the lengths.
+0.9.1 makes the TRIG keys round, with the trigs and locks on a ring round
+each. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -118,19 +120,22 @@ top of the meter, which stays lit until the meter is clicked. The meters show
 each track's own output, before the mix buses and MASTER VOLUME, and move
 only while the editor is open.
 
-Each TRIG key shows what it stands for, as Mono Super's pads show a step (the
-plug-in's own; the LED above it is the unit's):
+The TRIG keys are round, as Mono Super's pads, and each shows what it stands
+for (the plug-in's own; the LED above it is the unit's):
 
 - On the main screen and in most windows, the step it edits: on the page
-  GRID or STEP RECORDING shows, else on the page playing. At the top left its
-  trigs (AMP, FILT, LFO red squares; a green bar for a trigless step, a yellow
-  one for a NOTE OFF), at the top right its locks by data page (seven cells,
-  SYN to LFO3, amber where a page has a lock), at the bottom left its note
-  (C-4, with +2 for a chord of two more), at the bottom right ↗ for slide
-  and ~ for swing (swing only while the pattern swings, or in its window).
-  The step playing is ringed in white, STEP RECORDING's step in blue, and a
-  step past the pattern's end is dim. Under the key is the step's number,
-  17-32 on the second page and so on. MIDI SEQ mode shows the MIDI track's.
+  GRID or STEP RECORDING shows, else on the page playing. A ring round the
+  key shows the step's trigs at the bottom (AMP, FILT, LFO from left to
+  right, red where the step has one; all three yellow for a NOTE OFF, green
+  for a trigless step) and its locks at the top, a piece for each data page
+  in that page's colour on the screen: SYN, AMP, FILT and EFX over the top
+  left, the three LFOs (pink) apart over the top right. In the key, under its
+  letter, the note (C-4, with +2 for a chord of two more); beside it ↗ for
+  slide and ~ for swing (swing only while the pattern swings, or in its
+  window). The step playing is rimmed in white, STEP RECORDING's step in
+  blue, and a step past the pattern's end is dim. Under the key is the step's
+  number, 17-32 on the second page and so on. MIDI SEQ mode shows the MIDI
+  track's.
 - ARPEGGIATOR: the rhythm track's steps, each with its offset (0, +3) or
   REST, dim past its length.
 - MUTE and SONG XTRA: T1-T6 on TRIG 1-6 with each track's machine, M1-M6 on

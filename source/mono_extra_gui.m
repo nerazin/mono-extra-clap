@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_9_0
+#define PanelView MonoExtraPanelView_0_9_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -275,8 +275,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    /* lower band, the trigs */
    for (int i = 0; i < 16; ++i) {   /* what each one stands for is written on it and under it (drawPad:) */
       const CGFloat x = 16 + 72 * i;
-      [self ledL:XL_TRIG1 + i x:x + 17 y:420 w:22 h:8];
-      [self capB:XB_TRIG1 + i x:x y:432 w:56 h:36];
+      [self ledL:XL_TRIG1 + i x:x + 17 y:416 w:22 h:8];
+      [self capB:XB_TRIG1 + i x:x + 9 y:433 w:38 h:38];   /* round (drawPad:) */
    }
    /* SCALE with its page LEDs, under REC and PLAY */
    [self key:XB_SCALE x:812 y:362 w:56 h:26 above:"SCALE" below:"SCALE SETUP"];
@@ -1044,6 +1044,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
 - (void)drawCap:(int)b {
    const NSRect r = _cap[b];
    const BOOL down = xk_down(&_xk, b) != 0;
+   if (b >= XB_TRIG1 && b <= XB_TRIG16) { [self drawPad:b - XB_TRIG1 down:down]; return; }
    fillRound(NSOffsetRect(r, 0, 2), 5, C(DARK, 0.8));   /* its edge */
    fillRound(r, 5, C(down ? CAP_DOWN : CAP, 1));
    strokeRound(r, 5, 1, C(down ? ACCENT : CAP_EDGE, 1));
@@ -1064,11 +1065,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       [p fill];
    }
    const char *k = b == XB_UP ? "↑" : b == XB_DOWN ? "↓" : b == XB_LEFT ? "←" : b == XB_RIGHT ? "→" : xk_label(b);   /* the computer key: in the middle of a TRIG key, else in the corner */
-   if (b >= XB_TRIG1 && b <= XB_TRIG16) {
-      drawText(k, NSMakeRect(r.origin.x, NSMidY(r) - 9.5, r.size.width, 19), 15, NSFontWeightSemibold, C(down ? DARK : TEXT, down ? 0.8 : 0.62), NSTextAlignmentCenter);
-      [self drawPad:b - XB_TRIG1 down:down];
-   }
-   else drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
+   drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
 }
 
 /* ---- the tracks' meters ------------------------------------------------------------------------------------------------ */
@@ -1141,43 +1138,57 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
 /* A key and, for a TRIG key, what is written round it. */
 - (NSRect)areaOf:(int)b {
    const NSRect r = _cap[b];
-   return b >= XB_TRIG1 && b <= XB_TRIG16 ? NSMakeRect(r.origin.x - 3, r.origin.y - 3, r.size.width + 6, r.size.height + 19) : r;
+   return b >= XB_TRIG1 && b <= XB_TRIG16 ? NSMakeRect(NSMidX(r) - 36, r.origin.y - 8, 72, r.size.height + 30) : r;
 }
-/* As Mono Super's pads show a step: on the key its trigs at the top left (AMP, FILT, LFO red; a green bar a trigless
- * step; a yellow bar a NOTE OFF), at the top right its locks by data page (SYN to LFO3, amber), at the bottom left its
- * notes, at the bottom right slide and swing; a white ring round the step playing; under it the step's number. In the
- * other windows the rhythm step's offset, the track and its machine, the pattern, the length. Dim: past the end, muted,
- * empty or out of reach; ringed in blue the one in use, dashed the one about to change. */
+static CGFloat clockRad(double deg) { return (CGFloat)((deg - 90) * M_PI / 180); }   /* degrees clockwise from twelve o'clock, in the flipped view */
+static void ringArc(CGContextRef g, NSPoint o, CGFloat r, const double at[2], NSColor *c) {
+   CGContextSetStrokeColorWithColor(g, c.CGColor);
+   CGContextSetLineWidth(g, 4.5);
+   CGContextSetLineCap(g, kCGLineCapButt);
+   CGContextBeginPath(g);
+   CGContextAddArc(g, o.x, o.y, r, clockRad(at[0]), clockRad(at[1]), 0);
+   CGContextStrokePath(g);
+}
+/* The ring round a TRIG key, in degrees: at the top the step's locks, a piece a data page (SYN AMP FILT EFX, then apart the
+ * three LFOs); at the bottom its trigs, AMP FILT LFO read left to right. */
+static const double kLockArc[7][2] = {{-107, -81}, {-77, -51}, {-47, -21}, {-17, 9}, {21, 47}, {51, 77}, {81, 107}};
+static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
+/* A TRIG key is round, as Mono Super's pads (the user's, 0.9.1), and shows what it stands for. A step: round it its trigs at
+ * the bottom (red each of AMP, FILT, LFO it has; all yellow a NOTE OFF, all green a trigless step) and its locks at the top, a
+ * piece of the ring a data page in that page's colour on the screen (the three LFOs pink, apart from the others); in it its
+ * notes; beside it ↗ slide and ~ swing; rimmed white while it plays; under it its number. In the other windows the rhythm
+ * step's offset, the track and its machine, the pattern, the length. Dim: past the end, muted, empty or out of reach; rimmed
+ * in blue the one in use, dashed the one about to change. */
 - (void)drawPad:(int)i down:(BOOL)down {
+   CGContextRef g = NSGraphicsContext.currentContext.CGContext;
    const XPad *d = &_panel.pad[i];
    const NSRect r = _cap[XB_TRIG1 + i];
+   const NSPoint o = NSMakePoint(NSMidX(r), NSMidY(r));
+   const CGFloat ring = r.size.width / 2 + 4.5;
    const double a = d->flags & XTF_DIM ? 0.35 : 1;
-   drawText(d->label, NSMakeRect(r.origin.x - 8, NSMaxY(r) + 3, r.size.width + 16, 12), 9, NSFontWeightMedium, C(d->flags & XTF_LIT ? ACCENT : TEXT, 0.9 * a), NSTextAlignmentCenter);
-   if (d->flags & (XTF_PLAY | XTF_LIT | XTF_WAIT)) {
-      NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(r, -2, -2) xRadius:7 yRadius:7];
-      ring.lineWidth = 1.5;
-      if (!(d->flags & (XTF_PLAY | XTF_LIT))) { const CGFloat dash[2] = {3, 2.5}; [ring setLineDash:dash count:2 phase:0]; }
-      [C(d->flags & XTF_PLAY ? LED_PLAY : ACCENT, 0.95) setStroke];
-      [ring stroke];
-   }
-   if (d->kind == XT_STEP) {
-      if (d->trigs & 8) fillRound(NSMakeRect(r.origin.x + 5, r.origin.y + 4, 17, 5), 1.2, C(LED_YELLOW, a));   /* NOTE OFF */
-      else if (d->trigs & 7) for (int k = 0; k < 3; ++k) {
-         const NSRect m = NSMakeRect(r.origin.x + 5 + 6 * k, r.origin.y + 4, 5, 5);
-         if (d->trigs >> k & 1) fillRound(m, 1.2, C(LED_RED, a)); else strokeRound(m, 1.2, 0.8, C(down ? DARK : TEXT, 0.4 * a));
+   CGContextSetFillColorWithColor(g, C(DARK, 0.8).CGColor);   /* its edge, then the key */
+   CGContextFillEllipseInRect(g, NSOffsetRect(r, 0, 2));
+   CGContextSetFillColorWithColor(g, C(down ? CAP_DOWN : CAP, 1).CGColor);
+   CGContextFillEllipseInRect(g, r);
+   const BOOL marked = (d->flags & (XTF_PLAY | XTF_LIT | XTF_WAIT)) != 0;
+   NSBezierPath *rim = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(r, marked ? 1 : 0.5, marked ? 1 : 0.5)];
+   rim.lineWidth = marked ? 2 : 1;
+   if (!(d->flags & (XTF_PLAY | XTF_LIT)) && (d->flags & XTF_WAIT)) { const CGFloat dash[2] = {3, 2.5}; [rim setLineDash:dash count:2 phase:0]; }
+   [C(d->flags & XTF_PLAY ? LED_PLAY : marked || down ? ACCENT : CAP_EDGE, 1) setStroke];
+   [rim stroke];
+   const BOOL text = d->text[0] != 0, faint = d->kind == XT_ARP && !strcmp(d->text, "REST");
+   drawText(xk_label(XB_TRIG1 + i), NSMakeRect(r.origin.x, o.y - 9.5 - (text ? 4 : 0), r.size.width, 19), 14, NSFontWeightSemibold, C(down ? DARK : TEXT, down ? 0.8 : 0.62), NSTextAlignmentCenter);
+   if (text) drawText(d->text, NSMakeRect(r.origin.x - 4, o.y + 4, r.size.width + 8, 11), 7.5, NSFontWeightMedium, C(down ? DARK : VALUE, (faint ? 0.45 : 0.9) * a), NSTextAlignmentCenter);
+   drawText(d->label, NSMakeRect(o.x - 26, o.y + ring + 5, 52, 12), 9, NSFontWeightMedium, C(d->flags & XTF_LIT ? ACCENT : TEXT, 0.9 * a), NSTextAlignmentCenter);
+   if (d->kind != XT_STEP) return;
+   if (d->trigs)
+      for (int t = 0; t < 3; ++t) {
+         const unsigned c = d->trigs & 8 ? LED_YELLOW : !(d->trigs & 7) ? LED_GREEN : d->trigs >> t & 1 ? LED_RED : LINE;
+         ringArc(g, o, ring, kTrigArc[t], C(c, a));
       }
-      else if (d->trigs) fillRound(NSMakeRect(r.origin.x + 5, r.origin.y + 4, 17, 5), 1.2, C(LED_GREEN, a));   /* trigless */
-      if (d->locks)
-         for (int k = 0; k < 7; ++k) {
-            const BOOL on = d->locks >> k & 1;
-            fillRound(NSMakeRect(NSMaxX(r) - 31 + 3.8 * k, r.origin.y + 4, 3, 5), 0.7, C(on ? AMBER : down ? DARK : MUTED, on ? a : 0.35 * a));
-         }
-      const NSRect mark = NSMakeRect(NSMaxX(r) - 21, NSMaxY(r) - 13, 9, 11);
-      if (d->flags & XTF_SLIDE) drawText("↗", mark, 9, NSFontWeightSemibold, C(down ? DARK : ACCENT, a), NSTextAlignmentCenter);
-      if (d->flags & XTF_SWING) drawText("~", NSOffsetRect(mark, 9, 0), 9, NSFontWeightSemibold, C(down ? DARK : 0xc4a3ff, a), NSTextAlignmentCenter);
-   }
-   const BOOL faint = d->kind == XT_ARP && !strcmp(d->text, "REST");
-   if (d->text[0]) drawText(d->text, NSMakeRect(r.origin.x + 5, NSMaxY(r) - 13, r.size.width - 10, 11), 8, NSFontWeightMedium, C(down ? DARK : VALUE, (faint ? 0.45 : 0.9) * a), NSTextAlignmentLeft);
+   if (d->locks) for (int p = 0; p < 7; ++p) ringArc(g, o, ring, kLockArc[p], C(d->locks >> p & 1 ? kPage[p] : LINE, a));
+   if (d->flags & XTF_SLIDE) drawText("↗", NSMakeRect(o.x + 26, o.y - 14, 10, 12), 10, NSFontWeightSemibold, C(ACCENT, a), NSTextAlignmentCenter);
+   if (d->flags & XTF_SWING) drawText("~", NSMakeRect(o.x + 26, o.y + 2, 10, 12), 10, NSFontWeightSemibold, C(0xc4a3ff, a), NSTextAlignmentCenter);
 }
 
 /* ---- the refresh ------------------------------------------------------------------------------------------------------- */

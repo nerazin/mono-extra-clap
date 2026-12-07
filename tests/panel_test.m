@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_1"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -757,12 +757,35 @@ int main(int argc, char **argv) {
          int red[3], amber[3], yellow[3];
          int bit = 0;
          while (bit < 2 && !(pn.pad[9].trigs >> bit & 1)) ++bit;   /* the trig TRIG SELECT put there */
-         rgbAt(rep, k.origin.x + 7.5 + 6 * bit, k.origin.y + 6.5, red);
-         rgbAt(rep, NSMaxX(k) - 31 + 3.8 + 1.5, k.origin.y + 6.5, amber);
-         rgbAt(rep, o.origin.x + 10, o.origin.y + 6, yellow);
-         CHECK(red[0] > 200 && red[1] < 120 && amber[0] > 200 && amber[1] > 120 && amber[2] < 80 && yellow[0] > 200 && yellow[1] > 180 && yellow[2] < 80,
+         /* the ring round a key, 23.5 from its middle: the trigs at the bottom (AMP at 208 degrees from twelve o'clock, FILT 180,
+            LFO 152), the locks at the top (AMP's page at -64) */
+         NSPoint (^on)(NSRect, double) = ^NSPoint(NSRect c, double deg) { return NSMakePoint(NSMidX(c) + 23.5 * sin(deg * M_PI / 180), NSMidY(c) - 23.5 * cos(deg * M_PI / 180)); };
+         const NSPoint pt = on(k, 208 - 28 * bit), pl = on(k, -64), po = on(o, 180);
+         rgbAt(rep, pt.x, pt.y, red);
+         rgbAt(rep, pl.x, pl.y, amber);
+         rgbAt(rep, po.x, po.y, yellow);
+         CHECK(red[0] > 200 && red[1] < 120 && amber[0] > 200 && amber[1] > 120 && amber[2] < 130 && yellow[0] > 200 && yellow[1] > 180 && yellow[2] < 80,
                "drawn: AMP %d %d %d, AMP's lock %d %d %d, NOTE OFF %d %d %d", red[0], red[1], red[2], amber[0], amber[1], amber[2], yellow[0], yellow[1], yellow[2]);
       }
+      /* an LFO's lock too (its piece of the ring pink, apart from the others), and the step slides */
+      press(XB_PAGE_SYN + 4);
+      X->button(P, XB_TRIG1 + 9, true); X->turn(P, XN_DATA_A + 7, 5); X->button(P, XB_TRIG1 + 9, false);
+      press(XB_REC);
+      withFn(XB_BANK_D);   /* SLIDE */
+      press(XB_TRIG1 + 9);
+      press(XB_NO);
+      press(XB_REC);
+      X->panel(P, 0, &pn);
+      CHECK(pn.pad[9].locks == 0x12 && (pn.pad[9].flags & XTF_SLIDE), "step 10: locks %#x, flags %#x", pn.pad[9].locks, pn.pad[9].flags);
+      pump();
+      {
+         NSBitmapImageRep *rep = render(all);
+         const NSRect k = capOf(XB_TRIG1 + 9);
+         int pink[3];
+         rgbAt(rep, NSMidX(k) + 23.5 * sin(34 * M_PI / 180), NSMidY(k) - 23.5 * cos(34 * M_PI / 180), pink);
+         CHECK(pink[0] > 200 && pink[1] < 170 && pink[2] > 150, "LFO 1's lock is not pink: %d %d %d", pink[0], pink[1], pink[2]);
+      }
+      press(XB_PAGE_SYN + 1);
       shot("trigs_grid");
       press(XB_REC);
       /* the step playing */
