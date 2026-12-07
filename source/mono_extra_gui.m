@@ -13,13 +13,14 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_7_0
+#define PanelView MonoExtraPanelView_0_8_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
 
 static const double kClick = 3;          /* points of a drag that make a click of a knob */
 static const double kScrollClick = 8;    /* points of scroll that make one */
+static const double kFine = 5;           /* Option held: so many times the points of a drag or a scroll a click (the user's, 0.8.0) */
 static const double kScrollRest = 0.3;   /* a scroll idle this long has let go of its knob: its turns were one undo step */
 static const double kGrab = 16;          /* points from a window's edges: near two of them AppKit drags the corner (macOS 27) */
 static const double kResizePause = 0.5;  /* seconds after which a resize has settled */
@@ -1299,15 +1300,17 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
    _acc = 0;
    _dragTurned = NO;
    if (_dragKnob >= 0) { [self scrollRests]; mx_ui_touch(_p, true); }   /* held until the button is let go: one undo step */
+   if (_dragKnob >= 0 && e.clickCount == 2) { mx_ui_knob_reset(_p, _dragKnob); _dragTurned = YES; }   /* its default; the release is no click */
 }
 - (void)mouseDragged:(NSEvent *)e {
    if (_dragKnob < 0) return;
    const double y = [self pointOf:e].y;
    _acc += _lastY - y;   /* up is clockwise */
    _lastY = y;
-   const int clicks = (int)(_acc / kClick);
+   const double step = kClick * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1);
+   const int clicks = (int)(_acc / step);
    if (!clicks) return;
-   _acc -= clicks * kClick;
+   _acc -= clicks * step;
    _dragTurned = YES;
    mx_ui_turn(_p, _dragKnob, clicks);
 }
@@ -1336,7 +1339,7 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
    const int n = [self dialAt:[self pointOf:e]];
    if (n < 0) return;
    if (n != _scrollKnob || e.phase == NSEventPhaseBegan) { [self scrollRests]; _scrollKnob = n; _scrollAcc = 0; }
-   _scrollAcc += px / kScrollClick;
+   _scrollAcc += px / (kScrollClick * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1));
    if (_scrollHeld) _scrollUntil = _tickNow + kScrollRest;   /* still turning */
    const int clicks = (int)_scrollAcc;
    if (!clicks) return;

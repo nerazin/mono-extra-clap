@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.7.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.8.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -61,7 +61,9 @@ knob removes its lock from the held trig's step. 0.6.0: Esc closes the
 editor, the keys' letters are larger, a new instance starts at 120.0 BPM with
 every track at LEVEL 127, the boxes under the tempo count the beats, and the
 step playing shows while recording. 0.7.0 puts a level meter beside each
-track's key, where the unit prints MUTE, and names the tracks T1-T6. Read
+track's key, where the unit prints MUTE, and names the tracks T1-T6. 0.8.0:
+Option turns a knob five times finer, and a double click on a knob puts its
+value back to the default. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -75,7 +77,14 @@ locks of a held trig. A click that leaves the value as it was (three of a
 list knob's four) tells the host nothing. A click on a DATA ENTRY knob's dial
 (pressed and let go without turning it) while a trig is held, or while STEP
 RECORDING enters a step, removes that knob's lock from the step; the trig and
-its other locks stay. The window resizes from half to twice its size.
+its other locks stay. Hold Option while dragging or scrolling to turn a knob
+five times finer (15 points of a drag a click instead of 3). A double click
+on a knob's dial puts what it turns back to its default, as one undo step:
+MASTER VOLUME and LEVEL to 127, a DATA ENTRY knob's parameter on the main
+screen to the parameter's default for the track's machine. It does nothing
+in a window or on the MIDI page, nor while a trig is held or a step entered,
+where its first click has already taken the lock off. The window resizes
+from half to twice its size.
 
 Every key of the panel is on the computer keyboard while the editor has the
 keyboard focus. Keys are by position, so the layout holds on any keyboard.
@@ -575,9 +584,9 @@ if it is installed. The editor tests need the window server.
   fonts and drawing, `tests/panel_test.m` the panel view with real AppKit
   events and its menu (the sizes, the default size, precise values hidden and
   shown, a SysEx file, the kit memory by number), that the screen is listed
-  and painted, and the level meters (a note on track 1 moves only its meter,
+  and painted, the level meters (a note on track 1 moves only its meter,
   which falls back in silence; full scale lights its clip lamps, a click puts
-  them out).
+  them out), and Option's finer turns and the double click's default.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

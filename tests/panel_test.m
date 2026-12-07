@@ -102,8 +102,10 @@ static void pump(void) {
    [V performSelector:NSSelectorFromString(@"tick:") withObject:nil];
 }
 static NSPoint at(CGFloat x, CGFloat y) { return [V convertPoint:NSMakePoint(x, y) toView:nil]; }
+static NSEventModifierFlags mflags;   /* the modifiers of the mouse's and the scrolls' events */
+static NSInteger mclicks = 1;          /* and the mouse's click count */
 static void mouse(NSEventType t, CGFloat x, CGFloat y) {
-   NSEvent *e = [NSEvent mouseEventWithType:t location:at(x, y) modifierFlags:0 timestamp:0 windowNumber:W.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+   NSEvent *e = [NSEvent mouseEventWithType:t location:at(x, y) modifierFlags:mflags timestamp:0 windowNumber:W.windowNumber context:nil eventNumber:0 clickCount:mclicks pressure:1];
    if (t == NSEventTypeLeftMouseDown) [V mouseDown:e];
    else if (t == NSEventTypeLeftMouseDragged) [V mouseDragged:e];
    else [V mouseUp:e];
@@ -137,7 +139,7 @@ static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
    CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, trackpad ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, 1, natural ? -dy : dy);
    CGEventSetIntegerValueField(ev, 137, natural);   /* isDirectionInvertedFromDevice; it has no public name */
    CGEventSetIntegerValueField(ev, kCGScrollWheelEventIsContinuous, trackpad);
-   CGEventSetFlags(ev, 0);
+   CGEventSetFlags(ev, mflags & NSEventModifierFlagOption ? kCGEventFlagMaskAlternate : 0);
    const NSPoint w = at(x, y);
    CGEventSetLocation(ev, CGPointMake(w.x, NSScreen.screens[0].frame.size.height - w.y));
    [V scrollWheel:[NSEvent eventWithCGEvent:ev]];
@@ -230,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_7_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_8_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -640,6 +642,86 @@ int main(int argc, char **argv) {
       CHECK(!lv(0, 0, 2) && !lv(0, 1, 2) && !colour(0, 1), "clicked: clip %g %g, red %d", lv(0, 0, 2), lv(0, 1, 2), colour(0, 1));
       noneHeld("after the meters");
       P->deactivate(P);
+   }
+
+   {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its
+          default, as one gesture, but not while a trig is held (its first click took the lock off) */
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      const clap_input_events_t in = {NULL, in_size, in_get};
+      const clap_output_events_t out = {NULL, ev_push};
+      static XPanel pn;
+      clap_param_info_t atk, lvl;
+      memset(&atk, 0, sizeof atk);
+      memset(&lvl, 0, sizeof lvl);
+      for (uint32_t i = 0; i < pp->count(P); ++i) {
+         clap_param_info_t info;
+         if (!pp->get_info(P, i, &info)) continue;
+         if (!strcmp(info.name, "1 AMP ATK")) atk = info;
+         if (!strcmp(info.name, "1 LEVEL")) lvl = info;
+      }
+      CHECK(atk.name[0] && lvl.name[0], "no 1 AMP ATK or 1 LEVEL");
+      double (^val)(clap_id) = ^(clap_id id) { double v = -1; pp->get_value(P, id, &v); return v; };
+      void (^rest)(void) = ^{   /* a scroll's hold ends a second later on the editor's clock */
+         ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1);
+         pp->flush(P, &in, &out);
+      };
+      void (^twice)(NSPoint) = ^(NSPoint c) {
+         mouse(NSEventTypeLeftMouseDown, c.x, c.y); mouse(NSEventTypeLeftMouseUp, c.x, c.y);
+         mclicks = 2;
+         mouse(NSEventTypeLeftMouseDown, c.x, c.y); mouse(NSEventTypeLeftMouseUp, c.x, c.y);
+         mclicks = 1;
+         pump();
+      };
+      X->panel(P, 0, &pn);
+      if (pn.g.main.rec) { X->button(P, XB_REC, true); X->button(P, XB_REC, false); }   /* GRID RECORDING off (Esc's test let REC go) */
+      const int master = pn.knob[XN_MASTER];
+      X->button(P, XB_TRACK1, true); X->button(P, XB_TRACK1, false);
+      X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);   /* AMP: A is ATK */
+      const NSPoint a = mid(dialOf(XN_DATA_A)), l = mid(dialOf(XN_LEVEL)), m = mid(dialOf(XN_MASTER));
+      int turned[4], t0 = X->turns(P, XN_DATA_A);
+      drag(a.x, a.y, -30);
+      turned[0] = X->turns(P, XN_DATA_A) - t0;
+      mflags = NSEventModifierFlagOption;
+      drag(a.x, a.y, -30);
+      turned[1] = X->turns(P, XN_DATA_A) - t0 - turned[0];
+      natural = NO;
+      t0 = X->turns(P, XN_DATA_A);
+      scroll(a.x, a.y, 40, YES);
+      turned[2] = X->turns(P, XN_DATA_A) - t0;
+      mflags = 0;
+      scroll(a.x, a.y, 40, YES);
+      turned[3] = X->turns(P, XN_DATA_A) - t0 - turned[2];
+      CHECK(turned[0] == 10 && turned[1] == 2 && turned[2] == 1 && turned[3] == 5, "30 points dragged: %d clicks, with Option %d; 40 scrolled with Option %d, without %d", turned[0], turned[1], turned[2], turned[3]);
+      rest();
+      CHECK(val(atk.id) != atk.default_value, "ATK %g is at its default before the double click", val(atk.id));
+      begins = ends = 0;
+      twice(a);
+      pp->flush(P, &in, &out);
+      CHECK(val(atk.id) == atk.default_value && begins == 1 && ends == 1, "a double click on ATK: %g (default %g), %d begins, %d ends", val(atk.id), atk.default_value, begins, ends);
+      drag(l.x, l.y, 30);   /* LEVEL down */
+      drag(m.x, m.y, 30);   /* MASTER VOLUME down */
+      X->panel(P, 0, &pn);
+      CHECK(val(lvl.id) < 127 && pn.knob[XN_MASTER] < 127, "LEVEL %g, MASTER %d turned down", val(lvl.id), pn.knob[XN_MASTER]);
+      twice(l);
+      twice(m);
+      X->panel(P, 0, &pn);
+      CHECK(val(lvl.id) == lvl.default_value && lvl.default_value == 127 && pn.knob[XN_MASTER] == 127, "a double click: LEVEL %g, MASTER %d", val(lvl.id), pn.knob[XN_MASTER]);
+      /* a trig held: its lock goes, the kit's value stays */
+      drag(a.x, a.y, -30);
+      const double kit = val(atk.id);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);   /* GRID RECORDING */
+      X->button(P, XB_TRIG1 + 4, true);
+      drag(a.x, a.y, -15);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].locked, "no lock on step 5");
+      twice(a);
+      X->panel(P, 0, &pn);
+      CHECK(!pn.g.cell[0].locked && val(atk.id) == kit, "a double click with a trig held: locked %d, ATK %g (was %g)", pn.g.cell[0].locked, val(atk.id), kit);
+      X->button(P, XB_TRIG1 + 4, false);
+      X->button(P, XB_REC, true); X->button(P, XB_REC, false);
+      twice(a);
+      X->turn(P, XN_MASTER, master - 127);
+      noneHeld("after the double clicks");
    }
 
    /* ---- what is drawn ---- */

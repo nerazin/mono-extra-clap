@@ -297,6 +297,7 @@ static void mx_main_button(Extra *x, int b, bool down) {
    else if (b == XB_TRIGSEL) { if (fn) ms_mode(x, !x->midi); else { x->trigsel = (x->trigsel + 1) & 3; atomic_store(&x->trigsel_pub, x->trigsel); } }
    else if (b == XB_PATTERN) { if (fn) mx_set(x, SU_POLY, !mx_own(x, SU_POLY)); else song_mode(x, !x->song); }
 }
+static void main_took(Extra *x, int k, int t, int id, int was);
 static void mx_main_turn(Extra *x, int knob, int clicks) {
    const int t = x->track;
    if (knob == XN_LEVEL) {
@@ -313,6 +314,32 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    if (hidden(mx_tr(x, t)->machine, id)) return;
    const int was = (int)lrint(mx_get(x, t, id)), to = mx_turned(x, k, t, id, was, clicks, false);
    if (to != mx_get(x, t, id)) mx_put(x, t, id, to);   /* a click short of a list's next entry tells the host nothing */
+   main_took(x, k, t, id, was);
+}
+/* A double click on a knob in the editor, the plug-in's own: the default of what it turns on the main screen (MASTER VOLUME,
+   LEVEL, a DATA ENTRY knob's parameter). Nothing in a window, on the MIDI page, or while a trig is held or a step entered
+   (the first click took the lock off there). */
+void mx_ui_knob_reset(const clap_plugin_t *p, int knob) {
+   Extra *x = mx_of(p);
+   if (knob == XN_MASTER) { atomic_store(&x->master, 127); return; }
+   if (mx_top(x)) return;
+   const int t = x->track, m = mx_tr(x, t)->machine, k = knob - XN_DATA_A;
+   if (knob == XN_LEVEL) {
+      const int was = (int)lrint(mx_get(x, t, P_LEVEL));
+      mx_put(x, t, P_LEVEL, def_of(m, P_LEVEL));
+      if ((int)lrint(mx_get(x, t, P_LEVEL)) != was) mx_cc_out(x, t, P_LEVEL);
+      return;
+   }
+   if (k < 0 || k > 7 || x->page == MS_PAGE) return;
+   const int id = mx_param(x->page, k), at = x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
+   if (at >= 0 || hidden(m, id)) return;
+   const int was = (int)lrint(mx_get(x, t, id));
+   if (def_of(m, id) != mx_get(x, t, id)) mx_put(x, t, id, def_of(m, id));
+   x->knob_acc[k] = 0;
+   main_took(x, k, t, id, was);
+}
+/* What follows a DATA ENTRY knob's change of a parameter on the main screen. */
+static void main_took(Extra *x, int k, int t, int id, int was) {
    if (mx_lfo_list(id))   /* the kit has the knob's place, as the unit writes it: its entry's middle, from the first click */
       mx_su(x)->kit_now[XK_PAGES + XK_PER * t + id] = (uint8_t)mx_list_mid((int)lrint(mx_get(x, t, id)), mx_lfo_list(id));
    if ((int)lrint(mx_get(x, t, id)) != was) mx_cc_out(x, t, id);
