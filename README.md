@@ -38,7 +38,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.9.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.9.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -94,6 +94,8 @@ from half to twice its size.
 Every key of the panel is on the computer keyboard while the editor has the
 keyboard focus. Keys are by position, so the layout holds on any keyboard.
 Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
+Any other key goes on to the host: Space starts and stops its transport
+as usual (before 0.9.2 Space was PLAY too).
 
 | Panel | Keyboard |
 |---|---|
@@ -103,7 +105,7 @@ Holding works as on the unit: hold Shift and press J for FUNCTION + REC.
 | FUNCTION | Shift |
 | ENTER/YES, EXIT/NO | Return or Enter, Delete |
 | Arrows | the arrow keys |
-| REC, PLAY, STOP | `J`, `K` or Space, `L` |
+| REC, PLAY, STOP | `J`, `K`, `L` |
 | KIT/SONG, PATTERN/SONG | `O`, `P` |
 | BANK GROUP, BANK A/E B/F C/G D/H | `B`, then `Z` `X` `C` `V` |
 | SCALE, TRIG SELECT, TEMPO | `N`, `M`, `\` |

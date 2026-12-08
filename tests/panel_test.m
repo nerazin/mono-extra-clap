@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_2"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -282,12 +282,15 @@ int main(int argc, char **argv) {
       kd(0x2B);   /* comma */
       CHECK(W.downs == d0 + 1, "an unbound key is not passed on");
       ku(0x2B);
+      kd(XK_SPACE);   /* the host's transport (0.9.2) */
+      CHECK(W.downs == d0 + 2 && !heldCount(), "Space is kept or presses something (%d held)", heldCount());
+      ku(XK_SPACE);
       kd(XK_J);
-      CHECK(W.downs == d0 + 1, "a bound key is passed on");
+      CHECK(W.downs == d0 + 2, "a bound key is passed on");
       ku(XK_J);
       key(XK_J, YES, NSEventModifierFlagCommand, NO);   /* Cmd + J */
       pump();
-      CHECK(!heldCount() && W.downs == d0 + 2, "Cmd+J pressed something or was kept (%d held)", heldCount());
+      CHECK(!heldCount() && W.downs == d0 + 3, "Cmd+J pressed something or was kept (%d held)", heldCount());
       key(XK_J, NO, NSEventModifierFlagCommand, NO);
       pump();
    }
@@ -306,13 +309,6 @@ int main(int argc, char **argv) {
    CHECK(X->held(P, XB_FUNCTION), "FUNCTION let go with the other Shift still down");
    key(XK_RSHIFT, NO, 0, NO); pump();
    CHECK(!heldCount(), "both Shifts up");
-   /* K and Space: PLAY until the last is up */
-   kd(XK_K); kd(XK_SPACE);
-   CHECK(X->held(P, XB_PLAY), "PLAY");
-   ku(XK_K);
-   CHECK(X->held(P, XB_PLAY), "PLAY let go with Space still down");
-   ku(XK_SPACE);
-   CHECK(!X->held(P, XB_PLAY), "PLAY stays after both are up");
    /* a repeat does nothing new */
    kd(XK_J); key(XK_J, YES, 0, YES); key(XK_J, YES, 0, YES); key(XK_J, YES, 0, NO); pump();
    ku(XK_J);

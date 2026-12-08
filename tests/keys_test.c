@@ -16,7 +16,7 @@ int main(void)
       {XK_7, XB_TRIG1 + 6}, {XK_8, XB_TRIG1 + 7}, {XK_Q, XB_TRIG1 + 8}, {XK_W, XB_TRIG1 + 9}, {XK_E, XB_TRIG1 + 10},
       {XK_R, XB_TRIG1 + 11}, {XK_T, XB_TRIG1 + 12}, {XK_Y, XB_TRIG1 + 13}, {XK_U, XB_TRIG1 + 14}, {XK_I, XB_TRIG1 + 15},
       {XK_F1, XB_TRACK1}, {XK_F2, XB_TRACK1 + 1}, {XK_F3, XB_TRACK1 + 2}, {XK_F4, XB_TRACK1 + 3}, {XK_F5, XB_TRACK1 + 4}, {XK_F6, XB_TRACK1 + 5},
-      {XK_J, XB_REC}, {XK_K, XB_PLAY}, {XK_SPACE, XB_PLAY}, {XK_L, XB_STOP}, {XK_O, XB_KIT}, {XK_P, XB_PATTERN}, {XK_N, XB_SCALE},
+      {XK_J, XB_REC}, {XK_K, XB_PLAY}, {XK_L, XB_STOP}, {XK_O, XB_KIT}, {XK_P, XB_PATTERN}, {XK_N, XB_SCALE},
       {XK_BACKSLASH, XB_TEMPO}, {XK_B, XB_BANKGROUP}, {XK_Z, XB_BANK_A}, {XK_X, XB_BANK_A + 1}, {XK_C, XB_BANK_A + 2}, {XK_V, XB_BANK_A + 3},
       {XK_A, XB_PAGE_SYN}, {XK_S, XB_PAGE_SYN + 1}, {XK_D, XB_PAGE_SYN + 2}, {XK_F, XB_PAGE_SYN + 3}, {XK_G, XB_PAGE_SYN + 4},
       {XK_H, XB_PAGE_SYN + 5}, {XK_SEMICOLON, XB_PAGE_SYN + 6}, {XK_RBRACKET, XB_PAGE_NEXT}, {XK_LBRACKET, XB_PAGE_PREV}, {XK_M, XB_TRIGSEL}
@@ -37,10 +37,15 @@ int main(void)
    CHECK(strcmp(xk_label(XB_COUNT), "") == 0);
 
    /* aliases */
-   tap(&k, XK_K, 1, &o); CHECK(o.n == 1);
-   tap(&k, XK_SPACE, 1, &o); CHECK(o.n == 0);
-   tap(&k, XK_K, 0, &o); CHECK(o.n == 0 && xk_down(&k, XB_PLAY));
-   tap(&k, XK_SPACE, 0, &o); CHECK(o.n == 1 && !o.e[0].down && !xk_down(&k, XB_PLAY));
+   tap(&k, XK_RETURN, 1, &o); CHECK(o.n == 1);
+   tap(&k, XK_ENTER, 1, &o); CHECK(o.n == 0);
+   tap(&k, XK_RETURN, 0, &o); CHECK(o.n == 0 && xk_down(&k, XB_YES));
+   tap(&k, XK_ENTER, 0, &o); CHECK(o.n == 1 && !o.e[0].down && !xk_down(&k, XB_YES));
+
+   /* Space is the host's (0.9.2): no button, not taken */
+   CHECK(xk_button_of(XK_SPACE) == -1);
+   CHECK(tap(&k, XK_SPACE, 1, &o) == 0 && o.n == 0 && !xk_down(&k, XB_PLAY));
+   CHECK(tap(&k, XK_SPACE, 0, &o) == 0 && o.n == 0);
 
    /* Shift then J */
    tap(&k, XK_SHIFT, 1, &o); CHECK(o.n == 1 && o.e[0].button == XB_FUNCTION);

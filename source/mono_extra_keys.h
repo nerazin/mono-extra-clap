@@ -33,7 +33,7 @@ static const XkBind xk_binds[] = {
    XKB_(XK_T, XB_TRIG1 + 12, "T"), XKB_(XK_Y, XB_TRIG1 + 13, "Y"), XKB_(XK_U, XB_TRIG1 + 14, "U"), XKB_(XK_I, XB_TRIG1 + 15, "I"),
    XKB_(XK_F1, XB_TRACK1 + 0, "F1"), XKB_(XK_F2, XB_TRACK1 + 1, "F2"), XKB_(XK_F3, XB_TRACK1 + 2, "F3"),
    XKB_(XK_F4, XB_TRACK1 + 3, "F4"), XKB_(XK_F5, XB_TRACK1 + 4, "F5"), XKB_(XK_F6, XB_TRACK1 + 5, "F6"),
-   XKB_(XK_J, XB_REC, "J"), XKB_(XK_K, XB_PLAY, "K"), XKB_(XK_SPACE, XB_PLAY, "Space"), XKB_(XK_L, XB_STOP, "L"),
+   XKB_(XK_J, XB_REC, "J"), XKB_(XK_K, XB_PLAY, "K"), XKB_(XK_L, XB_STOP, "L"),   /* not Space: the host's (its transport) */
    XKB_(XK_O, XB_KIT, "O"), XKB_(XK_P, XB_PATTERN, "P"), XKB_(XK_N, XB_SCALE, "N"), XKB_(XK_BACKSLASH, XB_TEMPO, "\\"),
    XKB_(XK_B, XB_BANKGROUP, "B"), XKB_(XK_Z, XB_BANK_A + 0, "Z"), XKB_(XK_X, XB_BANK_A + 1, "X"),
    XKB_(XK_C, XB_BANK_A + 2, "C"), XKB_(XK_V, XB_BANK_A + 3, "V"),
