@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_18_4
+#define PanelView MonoExtraPanelView_0_19_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -166,6 +166,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    char _turnOf[8][12];     /* the knob it was */
    NSRect _meter[6];        /* the tracks' meters (meters:), right of their keys */
    NSRect _route[6];        /* where each track's sound comes from and goes (drawRoute:), between its name and its key */
+   double _lfoFast[3], _lfoMoved[3], _lfoTick;   /* the LFO keys' graphs (drawLfo:): how fast each runs for its graph, 0-1; when its dot last moved */
+   int32_t _lfoSeen[3];
+   int8_t _lfoRnd[3][8];    /* RND's steps as last followed */
+   uint64_t _lfoSig[3];     /* what each graph was last drawn from */
    double _mPeak[6][2], _mPow[6][2], _mAt, _mPowAt, _mHeardAt;
    BOOL _mClip[6][2];
    int _mDrawn[6][2][3];
@@ -231,13 +235,14 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    }
    /* data pages */
    [self leg:"EDIT" x:930 y:14 size:9 align:L_MID alpha:0.8];
-   for (int i = 0; i < 7; ++i) {
-      [self capB:XB_PAGE_SYN + i x:884 y:36 + 24 * i w:94 h:18];
-      [self ledL:XL_PAGE_SYN + i x:868 y:41 + 24 * i w:8 h:8];
+   for (int i = 0; i < 7; ++i) {   /* the LFOs' keys taller since 0.19.0, for their graphs (the user's); the four above closer together */
+      const CGFloat y = i < 4 ? 34 + 22 * i : 124 + 36 * (i - 4), h = i < 4 ? 18 : 32;
+      [self capB:XB_PAGE_SYN + i x:884 y:y w:94 h:h];
+      [self ledL:XL_PAGE_SYN + i x:868 y:y + h / 2 - 4 w:8 h:8];
    }
-   [self leg:"DATA PAGE" x:924 y:224 size:9 align:L_MID alpha:0.8];
-   [self capB:XB_PAGE_PREV x:870 y:242 w:52 h:26];
-   [self capB:XB_PAGE_NEXT x:926 y:242 w:52 h:26];
+   [self leg:"DATA PAGE" x:924 y:233 size:9 align:L_MID alpha:0.8];
+   [self capB:XB_PAGE_PREV x:870 y:248 w:52 h:26];
+   [self capB:XB_PAGE_NEXT x:926 y:248 w:52 h:26];
    /* tracks */
    for (int t = 0; t < 6; ++t) {
       const CGFloat y = 14 + 46 * t;
@@ -1310,7 +1315,144 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       [p fill];
    }
    const char *k = b == XB_UP ? "↑" : b == XB_DOWN ? "↓" : b == XB_LEFT ? "←" : b == XB_RIGHT ? "→" : xk_label(b);   /* the computer key: in the middle of a TRIG key, else in the corner */
+   if (b > XB_PAGE_SYN + 3) {   /* an LFO's key: its graph at the right, the computer key under the name */
+      drawText(k, NSMakeRect(r.origin.x + 6, NSMaxY(r) - 15, 20, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentLeft);
+      [self drawLfo:b - XB_PAGE_SYN - 4 in:[self lfoRect:b - XB_PAGE_SYN - 4] on:_panel.led[XL_PAGE_SYN + b - XB_PAGE_SYN] != 0 face:down ? CAP_DOWN : CAP];
+      return;
+   }
    drawText(k, NSMakeRect(r.origin.x + 3, NSMaxY(r) - 14, r.size.width - 7, 13), 10.5, NSFontWeightMedium, C(down ? DARK : MUTED, 0.95), NSTextAlignmentRight);
+}
+
+/* ---- the LFOs' graphs on their keys, as Mono Track's LFO tabs have them ----------------------------------------------------- */
+
+enum : unsigned { LFO_FAST = 0xff5fa2 };   /* an LFO too quick for its graph's dot to follow */
+/* An LFO wave at x (0..1 of its cycle), in units of full scale: mt_wave's shapes. EXP falls by e^-4 a cycle at any speed;
+ * RND is eight held steps at half scale. */
+static double lfoShape(int wave, double x, const int8_t *rnd) {
+   switch (wave) {
+   case 0: return x <= 0.25 ? 4 * x : x > 0.75 ? 4 * x - 4 : 2 - 4 * x;
+   case 1: return -lfoShape(0, x, rnd);
+   case 3: return 1 - 2 * x;
+   case 4: return x < 0.5 ? 1 : -1;
+   case 5: return x < 0.5 ? -1 : 1;
+   case 6: return exp(-4 * x);
+   case 7: return -exp(-4 * x);
+   case 8: return x < 0.5 ? 2 * x : 0;
+   case 9: return x < 0.5 ? -2 * x : 0;
+   case 10: return rnd[(int)fmin(x * 8, 7)] / 128.0;
+   default: return 2 * x - 1;
+   }
+}
+- (NSRect)lfoRect:(int)l { const NSRect r = _cap[XB_PAGE_SYN + 4 + l]; return NSMakeRect(NSMaxX(r) - 52, r.origin.y + 6, 46, r.size.height - 12); }
+- (NSArray *)lfoRects { return @[[NSValue valueWithRect:[self lfoRect:0]], [NSValue valueWithRect:[self lfoRect:1]], [NSValue valueWithRect:[self lfoRect:2]]]; }
+/* An LFO's speed in cycles a second. From 4 to 12 its graph turns from a dot on the wave to the wave in pink: at 60 frames
+ * a second a faster dot lands anywhere from one frame to the next and only flickers. */
+- (double)lfoHz:(int)l { return _panel.lfo[l].inc / 8388608.0 * 44100 / 384; }
+- (double)lfoTrail:(int)l { return fmax(0, 1 - (_tickNow - _lfoMoved[l]) / 0.3); }   /* the dot's plume: full while it moves, gone 0.3 s after it stops */
+/* Once a tick: each graph's speed eases toward its LFO's, the dot's last move is noted, RND's steps are read while they can
+ * be followed, and a key whose graph would be drawn otherwise is drawn again. */
+- (void)followLfos {
+   const double dt = fmin(fmax(_tickNow - _lfoTick, 0), 0.1);
+   _lfoTick = _tickNow;
+   for (int l = 0; l < 3; ++l) {
+      const XLfo *o = &_panel.lfo[l];
+      const double target = fmin(fmax(([self lfoHz:l] - 4) / 8, 0), 1);
+      _lfoFast[l] += (target - _lfoFast[l]) * (1 - exp(-dt / 0.08));
+      if (fabs(target - _lfoFast[l]) < 0.02) _lfoFast[l] = target;
+      if (o->pos != _lfoSeen[l]) { _lfoSeen[l] = o->pos; _lfoMoved[l] = _tickNow; }
+      if (_lfoFast[l] < 0.5) memcpy(_lfoRnd[l], o->rnd, sizeof _lfoRnd[l]);
+      uint64_t h = 0xcbf29ce484222325ULL;
+      const BOOL hold = o->mode == 2;
+      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold,
+                                _lfoFast[l] < 1 ? (long long)floor(o->pos / 8388608.0 * 104) : 0, _lfoFast[l] < 1 && !hold ? (long long)floor([self lfoTrail:l] * 16) : 0,
+                                hold ? (long long)floor(o->hold_pos / 8388608.0 * 104) : 0, hold ? o->hold >> 16 : 0};
+      for (size_t i = 0; i < sizeof part / sizeof *part; ++i) h = (h ^ (uint64_t)part[i]) * 0x100000001b3ULL;
+      if (o->wave == 10) for (int k = 0; k < 8; ++k) h = (h ^ (uint8_t)_lfoRnd[l][k]) * 0x100000001b3ULL;
+      if (h != _lfoSig[l]) { _lfoSig[l] = h; [self setNeedsDisplayInRect:NSInsetRect([self lfoRect:l], -4, -4)]; }
+   }
+}
+/* The wave over one cycle, drawn from its shape so that it stays clean at any speed, on a zero line, with a dot where the
+ * LFO is now trailing a plume. Fast, the dot and plume fade out while the wave turns pink and glows. In HOLD the dot stays
+ * where the trig sampled the LFO, and a faint ring runs on where the next trig would sample it. face: the key's colour. */
+- (void)drawLfo:(int)l in:(NSRect)g on:(BOOL)on face:(unsigned)face {
+   CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+   const XLfo *o = &_panel.lfo[l];
+   const int wave = o->wave;
+   const double fast = _lfoFast[l], x0 = g.origin.x, w = g.size.width, mid = NSMidY(g), half = g.size.height / 2 - 1.5;
+   const int8_t *rnd = _lfoRnd[l];
+   CGPoint (^at)(double) = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoShape(wave, x, rnd) * half); };
+   const double alpha = o->depth == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
+   CGContextSaveGState(ctx);
+   CGContextSetAlpha(ctx, alpha);
+   CGContextSetLineWidth(ctx, 1);
+   CGContextSetStrokeColorWithColor(ctx, C(MUTED, 0.5).CGColor);
+   CGContextMoveToPoint(ctx, x0, mid);
+   CGContextAddLineToPoint(ctx, NSMaxX(g), mid);
+   CGContextStrokePath(ctx);
+   CGMutablePathRef path = CGPathCreateMutable();
+   enum { N = 104 };
+   for (int i = 0; i <= N; ++i) {
+      const CGPoint p = at(fmin((double)i / N, 0.9999));
+      if (i) CGPathAddLineToPoint(path, NULL, p.x, p.y); else CGPathMoveToPoint(path, NULL, p.x, p.y);
+   }
+   CGContextSetLineJoin(ctx, kCGLineJoinRound);
+   CGContextSetLineCap(ctx, kCGLineCapRound);
+   if (fast > 0) {
+      CGContextAddPath(ctx, path);
+      CGContextSetLineWidth(ctx, 3.5);
+      CGContextSetStrokeColorWithColor(ctx, C(LFO_FAST, 0.3 * fast).CGColor);
+      CGContextStrokePath(ctx);
+   }
+   CGContextAddPath(ctx, path);
+   CGContextSetLineWidth(ctx, 1.5);
+   CGContextSetStrokeColorWithColor(ctx, [C(on ? VALUE : TEXT, on ? 1 : 0.75) blendedColorWithFraction:fast ofColor:C(LFO_FAST, 1)].CGColor);
+   CGContextStrokePath(ctx);
+   CGPathRelease(path);
+   const BOOL hold = o->mode == 2;
+   const double x = fmin(o->pos / 8388608.0, 0.9999);
+   const CGPoint p = at(x);
+   if (fast < 1 && hold) {   /* where it runs on unheard */
+      CGContextSetAlpha(ctx, alpha * (1 - fast));
+      CGContextSetLineWidth(ctx, 1);
+      CGContextSetStrokeColorWithColor(ctx, C(MUTED, 1).CGColor);
+      CGContextStrokeEllipseInRect(ctx, CGRectMake(p.x - 2.5, p.y - 2.5, 5, 5));
+   }
+   if (hold && o->hold_pos >= 0) {   /* what its last trig sampled; before the first it sends 0 */
+      const CGPoint q = CGPointMake(x0 + fmin(o->hold_pos / 8388608.0, 0.9999) * w, mid - o->hold / 8388608.0 * half);
+      CGContextSetAlpha(ctx, alpha);
+      CGContextSetFillColorWithColor(ctx, C(face, 1).CGColor);
+      CGContextFillEllipseInRect(ctx, CGRectMake(q.x - 3.75, q.y - 3.75, 7.5, 7.5));
+      CGContextSetFillColorWithColor(ctx, C(VALUE, 1).CGColor);
+      CGContextFillEllipseInRect(ctx, CGRectMake(q.x - 2.5, q.y - 2.5, 5, 5));
+   }
+   if (fast < 1 && !hold) {
+      const double trail = [self lfoTrail:l], tail = fmin(fmax(0.1 + [self lfoHz:l] * 0.12, 0.1), 0.45);
+      CGContextSetAlpha(ctx, alpha * (1 - fast));
+      CGContextSetFillColorWithColor(ctx, C(face, 1).CGColor);   /* a ring of the key's own colour sets the dot off the wave */
+      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 3.75, p.y - 3.75, 7.5, 7.5));
+      if (trail > 0) {   /* the plume: strokes from ever nearer the dot, ever wider, adding up to a fading, widening tail */
+         enum { K = 12, T = 36 };
+         CGPoint q[T + 1];
+         double qx[T + 1];
+         for (int j = 0; j <= T; ++j) {
+            qx[j] = x - tail * (1 - (double)j / T);
+            if (qx[j] < 0) qx[j] += 1;
+            q[j] = at(qx[j]);
+         }
+         for (int i = 0; i < K; ++i) {
+            CGContextBeginPath(ctx);
+            for (int j = i * T / K; j <= T; ++j)
+               if (j == i * T / K || qx[j] < qx[j - 1]) CGContextMoveToPoint(ctx, q[j].x, q[j].y);   /* the cycle wraps */
+               else CGContextAddLineToPoint(ctx, q[j].x, q[j].y);
+            CGContextSetLineWidth(ctx, 1 + 3.5 * i / K);
+            CGContextSetStrokeColorWithColor(ctx, C(ACCENT, 0.16 * trail).CGColor);
+            CGContextStrokePath(ctx);
+         }
+      }
+      CGContextSetFillColorWithColor(ctx, C(VALUE, 1).CGColor);
+      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 2.5, p.y - 2.5, 5, 5));
+   }
+   CGContextRestoreGState(ctx);
 }
 
 /* ---- the tracks' meters ------------------------------------------------------------------------------------------------ */
@@ -1493,6 +1635,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
          if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:NSInsetRect([self areaOf:XB_TRIG1 + i], -2, -2)];
       for (int t = 0; t < 6; ++t)
          if (memcmp(&_panel.route[t], &_prev.route[t], sizeof _panel.route[t])) [self setNeedsDisplayInRect:_route[t]];
+      [self followLfos];
       for (int n = 0; n <= XN_COUNT; ++n)
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }

@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.18.4. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.19.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -119,7 +119,8 @@ with MASTER VOLUME is narrower and the tracks' wider, for that text; the
 panel's corner no longer shows the commit, which the menu has. 0.18.2:
 that column and the KIT and PATTERN keys under it start on one line.
 0.18.3: the MASTER VOLUME knob stands just over its name. 0.18.4: a track's
-LED and name stand by its key, its input and outputs left of them.
+LED and name stand by its key, its input and outputs left of them. 0.19.0:
+the three LFO keys of the EDIT column are taller and show each LFO running.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -208,6 +209,26 @@ track, an effect, a changed input, a bus turned on, 6xMONO, GND GND and MIDI
 SEQ mode, and that the row is redrawn with the change; NEIBOR's sources were
 checked on the emulated unit in 0.2.1, the lines themselves were not compared
 with anything of the unit's, which has no such display.
+
+The three LFO keys of the EDIT column (LFO 1, LFO 2, LFO 3) are taller than
+the four above them and each carries its LFO's graph, the same as on Mono
+Track's and Mono Super's LFO tabs (the plug-in's own; the unit has none):
+the wave over one cycle on a zero line, with a dot where the LFO is now and
+a short plume behind it. They are the LFOs of the track in focus (in POLY,
+of the track that sounds).
+
+* From 4 to 12 cycles a second the dot fades out and the wave turns pink: a
+  dot that fast only flickers.
+* With TRIG at HOLD the dot stays where the last trig sampled the LFO, and a
+  faint ring runs on where the next would.
+* With DPTH at 0 the graph is faint, as the LFO moves nothing; the graph of
+  the page shown is a little brighter.
+* RND shows its eight steps as last played.
+
+The graphs move only while the host runs the plug-in's audio and the editor
+is open. The test checks that the panel reports the LFO running, its wave
+and depth after the knobs are turned, and that the key is painted from them;
+the graph's shapes are Mono Track's, not compared with anything here.
 
 The TRIG keys are round, as Mono Super's pads, and each shows what it stands
 for (the plug-in's own; the LED above it is the unit's):

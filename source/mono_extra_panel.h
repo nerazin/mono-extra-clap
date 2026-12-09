@@ -37,6 +37,14 @@ typedef struct {
    bool silent;      /* GND GND: no sound to route */
 } XRoute;
 
+/* An LFO as it runs, for its graph on the editor's LFO key (the plug-in's own, as Mono Track's LFO tabs). */
+typedef struct {
+   int32_t pos, inc;         /* its place in the cycle, 0..0x800000, and the step it moves by, 384 samples apart */
+   int32_t hold_pos, hold;   /* HOLD: where its last trig sampled it (-1: none yet) and the value held, full scale 0x800000 */
+   int8_t wave, depth, mode; /* the wave played, 0-10; DPTH 0-127; TRIG as played: FREE TRIG HOLD ONE HALF */
+   int8_t rnd[8];            /* RND's eight steps as last played, in 2^-7 of full scale */
+} XLfo;
+
 typedef struct {
    uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
    uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
@@ -50,6 +58,7 @@ typedef struct {
    uint32_t heard;
    XPad pad[16];                   /* the TRIG keys */
    XRoute route[6];                /* the tracks' inputs and outputs; in MIDI SEQ mode the MIDI tracks' channels */
+   XLfo lfo[3];                    /* the three LFOs of the track in focus (POLY: of the track that sounds) */
 } XPanel;
 
 /* Implemented by the plug-in. */

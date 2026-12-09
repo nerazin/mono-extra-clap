@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_4"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_19_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -776,6 +776,53 @@ int main(int argc, char **argv) {
       noneHeld("after the routes");
    }
 
+   {   /* 0.19.0: the three LFOs' keys are taller than the other pages' and carry each LFO's graph, as Mono Track's tabs
+          (the user's): the panel reports the LFOs of the track in focus as they run, and the key shows its LFO's wave */
+      static XPanel pn;
+      NSArray *graphs = kv(@"lfoRects");
+      const NSRect syn = capOf(XB_PAGE_SYN);
+      CHECK(graphs.count == 3, "%d graphs", (int)graphs.count);
+      for (int l = 0; l < 3 && l < (int)graphs.count; ++l) {
+         const NSRect k = capOf(XB_PAGE_SYN + 4 + l), g = [graphs[l] rectValue];
+         CHECK(k.size.height >= 30 && k.size.height >= syn.size.height + 10 && k.size.width == syn.size.width && NSContainsRect(k, g) && g.size.width >= 40 && g.size.height >= 16,
+               "LFO %d's key %gx%g (SYNTHESIS %gx%g), its graph %gx%g", l + 1, k.size.width, k.size.height, syn.size.width, syn.size.height, g.size.width, g.size.height);
+      }
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");
+      play(4096);
+      X->panel(P, 0, &pn);
+      const int32_t pos = pn.lfo[0].pos;
+      const int wave = pn.lfo[0].wave;
+      CHECK(pos >= 0 && pos <= 0x800000 && wave >= 0 && wave < 10 && pn.lfo[0].inc > 0 && pn.lfo[0].mode == 0, "LFO 1 at the start: place %d, step %d, wave %d, TRIG %d", pos, pn.lfo[0].inc, wave, pn.lfo[0].mode);
+      play(8192);
+      X->panel(P, 0, &pn);
+      CHECK(pn.lfo[0].pos != pos, "LFO 1 does not run: still at %d", pn.lfo[0].pos);
+      const NSRect g = [graphs[0] rectValue];
+      int (^bright)(void) = ^{   /* pixels as bright as a wave drawn full */
+         pump();
+         NSBitmapImageRep *rep = render(all);
+         int n = 0;
+         for (CGFloat y = NSMinY(g); y < NSMaxY(g); y += 0.5) for (CGFloat x = NSMinX(g); x < NSMaxX(g); x += 0.5) n += lumAt(rep, x, y) > 560;
+         return n;
+      };
+      const int faint = bright();   /* DPTH 0 and another page shown: the graph is faint */
+      X->button(P, XB_PAGE_SYN + 4, true); X->button(P, XB_PAGE_SYN + 4, false);   /* LFO 1's page */
+      X->turn(P, XN_DATA_A + 3, 4);    /* WAVE: a list, four clicks an entry */
+      X->turn(P, XN_DATA_A + 7, 30);   /* DPTH */
+      play(4096);
+      X->panel(P, 0, &pn);
+      const int full = bright();
+      CHECK(pn.lfo[0].wave == wave + 1 && pn.lfo[0].depth == 30 && pn.lfo[1].wave == wave && pn.lfo[1].depth == 0, "WAVE and DPTH turned: LFO 1 wave %d depth %d, LFO 2 wave %d depth %d", pn.lfo[0].wave, pn.lfo[0].depth, pn.lfo[1].wave, pn.lfo[1].depth);
+      CHECK(faint < 8 && full > 40, "LFO 1's graph on its key: %d bright pixels with DPTH 0, %d with its page shown and DPTH 30", faint, full);
+      X->turn(P, XN_DATA_A + 7, -30);
+      X->turn(P, XN_DATA_A + 3, -4);
+      X->button(P, XB_PAGE_SYN, true); X->button(P, XB_PAGE_SYN, false);
+      play(4096);
+      X->panel(P, 0, &pn);
+      CHECK(pn.lfo[0].wave == wave && pn.lfo[0].depth == 0, "put back: wave %d depth %d", pn.lfo[0].wave, pn.lfo[0].depth);
+      P->deactivate(P);
+      noneHeld("after the LFOs' keys");
+   }
+
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its
           default, as one gesture, but not while a trig is held (its first click took the lock off) */
       const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
@@ -984,6 +1031,7 @@ int main(int argc, char **argv) {
    /* ---- what is drawn ---- */
    for (int b = 0; b < XB_COUNT; ++b) {
       const NSRect r = capOf(b);
+      if (b > XB_PAGE_SYN + 3) { X->button(P, b, true); X->button(P, b, false); pump(); }   /* an LFO's key draws its graph brighter while its page is shown (0.19.0): shown before and after */
       const uint64_t up = hashRect(r);
       const NSPoint c = mid(capOf(b));
       mouse(NSEventTypeLeftMouseDown, c.x, c.y);
