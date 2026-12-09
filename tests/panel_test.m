@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_17_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_17_2"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -537,6 +537,34 @@ int main(int argc, char **argv) {
       play(22050);
       X->panel(P, 0, &pn);
       CHECK(pn.g.main.beat == 2 && pn.play >= 0 && pn.play != at, "a beat on: beat %d, playhead %d", pn.g.main.beat, pn.play);
+      {  /* 0.17.2: the pattern two bars long and the keys showing the second while the first plays: the unit's running light
+            there is red as a trig's; the editor has it blue */
+         const int on = pn.play;
+         X->button(P, XB_FUNCTION, true); X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false); X->button(P, XB_FUNCTION, false);   /* SCALE SETUP */
+         X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false);   /* 32 steps */
+         X->button(P, XB_NO, true); X->button(P, XB_NO, false);
+         X->panel(P, 0, &pn);
+         CHECK(pn.play == on && pn.play_far == -1, "two bars, the first shown: playhead %d, far %d", pn.play, pn.play_far);
+         X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false);   /* the keys show the second bar */
+         X->panel(P, 0, &pn);
+         CHECK(pn.play == -1 && pn.play_far == on && pn.led[XL_TRIG1 + on] == 2 && pn.led[XL_SCALE1 + 1], "the second bar shown: playhead %d, far %d (the first bar's was %d), its LED %d", pn.play, pn.play_far, on, on >= 0 ? pn.led[XL_TRIG1 + on] : -1);
+         pump();
+         if (pn.play_far >= 0) {
+            NSBitmapImageRep *rep = render(all);
+            int c[3];
+            const NSRect led = [kv(@"ledRects")[XL_TRIG1 + pn.play_far] rectValue];
+            rgbAt(rep, NSMidX(led), NSMidY(led), c);
+            CHECK(c[2] > 180 && c[2] > c[0] + 80 && c[1] < 200, "the far playhead's LED is not blue: %d %d %d", c[0], c[1], c[2]);
+         }
+         X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false);   /* the first bar again */
+         X->button(P, XB_FUNCTION, true); X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false); X->button(P, XB_FUNCTION, false);
+         X->button(P, XB_RIGHT, true); X->button(P, XB_RIGHT, false);
+         X->button(P, XB_DOWN, true); X->button(P, XB_DOWN, false);   /* sixteen steps again */
+         X->button(P, XB_NO, true); X->button(P, XB_NO, false);
+         X->button(P, XB_SCALE, true); X->button(P, XB_SCALE, false);   /* one bar: there is no other to show */
+         X->panel(P, 0, &pn);
+         CHECK(pn.play == on && pn.play_far == -1, "one bar again: playhead %d, far %d", pn.play, pn.play_far);   /* with two, SCALE would have shown the second */
+      }
       X->button(P, XB_REC, true); X->button(P, XB_REC, false);
       X->button(P, XB_STOP, true); X->button(P, XB_STOP, false);
       play(4096);

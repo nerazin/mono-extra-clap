@@ -804,13 +804,17 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    else if (top == W_MUTE) mute_leds(x, out->led);
    else if (x->rec & XR_STEP) st_leds(x, out->led);   /* STEP RECORDING's first, as 0x21a8c4 asks */
    else if (x->rec & XR_GRID) gr_leds(x, out->led);
-   out->play = -1;   /* the playhead over the trigs a recording shows, which the unit does not show (the user's, 2026-12-07) */
-   if (top != W_ARP && top != W_SWING && top != W_SLIDE && top != W_MUTE && (x->rec & (XR_STEP | XR_GRID)) && run == 1 && step >= 0 && step / 16 == x->spage) out->play = (int8_t)(step & 15);
-   else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
+   out->play = out->play_far = -1;   /* the playhead over the trigs a recording shows, which the unit does not show (the user's, 2026-12-07) */
+   const bool trigs = top != W_ARP && top != W_SWING && top != W_SLIDE && top != W_MUTE && (x->rec & (XR_STEP | XR_GRID));
+   if (trigs && run == 1 && step >= 0 && step / 16 == x->spage) out->play = (int8_t)(step & 15);
+   else if (run == 1 && step >= 0) {
+      out->led[XL_TRIG1 + (step & 15)] = 2;
+      if (trigs) out->play_far = (int8_t)(step & 15);   /* in another bar than the keys show: for the editor, not to be taken for a trig (the user's, 2026-12-09) */
+   }
    if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything, yellow the one playing (seen on the unit) */
       if (!x->down[XB_BANK_A + k]) continue;
       for (int i = 0; i < 16; ++i) { const int at = 16 * (4 * x->group + k) + i; out->led[XL_TRIG1 + i] = at == mx_pattern_now(x) ? 3 : mx_pat_used(x, at) ? 2 : 0; }
-      out->play = -1;
+      out->play = out->play_far = -1;
       break;
    }
    out->led[XL_TEMPO] = fmod(run ? clock : now * atomic_load(&x->tempo) / 60.0, 24.0) < 6.0;

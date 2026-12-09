@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.17.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.17.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -111,7 +111,9 @@ your choosing or only verify them, and Export SysEx can send a range.
 0.17.0: the windows the KIT key opens (KIT, SONG and GLOBAL, and everything
 under them) are redrawn in the editor; what they do has not changed.
 0.17.1: ASSIGN's picture for KEY TRK is an octave of a keyboard with one key
-lit (before, a box with blocks that ran over its edge).
+lit (before, a box with blocks that ran over its edge). 0.17.2: while
+recording, the playhead in a bar the TRIG keys do not show is a blue LED
+(before, red as a trig's).
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -444,7 +446,9 @@ Different by design:
   the bar from the start, where the unit's screen marks the pattern's page
   playing. While GRID or STEP RECORDING shows the trigs and the sequencer
   plays, the TRIG key of the step playing has a white LED; the unit shows no
-  playhead there.
+  playhead there. While the step playing is in another bar than the keys
+  show, the unit lights that step's place red, as a trig; the editor has it
+  blue (0.17.2).
 - The level meters beside the TRACK keys are the plug-in's own; the unit
   prints MUTE there (FUNCTION + a TRACK key mutes it, as on the unit).
 

@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_17_1
+#define PanelView MonoExtraPanelView_0_17_2
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -34,7 +34,7 @@ static NSColor *C(unsigned rgb, double a) {
 }
 enum : unsigned { BG = 0x141518, PANEL = 0x1d1f24, LINE = 0x31343c, TEXT = 0xd5d8df, MUTED = 0x858a96, VALUE = 0xeef1f6, DARK = 0x101114,
                   CAP = 0x2a2d35, CAP_EDGE = 0x4a4f5a, CAP_DOWN = 0x6b7486, ACCENT = 0x8fd3ff, LED_OFF = 0x2a2e36,
-                  LED_RED = 0xff453a, LED_GREEN = 0x32d74b, LED_YELLOW = 0xffd60a, LED_PLAY = 0xf4f8ff, LCD_BG = 0x0d1a1c, LCD_ON = 0xd2f7ee, KNOB = 0x2f323a };
+                  LED_RED = 0xff453a, LED_GREEN = 0x32d74b, LED_YELLOW = 0xffd60a, LED_PLAY = 0xf4f8ff, LED_FAR = 0x4f8fd8, LCD_BG = 0x0d1a1c, LCD_ON = 0xd2f7ee, KNOB = 0x2f323a };
 
 static FILE *libraryFile(const char *name, const char *mode) {
    const char *home = getenv("HOME");   /* not NSHomeDirectory(), so a test can point it elsewhere */
@@ -1267,6 +1267,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       strokeRound(r, rad, 1.6, C(v ? color : LED_PLAY, 1));
       return;
    }
+   if (l >= XL_TRIG1 && l <= XL_TRIG16 && l - XL_TRIG1 == _panel.play_far) color = LED_FAR;   /* the playhead in a bar the keys do not show: blue, not a trig's red */
    if (v) {   /* a glow */
       CGContextSetFillColorWithColor(g, C(color, 0.25).CGColor);
       CGContextFillEllipseInRect(g, NSInsetRect(r, -3, -3));
@@ -1441,8 +1442,8 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       if (memcmp(_panel.lcd, _prev.lcd, sizeof _panel.lcd) || memcmp(&_panel.g, &_prev.g, sizeof _panel.g)) [self setNeedsDisplayInRect:_bezel];
       for (int l = 0; l < XL_COUNT; ++l)
          if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:NSInsetRect(_led[l], -4, -4)];
-      if (_panel.play != _prev.play)
-         for (int i = 0; i < 2; ++i) { const int at = i ? _panel.play : _prev.play; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
+      if (_panel.play != _prev.play || _panel.play_far != _prev.play_far)
+         for (int i = 0; i < 4; ++i) { const int at = (int[]){_panel.play, _prev.play, _panel.play_far, _prev.play_far}[i]; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
       for (int i = 0; i < 16; ++i)
          if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:NSInsetRect([self areaOf:XB_TRIG1 + i], -2, -2)];
       for (int n = 0; n <= XN_COUNT; ++n)
