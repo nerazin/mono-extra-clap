@@ -1174,6 +1174,29 @@ int main(int argc, char **argv) {
       CHECK(rms(0) > 1e-3, "and the next key starts the new pattern's: %g", rms(0));
       note_off(p, 0, 60); note_off(p, 0, 64); note_off(p, 0, 67); note_off(p, 0, 72);
       render(p, 0, -1, 0);
+      {  /* 0.15.1: a step's chord is what the track's arpeggiator plays out of POLY too (before, only the step's own note):
+            C3 with G3 and C4 over it has more periods in the half second than C3 alone */
+         static uint8_t b[MX_PATTERN_SIZE];
+         int count[2] = {0, 0};
+         for (int chord = 1; chord >= 0; --chord) {
+            pat_of(p, 6, b);
+            for (int m = 0; m < 4; ++m) b[(m < 3 ? 0x30 * m : XP_NONE) + 7] = 1;   /* a note on step 1 */
+            b[XP_PITCH] = 48;
+            b[XP_CHORD + 7] = (uint8_t)chord;
+            b[0x554] = (uint8_t)(2 * chord);
+            b[0x17f8] = 55 << 1; b[0x17f9] = 0; b[0x17fa] = 60 << 1; b[0x17fb] = 0;
+            pat_send(p, 6, b);
+            command(p, MX_LOAD_PATTERN, 6);
+            set(p, OWN + ARP + 0, 1);
+            set(p, OWN + ARP + 1, 2);
+            playing = 1;
+            render(p, 0, -1, 0);
+            playing = 0;
+            count[chord] = periods(0);
+            render(p, 0, -1, 0);
+         }
+         CHECK(count[0] > 40 && count[1] > count[0] * 5 / 4, "a chord on the step is heard in the arpeggio: %d periods with it, %d without", count[1], count[0]);
+      }
       set(p, OWN + PAT_NUMBER, 0);
       render(p, 0, -1, 0);
       CHECK(rms(0) < 1e-6, "all keys gone, silence: %g", rms(0));

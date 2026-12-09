@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.15.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.15.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -104,7 +104,9 @@ RECORDING. It also fixes a MIDI track's note lasting a clock too long.
 routing, tempo, status asked for and set), Empty Reset in the menu, Control
 held turns a knob seven clicks a click (the unit's knob pressed while it
 turns), the unit's three own letters in names, and a song row's tempo and
-the tempo nudge timed as measured on the unit.
+the tempo nudge timed as measured on the unit. 0.15.1: a step's chord is
+what the track's arpeggiator plays out of POLY too (before, only the step's
+own note reached it).
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -445,6 +447,9 @@ Not built or simplified:
   octaves under what earlier versions played).
 - **Song Position Pointer in** is the host's position; none is read from
   MIDI.
+- **The SysEx assign of an effect** leaves the unit's track with no input
+  until it is routed (EDIT KIT's assign gives it NEIBOR); here the track
+  hears its NEIBOR at once.
 - **SysEx over MIDI:** besides the dumps and their requests the unit's
   commands are taken: the kit's name (0x55), the GLOBAL slot (0x56), assign
   machine (0x5b; its third byte 0 starts only the SYN page anew, as the OS
@@ -490,6 +495,9 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | A pattern of four notes with a lock, played for a bar and a half from PLAY: where each note starts in the main output, its level and its zero crossings (0.15.0) | every note starts within 70 samples of the unit's (the plug-in the earlier), levels within 4%, the same zero crossings |
 | The tempo nudge held for three seconds, the tempo sampled every 50 ms (0.15.0) | the same values (1%, then 3, 5, 7, 9, 10%) within a sample of the same times |
 | Naming a kit with the unit's own letters; the arpeggiator played from FUNCTION + TRIG keys; the TRIG LEDs under a held BANK key; a track rotated; a parameter's NRPN and controller in, a tempo edit that waits for FUNCTION, the song's place sent at STOP; COPY and PASTE MIDI TRACK and PATTERN in MIDI SEQ mode; a key in LIVE RECORDING on a MIDI track (0.15.0) | the same memory, LEDs and MIDI out |
+| The sound of the main output on the emulated unit and here, stretch by stretch (0.15.1): each of the fifteen synth machines on three notes and its release; the seven effects on a sine at five pitches; a track's DIST, VOL, PAN, ATK, DEC, PORT, the filter's settings on a sine across the keyboard, EQ, SRR; an LFO on the pitch in TRIG, HOLD, ONE and HALF with four waves, in eight slices a note; each track alone and the six together | levels within 0.25 dB and the same zero crossings, but where an oscillator runs free: FM+'s three machines differ from note to note on both (up to 1.2 dB between the two), and the first note after one machine replaced another differs (SWAVE PULS after SAW: 5.5 dB) |
+| A sixteen-step pattern played note by note: plain, with swing, with locks and a slide, with a second track of the other DSP; the delay's echoes; an arpeggio of held keys (0.15.1) | every note within 84 samples of the unit's (here the earlier), the echoes within 53; after the delay's time is turned the echoes stand up to 190 samples apart (the two count the knob's steps at other moments) |
+| The arpeggio a step's chord makes, MIDI out (0.15.1) | the same notes in the same order (before 0.15.1 only the step's own note was played) |
 | The sound of the main output, its level and zero crossings over seven stretches: a trig NRPN before any note, the release NRPN, the pitch NRPN with all trigs, a key, controller 120, a trig NRPN on another channel; and a key with a trig held (0.15.0) | levels within 0.6%, zero crossings within one; the held trig's key silent on both |
 | Locks on an LFO's list knobs, on two steps: the pattern's lock slots (0.15.0) | 31 lines, 0 differ |
 | STEP RECORDING's chord editing on a track (a key held, then the arrows, ENTER/YES and EXIT/NO; a TRIG key held), and EXIT/NO on a held trig with the small keyboard there: the pattern's memory and the screens against the emulated unit (0.14.0) | the same notes and chord list; the small keyboard's window the same size and lines in every screen looked at |

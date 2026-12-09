@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.15.0"
+#define MT_VERSION "0.15.1"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -631,6 +631,7 @@ static int su_voice_on(void *super, const Plugin *s, const Voice *v, int *key); 
 static int su_voice_off(void *super, const Plugin *s, const Voice *v, int key, int *back);
 static bool su_muted(void *super, const Plugin *s);
 static bool su_keys_held(void *super, const Plugin *s);
+static bool su_arp_set(void *super, const Plugin *s);   /* the pattern has the track's arpeggiator on */
 static bool mx_seq_nrpn(void *super, const Plugin *s, int kind, int a);   /* in mono_extra_out.h */
 /* Mono Extra's song (mono_extra_song.h): found by the host's place; moved on at a pattern's end; its row's steps. */
 static void mx_song_place(void *super, const Plugin *s, int64_t c);
@@ -868,7 +869,9 @@ static void seq_step(Plugin *s, int step) {
    }
    MtMsg msg[4 * MT_HELD];
    const int pitch = atomic_load_explicit(&q->pitch[step], memory_order_relaxed);
-   const int n = mt_step_msgs(bits, pitch, chord, s->poly, midi, s->seq_held, &s->seq_nheld, msg);
+   /* a step's chord goes out in POLY, and to a track whose arpeggiator the pattern has on (0x234062 reads its MODE at
+      the pattern's +0x452; measured on the unit: a chord on a step is what the arpeggiator plays) */
+   const int n = mt_step_msgs(bits, pitch, chord, s->poly || (s->super && su_arp_set(s->super, s)), midi, s->seq_held, &s->seq_nheld, msg);
    if (s->super && su_keys_held(s->super, s)) {
       /* While a key from outside is held on the track, the clock routine sends none of the step's messages (0x23901e reads
          0x2c02aa): the keys have the track. A step with a note or a NOTE OFF still empties the list of what the sequencer

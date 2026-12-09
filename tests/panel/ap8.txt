@@ -1,0 +1,49 @@
+press FUNCTION
+tap KIT
+release FUNCTION
+tap YES
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+tap DOWN
+tap RIGHT
+tap RIGHT
+echo out
+ram 7162a0 16
+tap NO
+tap NO
+tap NO
+tap NO
+press FUNCTION
+tap BANKA
+release FUNCTION
+enc B 4
+enc D 4
+tap NO
+tap REC
+tap TRIG1
+press TRIG1
+midi 90 30 64
+midi 90 37 64
+midi 90 3c 64
+run 3000
+midi 80 30 00
+midi 80 37 00
+midi 80 3c 00
+release TRIG1
+tap TRIG9
+tap REC
+echo the pattern
+ram 716d88 16
+ram 717038 1
+ram 7182dc 8
+ram 716ae4 8
+run 4000
+midiout
+tap PLAY
+run 132000
+tap STOP
+run 6000
+echo arpeggio from the sequencer
+midiout

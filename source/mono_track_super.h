@@ -1101,6 +1101,7 @@ static int su_seq_pitch(void *super, const Plugin *s, int note) { return m6_move
 static bool mx_song_muted(const Super *u, int t);   /* Mono Extra: a song row's mutes (mono_extra_song.h) */
 /* Keys from outside are down on the track (0x2c02aa): its sequencer's notes and trigs wait (seq_step). */
 static bool su_keys_held(void *super, const Plugin *s) { return ((Super *)super)->cpu.keys[s->base / SU_STRIDE] != 0; }
+static bool su_arp_set(void *super, const Plugin *s) { const MonoSixHost *c = &((Super *)super)->cpu; return c->arp_set[c->pattern][s->base / SU_STRIDE].mode != 0; }
 static bool su_muted(void *super, const Plugin *s) { return ((Super *)super)->cpu.mute[s->base / SU_STRIDE] != 0 || mx_song_muted(super, s->base / SU_STRIDE); }
 
 /* A parameter event goes to its track with the track's own id; a note where the unit's handler sends it. */
