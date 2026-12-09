@@ -1,0 +1,39 @@
+press FUNCTION
+tap KIT
+release FUNCTION
+tap YES
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+tap DOWN
+tap RIGHT
+tap RIGHT
+echo out
+ram 7162a0 16
+tap NO
+tap NO
+tap NO
+press FUNCTION
+tap BANKA
+release FUNCTION
+enc B 4
+tap DOWN
+tap NO
+tap PLAY
+run 3000
+midiout
+midi 90 3c 64
+midi 90 40 64
+run 66150
+echo chord, AMP switch off
+midiout
+midi 80 3c 00
+midi 80 40 00
+run 22050
+echo off
+midiout
+tap STOP
+run 8000
+echo stopped
+midiout

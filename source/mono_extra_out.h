@@ -19,6 +19,7 @@ static void mx_out_flush(Super *u, const clap_output_events_t *out) {
       out->try_push(out, &e.header);
    }
    x->mo_n = 0;
+   x->stop_offs = false;
 }
 /* A note of one of the six tracks, before the note handler has it (su_note). CONTROL OUT1 says for the sequencer's,
  * the arpeggiators' and the panel's keys whether they play the track (INT), go out on its channel (OUT) or both
@@ -32,6 +33,7 @@ static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
    if (kind < 0) return false;
    const int mode = atomic_load_explicit(kind == 0 ? &x->out_seq : kind == 1 ? &x->out_arp : &x->out_key, memory_order_relaxed);   /* 0 INT, 1 OUT, 2 INT + OUT */
    if (mode && t < atomic_load_explicit(&x->span, memory_order_relaxed)
+       && !(kind == 0 && !vel && x->stop_offs)   /* a stop sent these note-offs itself, before its message */
        && !(kind == 0 && atomic_load_explicit(&x->out_arp, memory_order_relaxed) && u->cpu.arp[t].mode))
       mx_out(u, 3, 0x90 | (channel & 15), key & 127, vel & 127);
    return mode == 1;
@@ -41,8 +43,27 @@ static void ms_arp_tick(Super *u);   /* in mono_extra_mseq.h */
 /* The arpeggiators' notes that go out (CONTROL OUT1's ARP at OUT or INT+OUT), as the handler listed them. */
 static void mx_arp_out(Super *u) {
    MonoSixHost *c = &u->cpu;
-   if (u->extra) for (int i = 0; i < c->midi_n; ++i) mx_out(u, 3, 0x90 | ((c->base + c->midi[i].track) & 15), c->midi[i].key & 127, c->midi[i].vel);
+   if (u->extra) for (int i = 0; i < c->midi_n; ++i) {
+      if (!c->midi[i].nrpn) { mx_out(u, 3, 0x90 | ((c->base + c->midi[i].track) & 15), c->midi[i].key & 127, c->midi[i].vel); continue; }
+      mx_out(u, 3, 0xb0 | (c->base & 15), 99, c->midi[i].key & 127);
+      mx_out(u, 3, 0xb0 | (c->base & 15), 6, c->midi[i].vel & 127);
+   }
    c->midi_n = 0;
+}
+/* A step's pitch alone, its trigs alone or its release, which the sequencer sends as an NRPN on the base channel (0x70 +
+ * track: the pitch; 0x7f: 8 x track + AMP 1, FILT 2, LFO 4; 0x7e: the track), by CONTROL OUT1's SEQUENCER as its notes.
+ * True: it is not the track's to play (OUT alone). */
+static bool mx_seq_nrpn(void *super, const Plugin *s, int kind, int a) {   /* kind: 0 the pitch a, 1 the trigs a, 2 the release */
+   Super *u = super;
+   Extra *x = u->extra;
+   if (!x) return false;
+   const int t = s->base / SU_STRIDE, number = kind == 0 ? 0x70 + t : kind == 1 ? 0x7f : 0x7e, value = kind == 0 ? a : kind == 1 ? 8 * t + a : t;
+   const int mode = atomic_load_explicit(&x->out_seq, memory_order_relaxed);
+   if (mode && t < atomic_load_explicit(&x->span, memory_order_relaxed)) {
+      mx_out(u, 3, 0xb0 | (u->cpu.base & 15), 99, number & 127);
+      mx_out(u, 3, 0xb0 | (u->cpu.base & 15), 6, value & 127);
+   }
+   return mode == 1;
 }
 static void mx_out_tick(Super *u) {
    Extra *x = u->extra;
@@ -63,7 +84,14 @@ static void mx_out_transport(Extra *x, Super *u, bool stop_again) {
    u->frame = 0;
    if (!x->follow && atomic_load_explicit(&x->out_transport, memory_order_relaxed)) {
       if (x->run == 1 && x->run_was != 1) mx_out(u, 1, x->run_was == 2 ? 0xfb : 0xfa, 0, 0);
-      else if ((x->run != 1 && x->run_was == 1) || stop_again) mx_out(u, 1, 0xfc, 0, 0);
+      else if ((x->run != 1 && x->run_was == 1) || stop_again) {
+         /* the notes the sequencers hold end before the stop goes out, as on the unit (seq_stop ends them on the tracks in this block) */
+         const int mode = atomic_load_explicit(&x->out_seq, memory_order_relaxed), arp = atomic_load_explicit(&x->out_arp, memory_order_relaxed);
+         for (int t = 0; t < SU_TRACKS && t < atomic_load_explicit(&x->span, memory_order_relaxed) && mode && x->run_was == 1; ++t)
+            for (int i = u->track[t]->seq_nheld - 1; i >= 0 && !(arp && u->cpu.arp[t].mode); --i) mx_out(u, 3, 0x90 | ((u->cpu.base + t) & 15), u->track[t]->seq_held[i] & 127, 0);
+         x->stop_offs = x->run_was == 1;
+         mx_out(u, 1, 0xfc, 0, 0);
+      }
       if (x->spp_out >= 0) mx_out(u, 3, 0xf2, x->spp_out & 127, x->spp_out >> 7 & 127);   /* the song's place, in sixteenths (0x23f104, 0x23f18a) */
    }
    x->spp_out = -1;

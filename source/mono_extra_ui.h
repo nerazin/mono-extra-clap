@@ -383,7 +383,7 @@ void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
    const bool entered = x->held_step < 0;
    const int at = !entered ? x->held_step : !midi && (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
    const int id = midi ? k : mx_param(x->page, k);
-   if (at < 0 || (!midi && hidden(mx_tr(x, x->track)->machine, id))) return;
+   if (at < 0) return;
    MtPattern *q = gr_pat(x);
    const bool locked = atomic_load_explicit(&q->lock[at][id], memory_order_relaxed) >= 0;
    if (locked) {
@@ -401,6 +401,7 @@ void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
    }
    x->knob_acc[k] = 0;
    x->drop = 0;
+   x->kb_open = true;
    x->shown_until[k] = x->now + 3.0;
    gr_changed(x, locked ? "Clear Lock" : "Lock");
 }
@@ -652,7 +653,7 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    xg_role = XC_SONG;
    if (x->song) song_panel(x, l);
    xg_role = XC_NOTE;
-   if (x->held_step >= 0) gr_draw(x, l);
+   if (x->held_step >= 0 && x->kb_open) gr_draw(x, l);
    xg_role = XC_SCREEN;
 }
 
@@ -743,7 +744,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    const Plugin *s = mx_tr(x, x->track);
    x->now = now;
    if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
-   if (x->held && now - x->held_since >= 0.6) x->drop = 0;   /* held long: the trigs stay */
+   if (x->held && now - x->held_since >= 0.6) { x->drop = 0; x->kb_open = true; }   /* held long: the trigs stay, the small keyboard comes */
    xr_tick(x);
    if (x->song) song_follow(x);
    if (x->nudge_from && (x->down[XB_LEFT] || x->down[XB_RIGHT]) && abs(x->nudge_by) < 10 && now - x->nudge_at >= 0.1) {   /* a held nudge goes on */

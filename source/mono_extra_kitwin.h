@@ -222,11 +222,11 @@ static bool trig_button(Extra *x, int b, bool down) {
  * and two when it is off; up and down the same; then VEL and KEY. MIRR is on the first tab of its pair. Mono Extra has
  * no stick: MIDI pitch bend moves it right and left, controller 1 up and controller 2 down. ------------------------------ */
 
-typedef struct { const char *tab, *brief, *name, *source; int src, arrows; } XAssign;   /* src: JOY R, L, U, D, VEL, KEY; arrows: the stick's ways drawn full, bits R L U D */
-static const XAssign as_all[8] = {   /* brief: the tab's name where six tabs stand in a row (the unit's letters are narrower) */
-   {"JOY RL", "J RL", "JOY R/L", "(PBEND)", 0, 3}, {"JOY R", "J R", "JOY R", "(PBEND)", 0, 1}, {"JOY L", "J L", "JOY L", "(PBEND)", 1, 2},
-   {"JOY UD", "J UD", "JOY U/D", "(MODW)", 2, 12}, {"JOY U", "J U", "JOY U", "(MODW)", 2, 4}, {"JOY D", "J D", "JOY D", "(CC#02)", 3, 8},
-   {"VEL", "VEL", "KEY VEL", "(VELOCITY)", 4, 0}, {"KEY", "KEY", "KEY TRK", "(NOTE)", 5, 0},
+typedef struct { const char *tab, *name, *source; int src, arrows; } XAssign;   /* src: JOY R, L, U, D, VEL, KEY; arrows: the stick's ways drawn full, bits R L U D */
+static const XAssign as_all[8] = {
+   {"JOY RL", "JOY R/L", "(PBEND)", 0, 3}, {"JOY R", "JOY R", "(PBEND)", 0, 1}, {"JOY L", "JOY L", "(PBEND)", 1, 2},
+   {"JOY UD", "JOY U/D", "(MODW)", 2, 12}, {"JOY U", "JOY U", "(MODW)", 2, 4}, {"JOY D", "JOY D", "(CC#02)", 3, 8},
+   {"VEL", "KEY VEL", "(VELOCITY)", 4, 0}, {"KEY", "KEY TRK", "(NOTE)", 5, 0},
 };
 static int as_tabs(const Extra *x, const XAssign *tab[6]) {
    const int j = SU_JOY + SU_JOY_PER * x->track + SU_JOY_MIRR;
@@ -270,14 +270,14 @@ static void assign_draw(Extra *x, uint8_t *l) {
    xg_begin(l, XG_TABS, 5, 9, 119, 9, 0);
    xf_fill(l, 5, 9, 119, 9, 1);
    xg_end();
-   int wide = 0, pad = 5, gap = 2;   /* a tab is its name and pad; five full names fit closer together, six only in brief */
+   int wide = 0, pad = 5, gap = 2;   /* a tab is its name and pad; five stand closer together, six side by side with one line between two */
    for (int i = 0; i < tabs; ++i) wide += xd_tiny_w(tab[i]->tab);
-   const bool brief = wide + 5 * tabs > 117;
-   if (!brief && wide + 7 * tabs > 117) { pad = 4; gap = 1; }
-   for (int i = 0, at = 7; i < tabs; ++i) {   /* the tabs: the one open is clear */
-      const char *name = brief ? tab[i]->brief : tab[i]->tab;
+   if (wide + 7 * tabs > 117) { pad = 4; gap = 1; }
+   if (wide + 5 * tabs > 117) gap = -1;
+   for (int i = 0, at = gap < 0 ? 6 : 7; i < tabs; ++i) {   /* the tabs: the one open is clear */
+      const char *name = tab[i]->tab;
       const int w = xd_tiny_w(name) + pad;
-      xg_text(xg_begin(l, XG_TAB, at, 10, w, 8, i == open), name);
+      xg_text(xg_begin(l, XG_TAB, at, 10, w, 8, (i == open) | (gap < 0) << 1), name);   /* 2: tabs side by side, a line shared */
       if (i == open) xf_fill(l, at, 10, w, 8, 0); else xf_frame(l, at, 10, w, 7, 0);
       xd_tiny(l, at + pad - 2, 12, name, i == open);
       xg_end();

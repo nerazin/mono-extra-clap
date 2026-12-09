@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_10_1
+#define PanelView MonoExtraPanelView_0_10_2
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -815,10 +815,12 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       break;
    }
    case XG_TAB: {
-      const NSRect r = NSInsetRect(px(o->x, o->y, o->w, o->h - 1), 0, 0.5);
-      if (o->a) fillRound(r, r.size.height / 2, C(L->surface, 1));
-      else strokeRound(r, r.size.height / 2, 1.2, C(0x3d4957, 1));
-      glyphs(t, XF_FONT_TINY, o->x + (o->w - 4 * (int)strlen(t) + 2) / 2, o->y + 1, C(o->a ? L->on : SOFT, 1));   /* in the middle of the pill: 3 in, or 2 in a narrow one */
+      const BOOL open = (o->a & 1) != 0, close = (o->a & 2) != 0;   /* close: six tabs side by side, each a little narrower and squarer so that they do not touch */
+      const NSRect r = NSInsetRect(close ? px(o->x + 0.5, o->y, o->w - 1, o->h - 1) : px(o->x, o->y, o->w, o->h - 1), 0, 0.5);
+      const CGFloat rad = close ? r.size.height / 4 : r.size.height / 2;
+      if (open) fillRound(r, rad, C(L->surface, 1));
+      else strokeRound(r, rad, 1.2, C(0x3d4957, 1));
+      glyphs(t, XF_FONT_TINY, o->x + (o->w - 4 * (int)strlen(t) + 2) / 2, o->y + 1, C(open ? L->on : SOFT, 1));   /* in the middle of the pill: 3 in, or 2 in a narrow one */
       break;
    }
    default: break;

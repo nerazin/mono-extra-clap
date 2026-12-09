@@ -196,6 +196,7 @@ static void xr_tick(Extra *x) {
          if (!before) gr_no_notes(q, x->held_step);
          if (!gr_append(q, x->held_step, key)) mx_message(x, "NOTE MEMORY FULL");
          x->drop = 0;
+         x->kb_open = true;
          gr_changed(x, "Note");
       } else if (x->rec & XR_STEP) st_note(x, at, key, vel != 0);
    }

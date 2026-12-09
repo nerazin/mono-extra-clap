@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.10.1"
+#define MT_VERSION "0.10.2"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -626,6 +626,7 @@ static int su_voice_on(void *super, const Plugin *s, const Voice *v, int *key); 
 static int su_voice_off(void *super, const Plugin *s, const Voice *v, int key, int *back);
 static bool su_muted(void *super, const Plugin *s);
 static bool su_keys_held(void *super, const Plugin *s);
+static bool mx_seq_nrpn(void *super, const Plugin *s, int kind, int a);   /* in mono_extra_out.h */
 /* Mono Extra's song (mono_extra_song.h): found by the host's place; moved on at a pattern's end; its row's steps. */
 static void mx_song_place(void *super, const Plugin *s, int64_t c);
 static bool mx_song_end(void *super, const Plugin *s, int64_t c);
@@ -830,11 +831,16 @@ static void seq_msg(Plugin *s, MtMsg m) {
    case MT_MSG_ON: if (s->super) su_seq_note(s->super, s, m.a, 100); else note_play(s, m.a, 100, PEND_ON | PEND_FILT | PEND_LFO); break;
    case MT_MSG_OFF: if (s->super) su_seq_note(s->super, s, m.a, 0); else note_off(s, m.a); break;
    case MT_MSG_PITCH: {   /* in Mono Super moved by TRANSPOSE as a note is, and dropped if that takes it out of range (0x24bb50) */
+      if (s->super && mx_seq_nrpn(s->super, s, 0, m.a)) break;   /* Mono Extra: to MIDI out, and there alone */
       const int note = s->super ? su_seq_pitch(s->super, s, m.a) : m.a;
       if (note >= 0) v->note = note;
    } break;
-   case MT_MSG_TRIGS: voice_trig(v, (m.a & MT_TRIG_AMP ? PEND_ON : 0u) | (m.a & MT_TRIG_FILT ? PEND_FILT : 0u) | (m.a & MT_TRIG_LFO ? PEND_LFO : 0u)); break;
-   default: v->pending = (v->pending & ~(unsigned)PEND_ON) | PEND_OFF; v->gate = false; break;
+   case MT_MSG_TRIGS:
+      if (s->super && mx_seq_nrpn(s->super, s, 1, m.a & 7)) break;
+      voice_trig(v, (m.a & MT_TRIG_AMP ? PEND_ON : 0u) | (m.a & MT_TRIG_FILT ? PEND_FILT : 0u) | (m.a & MT_TRIG_LFO ? PEND_LFO : 0u)); break;
+   default:
+      if (s->super && mx_seq_nrpn(s->super, s, 2, 0)) break;
+      v->pending = (v->pending & ~(unsigned)PEND_ON) | PEND_OFF; v->gate = false; break;
    }
 }
 /* The playhead reaches a step (0x234062, its messages sent as 0x23901e sends them): its locks, then its notes and trigs,

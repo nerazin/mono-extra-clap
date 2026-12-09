@@ -74,6 +74,8 @@ typedef struct Extra {
    int8_t key_step[16];               /* the step each TRIG key holds (0x26b784), -1 none */
    int held_step;                     /* the step the knobs lock and the arrows move (0x2579f0), -1 none */
    double held_since;                 /* when it was pressed: held 600 ms, its trig stays at the release */
+   bool stop_offs;                    /* this block's stop has sent the sequencers' note-offs to MIDI out already */
+   bool kb_open;                      /* the held trig's small keyboard is shown (0x26b79c): held 600 ms, or a knob, LEFT, RIGHT, or a first UP or DOWN (0x21a326) */
    int note_oct, note_n;              /* the note a new trig gets, the last one set (0x257a38, 0x26b7d8) */
    int chord_at;                      /* the chord list's cursor (0x26b7dc): 0 the step's own note */
    int spage;                         /* the track page the TRIG keys edit (0x26b870) */
@@ -339,8 +341,8 @@ static bool mx_midi(Super *u, const uint8_t *data) {
          if (note >= 0) su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_PITCH, t, note, 0, M6_SRC_MIDI, v));
       }
       else if (x->nrpn_hi == 0x7e && v < SU_TRACKS) su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_CUT, v, 0, 0, M6_SRC_MIDI, 0));   /* its AMP envelope released */
-      else if (x->nrpn_hi == 0x7f && (v >> 3) < SU_TRACKS)   /* its trigs: %XXXXALF */
-         su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_TRIGS, v >> 3, (v >> 2 & 1) | (v & 1) << 1 | (v >> 1 & 1) << 2, 0, M6_SRC_MIDI, 0));
+      else if (x->nrpn_hi == 0x7f && (v >> 3) < SU_TRACKS)   /* its trigs */
+         su_deliver(u, m, m6_put(&u->cpu, m, 0, M6_TRIGS, v >> 3, v & 7, 0, M6_SRC_MIDI, 0));   /* AMP 1, FILT 2, LFO 4, as the OS's handler reads them (0x24bb50) and its sequencer sends them */
       return true;
    }
    if (x && (data[0] & 0xf0) == 0xb0 && data[1] == 120) {   /* all notes off on a track's channel */

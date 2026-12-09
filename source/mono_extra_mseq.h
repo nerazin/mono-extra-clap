@@ -242,6 +242,7 @@ static void ms_turn(Extra *x, int k, int clicks) {
       const int now = atomic_load_explicit(&q->lock[x->held_step][k], memory_order_relaxed);
       atomic_store_explicit(&q->lock[x->held_step][k], (int8_t)clamp((now >= 0 ? now : *ms_byte(x, m, k)) + clicks, 0, 127), memory_order_relaxed);
       x->drop = 0;
+      x->kb_open = true;
       gr_changed(x, "Lock");
       return;
    }

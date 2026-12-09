@@ -1,0 +1,42 @@
+tap REC
+tap TRIG1
+press TRIG1
+ram 716d88 1
+tap UP
+ram 716d88 1
+tap UP
+ram 716d88 1
+tap DOWN
+ram 716d88 1
+tap RIGHT
+ram 716d88 1
+tap UP
+ram 716d88 1
+release TRIG1
+echo held long
+tap TRIG3
+press TRIG3
+run 35000
+tap UP
+ram 716d88 4
+release TRIG3
+echo after a knob
+tap PAGENEXT
+tap TRIG5
+press TRIG5
+enc A 2
+tap UP
+ram 716d88 6
+tap DOWN
+ram 716d88 6
+release TRIG5
+echo first down
+tap TRIG7
+press TRIG7
+tap DOWN
+tap DOWN
+tap RIGHT
+ram 716d88 8
+release TRIG7
+ram 716ae4 0x558
+tap REC

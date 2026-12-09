@@ -1,0 +1,22 @@
+tap REC
+tap TRIG1
+press TRIG1
+enc A 5
+enc C -2
+enc H 3
+release TRIG1
+echo locked
+ram 716ae4 0x700
+press TRIG1
+enc A -9
+enc B 1
+release TRIG1
+echo again
+ram 716ae4 0x700
+tap TRIG2
+tap REC
+tap PLAY
+run 30000
+tap STOP
+echo played
+ram 700028 0x2ba

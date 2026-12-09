@@ -163,6 +163,7 @@ static void gr_trig(Extra *x, int key, bool down) {
       x->drop &= ~(1ull << s);
       x->key_step[key] = (int8_t)s;
       x->held_step = s;
+      x->kb_open = false;
       if (!x->down[XB_FUNCTION]) {
          if (s >= pat_length(q)) { x->held_step = -1; return; }
          x->held_since = x->now;
@@ -195,11 +196,12 @@ static void gr_trig(Extra *x, int key, bool down) {
    x->held &= ~(1ull << s);
    x->held_step = -1;
    for (int i = 0; i < MT_STEPS && x->held_step < 0; ++i) if (x->held >> i & 1) x->held_step = i;
-   if (!x->held) x->chord_at = 0;
+   if (!x->held) { x->chord_at = 0; x->kb_open = false; }
 }
 /* Every held trig is let go of without its release's doing (the editor closed, recording ended). */
 static void gr_let_go(Extra *x) {
    x->held = x->drop = 0;
+   x->kb_open = false;
    x->held_step = -1;
    x->chord_at = 0;
    memset(x->key_step, -1, sizeof x->key_step);
@@ -235,9 +237,11 @@ static bool gr_button(Extra *x, int b, bool down) {
    if (!down) return true;
    MtPattern *q = gr_pat(x);
    const int s = x->held_step;
-   x->drop = 0;   /* shortcut: any of these keeps the trig, as a knob does (0x21a326); the unit's own rule for the arrows is its 600 ms timer */
+   const bool shown = x->kb_open;
+   x->drop = 0;   /* any of these keeps the trig and shows the small keyboard, as a knob does (0x21a326) */
+   x->kb_open = true;
    if (b == XB_LEFT || b == XB_RIGHT) gr_sideways(x, b == XB_RIGHT ? 1 : -1);
-   else if (b == XB_UP || b == XB_DOWN) gr_updown(x, b == XB_UP ? 1 : -1);
+   else if (b == XB_UP || b == XB_DOWN) { if (shown) gr_updown(x, b == XB_UP ? 1 : -1); }   /* 0x2027aa, 0x202452: they move the note only once the keyboard is there; LEFT and RIGHT at once */
    else if (b == XB_YES) { if (!x->chord_at) { if (gr_note(q, s, 0) < 0) { gr_write(x, s); gr_changed(x, "Note"); } else x->chord_at = 1; } }   /* 0x21cad8 */
    else { gr_no_notes(q, s); x->chord_at = 0; gr_changed(x, "Note"); }   /* EXIT/NO: a pitchless trig (0x21c7a6) */
    return true;
@@ -279,19 +283,19 @@ static int mx_turned(Extra *x, int k, int t, int id, int was, int clicks, bool l
 static void gr_turn(Extra *x, int k, int clicks, int s) {
    MtPattern *q = gr_pat(x);
    const Plugin *p = mx_tr(x, x->track);
-   const int id = mx_param(x->page, k);
-   if (hidden(p->machine, id)) return;
+   const int id = mx_param(x->page, k);   /* a knob the machine does not use is locked all the same, as on the unit */
    const int was = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed);
    const int v = mx_turned(x, k, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks, true);   /* a list's lock is taken to turn as the list does */
    const bool same = v == was && (pat_bits(q, s) & GR_ANY);   /* a click short of a list's next entry */
    x->drop = 0;   /* the held trigs stay (0x21a326) */
+   x->kb_open = true;
    if (!gr_lock(x, id, s, v)) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
    if (!(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);
    x->shown_until[k] = x->now + 3.0;
    if (!same) gr_changed(x, "Lock");
 }
 /* The TRIG LEDs in GRID RECORDING (0x21a8c4): green for any trig, yellow for a NOTE OFF, red where the trigs TRIG
- * SELECT shows are all there. A step with locks flashes fast. */
+ * SELECT shows are all there. A step with locks blinks. */
 static void gr_leds(const Extra *x, uint8_t *led) {
    const MtPattern *q = gr_pat(x);
    for (int i = 0; i < 16; ++i) {
@@ -303,7 +307,9 @@ static void gr_leds(const Extra *x, uint8_t *led) {
       if (x->trigsel == 3 ? (bits & GR_TRIG) == GR_TRIG : bits >> x->trigsel & 1) v = 2;
       bool locked = false;
       for (int id = 0; id < MT_LOCKS && !locked; ++id) locked = atomic_load_explicit(&q->lock[s][id], memory_order_relaxed) >= 0;
-      led[XL_TRIG1 + i] = (uint8_t)(locked && fmod(x->now, 0.16) < 0.08 ? 0 : v);
+      /* a step with locks blinks: its green light is turned the other way for 1024 samples of every 32768 (measured on the
+         unit: red shows yellow, green goes out, a NOTE OFF's yellow shows red) */
+      led[XL_TRIG1 + i] = (uint8_t)(locked && fmod(x->now, 32768 / 44100.0) < 1024 / 44100.0 ? v ^ 1 : v);
    }
 }
 

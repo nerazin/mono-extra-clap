@@ -74,7 +74,7 @@ typedef struct {
       tracks that have a channel (0x2c02c6), and the sequencer's to the track (0x2c02ee), which gates the note-off when an
       arpeggiator's list is empty or its settings are taken. What goes out waits in midi[] for the wrapper. */
    int arp_int, arp_out, seq_int, seq_out, span;   /* seq_out: 0x2c02f2, the sequencer's notes to MIDI out */
-   struct { uint8_t track, key, vel; } midi[32];
+   struct { uint8_t track, key, vel, nrpn; } midi[32];   /* nrpn: key is the NRPN's number and vel its value, on the base channel */
    int midi_n;
    int mute[M6_TRACKS];     /* 0x2bfeaa: 0 open, 2 just muted, 1 muted and MULTI TRIG's note-offs have emptied its list */
    /* TRIG POS */
@@ -271,7 +271,7 @@ static int m6_seq_off(MonoSixHost *c, int t, M6Msg *out, int n) {
       const int key = c->seq_held[t][--*c->seq_n[t]];
       if (c->seq_int) n = m6_note(c, c->base + t, key, 0, M6_SRC_SEQ, out, n);
       /* and to MIDI out, as the sequencer's own note-offs go (not while the track's arpeggiator plays them out) */
-      if (c->seq_out && t < c->span && !(c->arp_out && c->arp[t].mode) && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n++].vel = 0; }
+      if (c->seq_out && t < c->span && !(c->arp_out && c->arp[t].mode) && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n].vel = 0; c->midi[c->midi_n++].nrpn = 0; }
    }
    return n;
 }
@@ -295,7 +295,7 @@ static void m6_arp_reset(MonoSixHost *c, int t) {
 /* An arpeggiator's own note, on or off, as its clock sends it (0x232386): to the track through the handler if that is on
  * (internal), and to MIDI out if CONTROL OUT1's ARP has OUT and the track has a channel. */
 static int m6_arp_send(MonoSixHost *c, int t, int key, int vel, int internal, M6Msg *out, int n) {
-   if (c->arp_out && t < c->span && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n++].vel = (uint8_t)vel; }
+   if (c->arp_out && t < c->span && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n].vel = (uint8_t)vel; c->midi[c->midi_n++].nrpn = 0; }
    return internal ? m6_note(c, c->base + t, key, vel, M6_SRC_ARP, out, n) : n;
 }
 /* Its note sounding ends: before its next note (own), by the ARP setting; with its list empty or its settings taken, by
@@ -465,10 +465,12 @@ static int m6_arp_clock(MonoSixHost *c, int t, M6Msg *out, int n) {
       a->last = (int8_t)note;
       ++a->sounding;
       n = m6_arp_send(c, t, note, 100, c->arp_int, out, n);
-   } else {   /* shortcut: with a trig switch off the OS sends the pitch and the trigs out as NRPNs too; not built */
-      const int pitch = m6_moved(c, t, note);
-      if (pitch >= 0) n = m6_put(c, out, n, M6_PITCH, t, pitch, 0, M6_SRC_ARP, note);
-      if (trigs) n = m6_put(c, out, n, M6_TRIGS, t, trigs, 0, M6_SRC_ARP, 0);
+   } else {   /* a trig switch off: the pitch alone and the trigs that are on, as NRPNs 0x70 + track and 0x7f; out too */
+      const int pitch = m6_moved(c, t, note), nrpn[2][2] = {{0x70 + t, note & 127}, {0x7f, 8 * t + trigs}};
+      for (int i = 0; i < (trigs ? 2 : 1); ++i)
+         if (c->arp_out && c->span > 0 && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)nrpn[i][0]; c->midi[c->midi_n].vel = (uint8_t)nrpn[i][1]; c->midi[c->midi_n++].nrpn = 1; }
+      if (c->arp_int && pitch >= 0) n = m6_put(c, out, n, M6_PITCH, t, pitch, 0, M6_SRC_ARP, note);
+      if (c->arp_int && trigs) n = m6_put(c, out, n, M6_TRIGS, t, trigs, 0, M6_SRC_ARP, 0);
    }
    if (play <= M6_PLAY_UP) ++a->pos;
    else if (play == M6_PLAY_CYCLE) a->pos += a->dir;

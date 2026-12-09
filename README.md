@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.10.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.10.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -81,7 +81,14 @@ had no lock. 0.10.1 mends the arpeggiator in POLY, where a key went past it
 and sounded as one held note: it takes the keys and plays into the voices
 now, as on the unit. With it, the arpeggiators' notes go to MIDI out when
 CONTROL OUT1's ARP says so (they never did), and a track's sequencer is
-silent while a key is held on that track, as the unit's is. Read
+silent while a key is held on that track, as the unit's is. 0.10.2 settles
+small differences from the unit that those comparisons turned up: UP and
+DOWN move a held trig's note only once its small keyboard is shown; a knob
+the machine does not use can be locked; the sequencer's and an arpeggiator's
+pitch, trigs and release alone go to MIDI out as NRPNs; a stop sends the
+last note-offs before its message; the trigs NRPN coming in is read with the
+unit's bits; a locked step's LED blinks as the unit's; six tabs in ASSIGN
+keep their full names. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -378,19 +385,8 @@ Not built or simplified:
 - **An LFO's MIDI page** (an LFO moving PB or a CC of a MIDI track).
 - **A lock on a list knob** is taken to turn as the knob does (four clicks
   an entry); that was not compared.
-- **The sequencer's pitch, trigs and release alone** (a step with not all
-  three trigs, a NOTE OFF with nothing held) do not go to MIDI out; the unit
-  sends them as NRPNs. The same for an arpeggiator with a trig switch off.
-- **UP and DOWN on a held trig** move its note at the first press; on the
-  unit the first press moved nothing in one comparison. Not looked into.
-- **At STOP** the last note's note-off goes out after the stop message; the
-  unit sends it before.
-- **A knob the track's machine does not use** (GND SIN's first seven of SYN,
-  say) takes no lock; the unit makes one for it, which does nothing but
-  count among the pattern's 62.
-- **Six tabs in ASSIGN** (both MIRR off) are named J R, J L, J U, J D here,
-  the LCD's letters being wider than the unit's; the names in full stand
-  beside them.
+- **At STOP the MIDI tracks' notes** end after the stop message; where the
+  unit ends them was not compared.
 - **A MIDI track's step holds six notes at most**; the unit's list holds 400
   for the pattern.
 - **STEP RECORDING's chord list** cannot be edited with the arrows while a
@@ -529,7 +525,10 @@ MIDI track's value shows none.
 | MIDI out: TRIG keys, knob controllers, start, continue, stop | same messages |
 | MIDI tracks: grid editing, locks, playback, slide, transposes, swing, one arpeggiator case | same memory and messages |
 | An arpeggiator's notes to MIDI out while the sequencer runs: a chord and single keys, and the sequencer's notes fed to it with a key played over them; each in POLY and not | same messages, window by window (0.10.1) |
-| A key held over a playing sequence: the sequencer's notes stop, the note it held is let go | same messages (0.10.1), but for the release NRPN and the order at STOP listed above |
+| A key held over a playing sequence: the sequencer's notes stop, the note it held is let go | same messages (0.10.1; with the release NRPN and the order at STOP since 0.10.2) |
+| A step's pitch, trigs and release alone as NRPNs out; an arpeggiator with a trig switch off; the note-offs before the stop message | same messages (0.10.2) |
+| UP and DOWN on a held trig: at once, after the first press, after 0.8 s held, after a knob, from white and black keys | same memory (0.10.2) |
+| A knob the machine does not use (GND SIN's SYN) locked on a held trig, turned again, played | same memory (0.10.2) |
 
 "Same" leaves out the stale bytes listed above, samples taken exactly on a
 step's boundary, and LED flashes, whose phase could not be compared.
@@ -537,7 +536,8 @@ step's boundary, and LED flashes, whose phase could not be compared.
 Not compared with the unit, written from the manual or from a reading of the
 OS alone:
 
-- NRPN and controller 120 in; a track rotated by FUNCTION + LEFT or RIGHT;
+- NRPN and controller 120 in (the trigs NRPN's bits are the OS's handler's
+  since 0.10.2, read and not run); a track rotated by FUNCTION + LEFT or RIGHT;
   the TRIG LEDs while a BANK key is held; a tempo edit that waits for
   FUNCTION.
 - LIVE and STEP RECORDING of a MIDI track's notes; the MIDI tracks'

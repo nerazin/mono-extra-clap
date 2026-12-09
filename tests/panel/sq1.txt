@@ -1,0 +1,46 @@
+press FUNCTION
+tap KIT
+release FUNCTION
+tap YES
+tap DOWN
+tap RIGHT
+tap DOWN
+tap YES
+tap RIGHT
+tap RIGHT
+echo out
+ram 7162a0 16
+tap NO
+tap NO
+tap NO
+tap NO
+tap REC
+tap TRIG1
+tap TRIG5
+press TRIG5
+tap RIGHT
+tap RIGHT
+release TRIG5
+tap TRIG9
+tap TRIG13
+press FUNCTION
+tap TRIG15
+release FUNCTION
+tap REC
+midiout
+tap PLAY
+run 88200
+echo sequence
+midiout
+midi 90 45 64
+run 66150
+echo a key held
+midiout
+midi 80 45 00
+run 66150
+echo key off
+midiout
+tap STOP
+run 8000
+echo stopped
+midiout
