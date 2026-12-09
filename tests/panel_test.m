@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_10_2"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_11_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -947,7 +947,18 @@ int main(int argc, char **argv) {
       NSMenu *menu = [V valueForKey:@"sizeMenu"];
       int lines = 0;
       for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
-      CHECK(lines == 11, "the menu has %d lines", lines);
+      CHECK(lines == 12, "the menu has %d lines", lines);
+      {  /* 0.11.0: Export SysEx, the unit's four selections; a file written and read back */
+         NSMenuItem *ex = nil;
+         for (NSMenuItem *i in menu.itemArray) if ([i.title isEqual:@"Export SysEx"]) ex = i;
+         CHECK(ex.submenu.numberOfItems == 4 && ex.submenu.itemArray[2].tag == 2 && ex.submenu.itemArray[3].target == V, "Export SysEx's four selections: %d", (int)ex.submenu.numberOfItems);
+         NSURL *to = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/mx_export.syx", home]];
+         NSString *said = ((NSString *(*)(id, SEL, int, id))objc_msgSend)(V, sel_registerName("exportSysex:to:"), 2, to);
+         NSData *file = [NSData dataWithContentsOfURL:to];
+         CHECK([said hasPrefix:@"Written: 1 kit, 1 pattern."] && file.length > 100 && ((const uint8_t *)file.bytes)[0] == 0xf0 && ((const uint8_t *)file.bytes)[file.length - 1] == 0xf7, "the pattern and its kit exported: %s, %d bytes", said.UTF8String, (int)file.length);
+         NSString *back = ((NSString *(*)(id, SEL, id))objc_msgSend)(V, sel_registerName("importSysexData:"), file);
+         CHECK([back hasPrefix:@"Taken into the memory: 1 kit, 1 pattern."], "and imported again: %s", back.UTF8String);
+      }
       NSString *name = [NSString stringWithFormat:@"Mono Extra %s (", P->desc->version];
       CHECK([menu.itemArray[0].title hasPrefix:name] && !menu.itemArray[0].enabled, "the menu's first line: %s", menu.itemArray[0].title.UTF8String);
       CHECK([[V valueForKey:@"aboutText"] isEqual:menu.itemArray[0].title], "the version on the panel");

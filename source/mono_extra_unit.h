@@ -713,7 +713,7 @@ static void mx_ui_as_unit(const clap_plugin_t *p) {
    atomic_store(&u->changed, false);
    atomic_store(&x->tempo, 2893);
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 

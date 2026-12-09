@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_10_2
+#define PanelView MonoExtraPanelView_0_11_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -1466,6 +1466,16 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    h.state = mt_ui_precise_hidden() ? NSControlStateValueOn : NSControlStateValueOff;
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:@"Import SysEx…" action:@selector(importSysex:) keyEquivalent:@""].target = self;
+   {  /* the unit's SYSEX SEND, into a file: its four selections */
+      static NSString *const pick[4] = {@"All…", @"The Kit Being Played…", @"The Pattern Playing and Its Kit…", @"The Songs, Their Patterns and Kits…"};
+      NSMenu *sub = [NSMenu new];
+      for (int k = 0; k < 4; ++k) {
+         NSMenuItem *e = [sub addItemWithTitle:pick[k] action:@selector(exportSysex:) keyEquivalent:@""];
+         e.target = self;
+         e.tag = k;
+      }
+      [menu addItemWithTitle:@"Export SysEx" action:nil keyEquivalent:@""].submenu = sub;
+   }
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:[NSString stringWithFormat:@"Load Kit… (playing kit %d)", mx_ui_kit(_p) + 1] action:@selector(askKit:) keyEquivalent:@""].target = self;
    NSMenuItem *save = [menu addItemWithTitle:@"Save Kit As…" action:@selector(askKit:) keyEquivalent:@""];
@@ -1532,6 +1542,32 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    said.informativeText = size.unsignedLongLongValue > 64u << 20 ? @"This file is too large to be the unit's SysEx dumps."   /* its whole memory is under two megabytes */
                                                                  : [me importSysexData:[NSData dataWithContentsOfURL:panel.URL]];
    [said runModal];
+}
+/* The memory as a file of the unit's SysEx dumps (what: XE_..); what went, in words, or nil if it could not be written. */
+- (NSString *)exportSysex:(int)what to:(NSURL *)url {
+   static NSString *const name[4] = {@"kit", @"pattern", @"song", @"global slot"};
+   int n[4] = {0};
+   size_t size = 0;
+   uint8_t *bytes = mx_ui_sysex_export(_p, what, &size, n);
+   if (!bytes) return nil;
+   const BOOL ok = [[NSData dataWithBytesNoCopy:bytes length:size freeWhenDone:YES] writeToURL:url atomically:YES];
+   if (!ok) return nil;
+   NSMutableArray<NSString *> *parts = [NSMutableArray new];
+   for (int k = 0; k < 4; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], name[k], n[k] == 1 ? "" : "s"]];
+   return [NSString stringWithFormat:@"Written: %@.\nA kit and a song go as they were last saved; the kit being played was saved at its place first. The song being edited is not in the file unless it was saved (SONG, SAVE).", [parts componentsJoinedByString:@", "]];
+}
+- (void)exportSysex:(NSMenuItem *)m {
+   NSSavePanel *panel = [NSSavePanel savePanel];
+   PanelView *me = self;   /* the host may destroy the editor while the panel is open */
+   const int what = (int)m.tag;
+   panel.nameFieldStringValue = @"Mono Extra.syx";
+   panel.message = @"A SysEx file as the unit's SYSEX SEND makes it: it can be sent to a Monomachine or imported here.";
+   if ([panel runModal] != NSModalResponseOK || !me.superview) return;
+   NSString *said = [me exportSysex:what to:panel.URL];
+   NSAlert *a = [NSAlert new];
+   a.messageText = @"Export SysEx";
+   a.informativeText = said ? said : @"The file could not be written.";
+   [a runModal];
 }
 /* The kit memory by number, 1 to 128 as the unit counts them. */
 - (BOOL)loadKitNumber:(int)n { return mx_ui_kit_load(_p, n - 1); }

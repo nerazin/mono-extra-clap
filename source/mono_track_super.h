@@ -574,7 +574,7 @@ static void su_sysex_drain(Super *u) {   /* main thread */
       for (uint32_t i = 0; i < 4; ++i) n |= (uint32_t)u->sx_in[(tail + i) % SU_SYSEX] << (8 * i);
       for (uint32_t i = 0; i < n; ++i) msg[i] = u->sx_in[(tail + 4 + i) % SU_SYSEX];
       atomic_store_explicit(&u->sx_tail, tail + 4 + n, memory_order_release);
-      if (su_sysex(u, msg, (int)n) && mx_id(msg, (int)n) != MX_KIT_ASK && mx_id(msg, (int)n) != MX_PATTERN_ASK) su_state_changed(u, "SysEx");
+      if (su_sysex(u, msg, (int)n) && mx_id(msg, (int)n) != MX_KIT_ASK && mx_id(msg, (int)n) != MX_PATTERN_ASK && mx_id(msg, (int)n) != MX_SONG_ASK && mx_id(msg, (int)n) != MX_GLOBAL_ASK) su_state_changed(u, "SysEx");
    }
 }
 

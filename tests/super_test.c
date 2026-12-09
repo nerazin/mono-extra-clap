@@ -1571,6 +1571,27 @@ int main(int argc, char **argv) {
       CHECK(taken[0] == 1 && get(p, T(0, LEVEL)) == 77, "a file's only kit is loaded: level %g", get(p, T(0, LEVEL)));
       px->sysex(p, file, 20, taken);   /* a file cut short */
       CHECK(!taken[0] && !taken[4] && !taken[5] && get(p, T(0, LEVEL)) == 77, "a file cut short: %d %d %d", taken[0], taken[4], taken[5]);
+      {  /* 0.11.0: Export All is every place of the four memories, and an instance that imports it then exports the same bytes */
+         int c[4], d[4];
+         size_t size = 0, size2 = 0;
+         uint8_t *all = px->sysex_out(p, XE_ALL, &size, c);
+         CHECK(all && c[0] == 128 && c[1] == 128 && c[2] == 24 && c[3] == 8 && size > 100000, "Export All: %d kits, %d patterns, %d songs, %d slots, %zu bytes", c[0], c[1], c[2], c[3], size);
+         const clap_plugin_t *q = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         q->init(q);
+         q->activate(q, 44100, 1, 512);
+         const mx_panel_ext_t *qx = q->get_extension(q, MX_PANEL_EXT);
+         qx->sysex(q, all, size, taken);
+         if (callbacks) { callbacks = 0; q->on_main_thread(q); }
+         CHECK(taken[0] == 128 && taken[1] == 128 && taken[2] == 24 && taken[3] == 8 && !taken[4], "all of it imported: %d %d %d %d, %d refused", taken[0], taken[1], taken[2], taken[3], taken[4]);
+         uint8_t *again = qx->sysex_out(q, XE_ALL, &size2, d);
+         CHECK(again && size2 == size && !memcmp(all, again, size), "exported again from the other instance: the same %zu bytes (%zu)", size, size2);
+         free(again);
+         free(all);
+         uint8_t *one = px->sysex_out(p, XE_PAT_KIT, &size, c);
+         CHECK(one && c[0] == 1 && c[1] == 1 && !c[2] && !c[3] && one[6] == MX_KIT, "the pattern playing and its kit, the kit first: %d %d %d %d", c[0], c[1], c[2], c[3]);
+         free(one);
+         done(q);
+      }
       done(p);
    }
    {  /* VO-6 on a track: its knobs' names, and it speaks */

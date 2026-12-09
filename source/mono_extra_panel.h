@@ -57,6 +57,10 @@ bool mx_ui_close_by_window(const clap_plugin_t *p);                 /* the host'
    memory. taken: how many kits, patterns, songs and slots; then how many such dumps were refused, and how many other
    messages of the unit's were passed over. */
 void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);
+/* The memory as a .syx file's bytes, which the caller frees: the unit's SYSEX SEND and its four selections. count: how
+   many kits, patterns, songs and slots went. NULL: no memory for it. */
+enum { XE_ALL, XE_KIT, XE_PAT_KIT, XE_SONGS };
+uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[4]);
 int mx_ui_kit(const clap_plugin_t *p);                              /* the kit being played, 0-127 */
 bool mx_ui_kit_load(const clap_plugin_t *p, int n);                 /* kit n of the memory is played, as KIT > LOAD; false: no such number */
 bool mx_ui_kit_save(const clap_plugin_t *p, int n);                 /* the kit being played is saved as kit n under the name it has */
@@ -83,6 +87,7 @@ typedef struct {
    void (*touch)(const clap_plugin_t *p, bool held);                                      /* mx_ui_touch */
    void (*knob_click)(const clap_plugin_t *p, int knob);                                  /* mx_ui_knob_click */
    void (*as_unit)(const clap_plugin_t *p);   /* start as the unit's EMPTY RESET leaves it (120.5 BPM, LEVEL 90), not the plug-in's 120.0 and 127; before anything runs */
+   uint8_t *(*sysex_out)(const clap_plugin_t *p, int what, size_t *size, int count[4]);   /* mx_ui_sysex_export */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

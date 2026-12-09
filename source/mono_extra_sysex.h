@@ -179,14 +179,53 @@ static void sg_tidy(uint8_t *b) {
       if (bpm != 0xffff && (bpm < 30 || bpm > 300)) { w[R_BPM] = (uint8_t)((bpm < 30 ? 30 : 300) >> 8); w[R_BPM + 1] = (uint8_t)(bpm < 30 ? 30 : 300); }
    }
 }
+/* One place of the memory as the unit's dump of it (its senders 0x246e0a, 0x246cf4, 0x246bde, 0x246f20): kind 0 kit k,
+ * 1 pattern k, 2 song k of the song memory (version 2), 3 GLOBAL slot k (version 3). A place never used goes out as the
+ * unit has it after its EMPTY RESET. Its length; out: MX_MESSAGE(MX_PATTERN_SIZE) bytes at most. Main thread. */
+enum { MX_LOAD_SONG = 0x6c, MX_SAVE_SONG = 0x6d, MX_SONG_VERSION = 2, MX_GLOBAL_VERSION = 3 };
+static int mx_dump_of(Super *u, int kind, int k, uint8_t *out) {
+   static uint8_t mem[MX_PATTERN_SIZE], runs[2 * MX_PATTERN_SIZE];
+   const Extra *x = u->extra;
+   _Static_assert(SG_SIZE <= MX_PATTERN_SIZE && MX_SLOT <= MX_PATTERN_SIZE, "the scratch holds any of the four");
+   switch (kind) {
+   case 0:
+      if (u->kit_has[k]) memcpy(mem, u->kit[k], MX_KIT_SIZE); else su_kit_new(mem, u->new_level);
+      return mx_dump(MX_KIT, MX_KIT_VERSION, k, mem, MX_KIT_SIZE, out, runs);
+   case 1:
+      su_pat_image(u, k, mem);
+      ms_image(x, k, mem);
+      return mx_dump(MX_PATTERN, MX_PATTERN_VERSION, k, mem, MX_PATTERN_SIZE, out, runs);
+   case 2:
+      memcpy(mem, x->songs[k], SG_SIZE);
+      if (mem[0] == 0xff) sg_empty(mem, false);
+      return mx_dump(MX_SONG, MX_SONG_VERSION, k, mem, SG_SIZE, out, runs);
+   default: return mx_dump(MX_GLOBAL, MX_GLOBAL_VERSION, k, x->glob[k], MX_SLOT, out, runs);
+   }
+}
 /* A song's dump goes into the song memory at its number, a GLOBAL slot's into that slot; each as far as it reaches,
- * as the unit unpacks them over what is there. The slot in use is taken up at once. */
+ * as the unit unpacks them over what is there. The slot in use is taken up at once. A request for a song or a slot is
+ * answered with its dump (0x246ce0, 0x247018); LOAD SONG and SAVE SONG by number (0x24a972, 0x24a942) do what the SONG
+ * menu's do. */
 static bool mx_sysex(Super *u, const uint8_t *msg, int n) {
    static uint8_t mem[SG_SIZE];   /* main thread only */
    Extra *x = u->extra;
    int version, number;
    if (!x) return false;
    switch (mx_id(msg, n)) {
+   case MX_SONG_ASK: case MX_GLOBAL_ASK: {
+      const bool song = mx_id(msg, n) == MX_SONG_ASK;
+      if (n != 9 || msg[7] >= (song ? SG_SLOTS : 8) || atomic_load(&u->sx_out_size)) return false;   /* one answer at a time */
+      atomic_store(&u->sx_out_size, (uint32_t)mx_dump_of(u, song ? 2 : 3, msg[7], u->sx_out));
+      return true;
+   }
+   case MX_LOAD_SONG: return n == 9 && msg[7] < SG_SLOTS && song_load(x, msg[7]);
+   case MX_SAVE_SONG: {
+      char name[SG_NAME + 1] = {0};
+      if (n != 9 || msg[7] >= SG_SLOTS) return false;
+      for (int i = 0; i < SG_NAME; ++i) name[i] = (char)atomic_load_explicit(&x->sng[i], memory_order_relaxed);
+      song_save(x, msg[7], name);
+      return true;
+   }
    case MX_SONG: {
       const int size = mx_open(msg, n, &version, &number, mem, SG_SIZE);
       if (size < 0 || version != 2 || number >= SG_SLOTS) return false;
@@ -251,6 +290,37 @@ void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, 
 }
 /* The kit memory by number, 0-127, for the menu: which kit is being played; that kit loaded, as KIT > LOAD does it (an
  * empty place gives a new kit); the kit being played saved there under the name it has. False: no such number. */
+/* The unit's SYSEX SEND as a file's bytes (the caller frees them): what is chosen goes in the order the unit sends it
+ * (0x207bd8): kits rising, then patterns, songs, GLOBAL slots. XE_ALL: every place of the four memories. XE_KIT: the kit
+ * being played. XE_PAT_KIT: the pattern playing and its kit. XE_SONGS: every song of the song memory that is in use, the
+ * patterns its rows name and their kits. A pattern that names no kit goes with the kit being played. If that kit goes
+ * out it is saved at its place first, since the dump is of the memory, as on the unit. count: how many of each. */
+uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[4]) {
+   static const int places[4] = {SU_KITS, UI_PATTERNS, SG_SLOTS, 8}, room[4] = {MX_MESSAGE(MX_KIT_SIZE), MX_MESSAGE(MX_PATTERN_SIZE), MX_MESSAGE(SG_SIZE), MX_MESSAGE(MX_SLOT)};
+   Super *u = p->plugin_data;
+   Extra *x = u->extra;
+   uint8_t pick[4][128] = {{0}};
+   size_t cap = 0, n = 0;
+   if (what == XE_ALL) for (int kind = 0; kind < 4; ++kind) memset(pick[kind], 1, (size_t)places[kind]);
+   else if (what == XE_KIT) pick[0][u->kit_at] = 1;
+   else if (what == XE_PAT_KIT) pick[1][u->track[0]->seq.pat] = 1;
+   else
+      for (int s = 0; s < SG_SLOTS; ++s) {
+         if (x->songs[s][0] == 0xff) continue;
+         pick[2][s] = 1;
+         for (int r = 0; r < SG_ROWS; ++r) { const int k = x->songs[s][SG_NAME + SG_ROW * r + R_PAT]; if (k < UI_PATTERNS) pick[1][k] = 1; }
+      }
+   for (int k = 0; k < UI_PATTERNS; ++k)
+      if (pick[1][k]) { const int kit = atomic_load_explicit(&u->pat_kit[k], memory_order_relaxed); pick[0][kit == SU_NO_KIT || kit >= SU_KITS ? u->kit_at : kit] = 1; }
+   if (pick[0][u->kit_at]) kit_save(x, u->kit_at, NULL);
+   su_scene_sync(u);   /* what the parameters say of the playing pattern first */
+   memset(count, 0, 4 * sizeof *count);
+   for (int kind = 0; kind < 4; ++kind) for (int k = 0; k < places[kind]; ++k) if (pick[kind][k]) { cap += (size_t)room[kind]; ++count[kind]; }
+   uint8_t *out = malloc(cap ? cap : 1);
+   for (int kind = 0; out && kind < 4; ++kind) for (int k = 0; k < places[kind]; ++k) if (pick[kind][k]) n += (size_t)mx_dump_of(u, kind, k, out + n);
+   *size = out ? n : 0;
+   return out;
+}
 int mx_ui_kit(const clap_plugin_t *p) { return ((const Super *)p->plugin_data)->kit_at; }
 bool mx_ui_kit_load(const clap_plugin_t *p, int n) {
    if (n < 0 || n >= SU_KITS) return false;

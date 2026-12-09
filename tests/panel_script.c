@@ -15,6 +15,7 @@
  *   level                   the peak of each output since the last one, in 24-bit units
  *   save FILE / load FILE   the state
  *   ram ADDR LEN            the unit's memory as the plug-in keeps it (hex address; LEN decimal or 0x..)
+ *   export WHAT FILE        the memory as a file of the unit's SysEx dumps: all, kit, pat (and its kit), songs (with patterns and kits)
  *   sysex FILE              a file of the unit's SysEx dumps read as the editor's Import SysEx reads it; what was taken
  *   echo TEXT */
 #include <clap/clap.h>
@@ -205,6 +206,20 @@ int main(int argc, char **argv) {
          fclose(s);
          px->sysex(p, file, got, t);
          printf("sysex: %d kits, %d patterns, %d songs, %d slots, %d refused, %d other\n", t[0], t[1], t[2], t[3], t[4], t[5]);
+         run(64);
+      }
+      else if (!strcmp(a, "export")) {   /* export all|kit|pat|songs FILE: the editor's Export SysEx */
+         char what[16] = "", name[512] = "";
+         int c[4];
+         size_t size = 0;
+         if (sscanf(rest, "%15s %511s", what, name) != 2) DIE("export all|kit|pat|songs FILE");
+         uint8_t *bytes = px->sysex_out(p, !strcmp(what, "kit") ? XE_KIT : !strcmp(what, "pat") ? XE_PAT_KIT : !strcmp(what, "songs") ? XE_SONGS : XE_ALL, &size, c);
+         FILE *s = fopen(name, "wb");
+         if (!bytes || !s) DIE("cannot write %s", name);
+         fwrite(bytes, 1, size, s);
+         fclose(s);
+         free(bytes);
+         printf("export: %d kits, %d patterns, %d songs, %d slots\n", c[0], c[1], c[2], c[3]);
          run(64);
       }
       else if (!strcmp(a, "ram")) {   /* as the lab's harness prints it: 32 bytes a line, ?? where the plug-in has nothing */
