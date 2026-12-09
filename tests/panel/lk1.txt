@@ -1,0 +1,26 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap REC
+tap TRIG1
+press TRIG1
+enc A 3
+enc A 2
+enc D 9
+enc E -6
+enc C 5
+release TRIG1
+echo list locks on step 1
+ram 716d5c 0x30
+ram 71703b 0x180
+tap TRIG5
+press TRIG5
+enc D -3
+enc A -9
+enc B 7
+release TRIG5
+echo and on step 5
+ram 716d5c 0x30
+ram 71703b 0x180
+ram 700059 8

@@ -1624,6 +1624,30 @@ int main(int argc, char **argv) {
          pat_of(q, 5, back);
          CHECK(back[0x553] == 0, "and none in another pattern: %d", back[0x553]);
          done(q);
+         {  /* 0.15.0: EMPTY RESET: the patterns, kits and settings as a new instance has them */
+            const mx_panel_ext_t *px = p->get_extension(p, MX_PANEL_EXT);
+            set(p, T(0, LEVEL), 55);
+            render(p, 0, -1, 0);
+            px->empty_reset(p);
+            if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+            render(p, 0, -1, 0);
+            pat_of(p, 4, back);
+            CHECK(back[0x553] == 0 && !back[0xc0 + 7] && get(p, T(0, LEVEL)) == 127, "EMPTY RESET: the pattern's MIDI notes %d, its trigs %d, track 1's LEVEL %g", back[0x553], back[0xc0 + 7], get(p, T(0, LEVEL)));
+            /* a key played while a trig is held in GRID RECORDING is the step's note and does not sound (measured on the unit) */
+            px->button(p, XB_REC, true); px->button(p, XB_REC, false);
+            px->button(p, XB_TRIG1, true);
+            note_now(p, 0, 60, 1);
+            render(p, 0, -1, 0);
+            const double held = rms(0);
+            note_now(p, 0, 60, 0);
+            px->button(p, XB_TRIG1, false);
+            px->button(p, XB_REC, true); px->button(p, XB_REC, false);
+            render(p, 0, -1, 0);
+            note_now(p, 0, 62, 1);
+            render(p, 0, -1, 0);
+            CHECK(held < 1e-6 && rms(0) > 1e-3, "a held trig takes the key: rms %g while held, %g after", held, rms(0));
+            note_now(p, 0, 62, 0);
+         }
          done(p);
       }
       {  /* 0.12.0: a user's DigiPRO waveform. Its dump is taken into the Digibank's place, DDRW plays and names it, the state
@@ -1689,6 +1713,18 @@ int main(int argc, char **argv) {
          CHECK(back && size == WHOLE && !memcmp(back, msg, WHOLE), "the same bytes from the instance that loaded it");
          free(back);
          done(q);
+         px->empty_reset(p);   /* 0.15.0: EMPTY RESET leaves the user's waveforms */
+         if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+         CHECK(px->waves(p) == 1, "EMPTY RESET keeps the waveform: %d", px->waves(p));
+         set(p, OWN + ROUTING, 2);
+         set(p, OWN + AUTO, 0);
+         set(p, O(0, MACHINE), DDRW);
+         set(p, T(0, 0), 2 * 5);
+         set(p, T(0, 1), 0);
+         set(p, T(0, AMP_DEC), 127);
+         note_now(p, 0, 60, 1);
+         render(p, 0, -1, 0);
+         render(p, 0, -1, 0);
          px->waves_erase(p);
          CHECK(px->waves(p) == 0 && params->value_to_text(p, T(0, 0), 2 * 5, text, sizeof text) && strcmp(text, "TEST"), "erased: the factory's name again: %s", text);
          render(p, 0, -1, 0);

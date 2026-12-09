@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.14.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.15.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -100,6 +100,11 @@ bend, the program or a controller of the MIDI track with its track's number.
 400 has room for (six before), and in STEP RECORDING the arrows edit the
 step's chord while a key or a TRIG key is held, as with a held trig in GRID
 RECORDING. It also fixes a MIDI track's note lasting a clock too long.
+0.15.0: the unit's SysEx commands (kit name, GLOBAL slot, assign machine,
+routing, tempo, status asked for and set), Empty Reset in the menu, Control
+held turns a knob seven clicks a click (the unit's knob pressed while it
+turns), the unit's three own letters in names, and a song row's tempo and
+the tempo nudge timed as measured on the unit.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -381,9 +386,14 @@ Left out on purpose:
   square law, not measured from a unit.
 - **A knob pressed** is a click on its dial here, and does what the unit's
   does with a trig held: a lock at the kit's value, or the lock taken off.
-  There is no accelerated turning (the unit's knob pressed while it turns;
-  Option turns finer here instead), and no press to see a value: the screen
-  keeps every dial's value in its middle.
+  Hold Control while dragging or scrolling for the unit's knob pressed
+  while it turns: seven clicks a click (Option turns finer instead). There
+  is no press to see a value: the screen keeps every dial's value in its
+  middle.
+- **EMPTY RESET** is in the editor's menu (the unit's is in its start-up
+  menu). It leaves what a new Mono Extra has (120.0 BPM, LEVEL 127) and
+  keeps the imported DigiPRO waveforms; whether the unit's keeps its user
+  waveforms was not looked at. The host's undo brings everything back.
 
 Different by design:
 
@@ -415,8 +425,6 @@ Different by design:
 
 Not built or simplified:
 
-- **A lock on a list knob** is taken to turn as the knob does (four clicks
-  an entry); that was not compared.
 - **At STOP the MIDI tracks' notes** end after the stop message; where the
   unit ends them was not compared.
 - **A track's step holds six notes** (its own and five of its chord); the
@@ -430,14 +438,21 @@ Not built or simplified:
 - **The MIDI clock's tick** goes out after the notes of its step; the unit
   sends the tick first.
 - **A note played from outside while a trig is held** in GRID RECORDING is
-  written on the step. A MIDI track's is then not sent on (as the unit); a
-  track's still sounds here, which was not compared.
+  written on the step and neither sounds nor is sent on, as on the unit
+  (measured, 0.15.0). Its release is let through.
+- **A track's pitch before its first note** is note 0, as the unit's tracks
+  have it at power-on (measured, 0.15.0: a trig with no note yet sounds four
+  octaves under what earlier versions played).
 - **Song Position Pointer in** is the host's position; none is read from
   MIDI.
-- **A row's tempo** applies when the row begins; the unit already takes it
-  for the last step of the row before.
-- **The tempo nudge** steps 1% each tenth of a second to 10%; the unit's own
-  ramp was not measured.
+- **SysEx over MIDI:** besides the dumps and their requests the unit's
+  commands are taken: the kit's name (0x55), the GLOBAL slot (0x56), assign
+  machine (0x5b; its third byte 0 starts only the SYN page anew, as the OS
+  does, where the manual says none), a track's outputs and input (0x5c), the
+  tempo (0x61), status asked for (0x70, answered with 0x72) and set (0x71).
+  Setting POLY on puts MIDI SEQ mode and SONG MODE off, as on the unit.
+- **COPY, CLEAR and PASTE in MIDI SEQ mode** mean the MIDI track only while
+  recording, else the pattern (as the unit; before 0.15.0 always the track).
 - **A machine that replaces another on a track that has played** starts
   from a clean memory here. On the unit it finds what the old machine left
   there (an oscillator's phase, say), and after a mono machine the right
@@ -470,6 +485,13 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | The note handler in POLY, on each of the six tracks as the poly track: what goes to the voice allocator (note, velocity, source) and the arpeggiators' whole state, with keys, the sequencer's notes, MULTI TRIG, AUTO TRACK and the arpeggiators' clock at random (0.10.1) | 315,000 events, 0 differ; 3 planted mistakes caught |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
+| The SysEx commands (0.15.0): each sent to both, then the kit's and the pattern's memory, the tempo and the status answers | 90 lines, 0 differ |
+| A song row's tempo: the step counter sampled every 345 samples round the row's change (0.15.0) | the same step lengths: the row's first step is one clock at the old tempo and five at the new (the step counter the plug-in shows runs about 1000 samples behind the unit's; the sound does not, see the next row) |
+| A pattern of four notes with a lock, played for a bar and a half from PLAY: where each note starts in the main output, its level and its zero crossings (0.15.0) | every note starts within 70 samples of the unit's (the plug-in the earlier), levels within 4%, the same zero crossings |
+| The tempo nudge held for three seconds, the tempo sampled every 50 ms (0.15.0) | the same values (1%, then 3, 5, 7, 9, 10%) within a sample of the same times |
+| Naming a kit with the unit's own letters; the arpeggiator played from FUNCTION + TRIG keys; the TRIG LEDs under a held BANK key; a track rotated; a parameter's NRPN and controller in, a tempo edit that waits for FUNCTION, the song's place sent at STOP; COPY and PASTE MIDI TRACK and PATTERN in MIDI SEQ mode; a key in LIVE RECORDING on a MIDI track (0.15.0) | the same memory, LEDs and MIDI out |
+| The sound of the main output, its level and zero crossings over seven stretches: a trig NRPN before any note, the release NRPN, the pitch NRPN with all trigs, a key, controller 120, a trig NRPN on another channel; and a key with a trig held (0.15.0) | levels within 0.6%, zero crossings within one; the held trig's key silent on both |
+| Locks on an LFO's list knobs, on two steps: the pattern's lock slots (0.15.0) | 31 lines, 0 differ |
 | STEP RECORDING's chord editing on a track (a key held, then the arrows, ENTER/YES and EXIT/NO; a TRIG key held), and EXIT/NO on a held trig with the small keyboard there: the pattern's memory and the screens against the emulated unit (0.14.0) | the same notes and chord list; the small keyboard's window the same size and lines in every screen looked at |
 | A MIDI track's step with nine notes, entered on a held trig, edited, page-copied, rotated and played; eight keys in LIVE RECORDING and played back: the pattern's note list and MIDI out against the emulated unit (0.14.0) | the same |
 | A MIDI track's note lengths 0, 2, 6 and 14 clocks, on two tracks: MIDI out with the clock's ticks against the emulated unit (0.14.0) | the same messages in the same order between the same ticks (the tick itself a message late, see above) |
@@ -584,15 +606,13 @@ step's boundary, and LED flashes, whose phase could not be compared.
 Not compared with the unit, written from the manual or from a reading of the
 OS alone:
 
-- NRPN and controller 120 in (the trigs NRPN's bits are the OS's handler's
-  since 0.10.2, read and not run); a track rotated by FUNCTION + LEFT or RIGHT;
-  the TRIG LEDs while a BANK key is held; a tempo edit that waits for
-  FUNCTION.
-- LIVE and STEP RECORDING of a MIDI track's notes; the MIDI tracks'
-  arpeggiators beyond one case (they run the tracks' arpeggiator code, which
-  the OS's own was read to resemble).
-- The song's position going out at STOP; following the host's position in
-  SONG MODE.
+- (The trigs, release and pitch NRPNs in and controller 120 were compared
+  by their sound in 0.15.0, a parameter's NRPN and controller by the kit's
+  memory: see the table.)
+- STEP RECORDING of a MIDI track's notes (the unit takes none from MIDI
+  there, see above); the MIDI tracks' arpeggiators beyond one case (they run
+  the tracks' arpeggiator code, which the OS's own was read to resemble).
+- Following the host's position in SONG MODE.
 - MULTI MAP's insert and delete of a range.
 - A knob pressed with a trig held (0.10.0): the emulated unit's panel takes
   no knob press from the lab's scripts, so the click follows a reading of the

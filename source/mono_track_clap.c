@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.14.0"
+#define MT_VERSION "0.15.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -244,6 +244,7 @@ typedef struct Plugin {
    int base;                          /* SUPER's track: what its parameter ids start at for the host */
    void *super;                       /* and the SUPER it is in */
    _Atomic int start_note;            /* the track's note until one is played */
+   bool from_zero;                    /* Mono Extra: that note is 0 whatever the machine, as the unit's tracks have it at power-on (measured: a trig with no note yet) */
    _Atomic uint64_t value[NPARAM];    /* parameter values (double bits): host thread and audio thread */
    _Atomic bool text_dirty;           /* a text changed without its value: DEST's by PAGE, SPD's by MULT, SPD's and DTIM's by the tempo or the bar */
    _Atomic bool text_due;             /* DEP's by DEL, which may be automated: the host is asked to look a few times a second */
@@ -319,7 +320,7 @@ static double echo_ms(double whole, double bpm) { return 24.0 * 240000.0 * whole
  * note before their first; they, and the effects saved before 0.15.0, start on C4. */
 static int start_of(int machine, int state_version) { return MT_FX(machine) && state_version >= 7 ? 0 : 60; }
 static int32_t pitch_word(const Plugin *s, const Voice *v) {
-   return ((v->note < 0 ? atomic_load_explicit(&s->start_note, memory_order_relaxed) : v->note) << 11) / 12;
+   return ((v->note < 0 ? (s->from_zero ? 0 : atomic_load_explicit(&s->start_note, memory_order_relaxed)) : v->note) << 11) / 12;
 }
 
 /* The machine's own start, which on the unit is long over by the first note:

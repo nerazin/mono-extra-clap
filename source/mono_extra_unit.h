@@ -149,14 +149,14 @@ typedef struct Extra {
    double msg_until;
    int tempo_wait;                    /* a tempo edited with FUNCTION held, taken when the key goes; 0 none */
    int first_trig;                    /* the TRIG key that picked a pattern and is still down: more of them chain (0x2579ec), -1 none */
-   double nudge_at;                   /* when LEFT or RIGHT last moved the tempo, and by how many hundredths so far */
+   double nudge_at;                   /* when a held LEFT or RIGHT moves the tempo next, and by how many thousandths it has so far */
    int nudge_by;
    int nudge_from;                    /* the tempo before LEFT or RIGHT moved it, 0 none */
    int taps;                          /* tap tempo: taps so far, when the last came, the intervals */
    double tap_at, tap[15];
    /* between the threads */
    _Atomic uint32_t q[MX_QUEUE], q_head, q_tail;   /* main to audio: notes and transport keys */
-   _Atomic int grid_takes;            /* main to audio: the MIDI track + 1 whose keys a held trig takes in GRID RECORDING, 0 none: they are not sent on */
+   _Atomic int grid_takes;            /* main to audio: the track + 1 (a MIDI track + 9) whose keys a held trig takes in GRID RECORDING, 0 none: they do not sound, nor go out */
    _Atomic uint32_t in[MX_QUEUE], in_head, in_tail;   /* audio to main: the notes that came from outside, track << 16 | key << 8 | velocity */
    _Atomic int trigsel_pub;           /* TRIG SELECT for the audio thread's recording */
    _Atomic int timing;                /* MULTI TRIG's TIMING (the kit's byte 0x2b7): 0 DIRECT, else 1/16 << (n - 1) */
@@ -194,6 +194,7 @@ typedef struct Extra {
    int sg_of, sg_last;                /* the row's first step and the one after its last (0x2bda42, 0x2bda46) */
    int64_t sg_clock, sg_from;         /* the clock the song last moved on at; the clock the row's steps began at */
    int sg_at[200];                    /* when each row begins, in sixteenths (0x2bdf3e) */
+   int sg_tempo, sg_tempo_in;         /* a row's tempo that waits, and for how many clocks (audio thread) */
    bool sg_peeked;                    /* the row's next pattern was asked for (two steps before its end) */
    /* audio thread: the sequencer played by notes (mono_extra_start.h) */
    uint8_t ss_held[64], mm_held[64];  /* the keys held on MULTI TRIG's channel in its SEQ modes (0x2c0126), on MULTI MAP's (0x2c016a) */
@@ -727,6 +728,50 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
 static bool mx_save(const clap_plugin_t *p, const clap_ostream_t *st) { return mx_save_for(p, st, CLAP_STATE_CONTEXT_FOR_PROJECT); }
 static bool mx_load(const clap_plugin_t *p, const clap_istream_t *st) { return mx_load_for(p, st, CLAP_STATE_CONTEXT_FOR_PROJECT); }
 static const clap_plugin_state_t mx_state = {mx_save, mx_load};
+
+/* EMPTY RESET, from the editor's menu (the unit's is in its start-up menu): the kits, patterns, songs, GLOBAL slots and
+ * every setting as a new instance has them, by loading a new instance's state. The user's DigiPRO waveforms stay (the
+ * unit keeps them in its flash, apart from what EMPTY RESET clears: not looked at). One undo step. */
+typedef struct { uint8_t *d; uint64_t n, at; } MxMem;
+static int64_t mxm_write(const clap_ostream_t *st, const void *b, uint64_t size) {
+   MxMem *m = st->ctx;
+   uint8_t *d = realloc(m->d, m->n + size + 1);
+   if (!d) return -1;
+   m->d = d;
+   memcpy(d + m->n, b, size);
+   m->n += size;
+   return (int64_t)size;
+}
+static int64_t mxm_read(const clap_istream_t *st, void *b, uint64_t size) {
+   MxMem *m = st->ctx;
+   if (size > m->n - m->at) size = m->n - m->at;
+   memcpy(b, m->d + m->at, size);
+   m->at += size;
+   return (int64_t)size;
+}
+static const clap_plugin_t *mx_new(const clap_host_t *host);
+void mx_ui_empty_reset(const clap_plugin_t *p) {
+   Extra *x = mx_of(p);
+   Super *u = mx_su(x);
+   const clap_plugin_t *q = mx_new(u->host);
+   MxMem m = {0};
+   const clap_ostream_t os = {&m, mxm_write};
+   const clap_istream_t is = {&m, mxm_read};
+   uint8_t *wave[64];
+   char name[64][4];
+   if (!q) return;
+   memcpy(wave, x->wave, sizeof wave);
+   memcpy(name, x->wave_name, sizeof name);
+   const bool ok = q->init(q) && mx_save(q, &os) && mx_load(p, &is);
+   q->destroy(q);
+   free(m.d);
+   memcpy(x->wave, wave, sizeof wave);
+   memcpy(x->wave_name, name, sizeof name);
+   if (!ok) return;
+   atomic_store(&u->stale, true);
+   if (u->host->request_callback) u->host->request_callback(u->host);
+   su_state_changed(u, "Empty Reset");
+}
 static const clap_plugin_state_context_t mx_state_context = {mx_save_for, mx_load_for};
 
 /* ---- the unit's memory, for the lab's comparison (main thread) ---------------------------------------------------- */
@@ -756,6 +801,7 @@ static void mx_memory(const clap_plugin_t *p, uint32_t address, uint32_t n, int1
       MX_LONG(0x2bdbae, atomic_load(&x->sg_reps));
       MX_LONG(0x2bfef6, x->song);
       MX_LONG(0x2bc2a0, atomic_load(&x->run_pub));
+      MX_LONG(0x2bda82, atomic_load(&x->tempo));   /* the tempo, 24 a BPM */
       MX_LONG(0x2bda2e, mx_pattern_now(x));
       MX_LONG(0x7e26e4, x->song_at);
       MX_LONG(0x2bc284, atomic_load(&mx_tr(x, 0)->ui.step));
@@ -786,7 +832,7 @@ static void mx_ui_as_unit(const clap_plugin_t *p) {
    atomic_store(&u->changed, false);
    atomic_store(&x->tempo, 2893);
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export, mx_ui_waves, mx_ui_waves_erase};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export, mx_ui_waves, mx_ui_waves_erase, mx_ui_empty_reset};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
@@ -839,7 +885,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    if (!x->mpat || !x->mcpu) { free(x->mpat); free(x->mcpu); su_destroy(p); free(x); return NULL; }
    m6_host_reset(x->mcpu);
    x->ms_pat = -1;
-   for (int t = 0; t < SU_TRACKS; ++t) { u->track[t]->waves = (const uint8_t *const *)x->wave; u->track[t]->wave_names = (const char (*)[4])x->wave_name; }
+   for (int t = 0; t < SU_TRACKS; ++t) { u->track[t]->waves = (const uint8_t *const *)x->wave; u->track[t]->wave_names = (const char (*)[4])x->wave_name; u->track[t]->from_zero = true; }
    for (int m = 0; m < SU_TRACKS; ++m) {
       for (int k = 0; k < UI_PATTERNS; ++k) {
          pat_clear(&x->mpat[m][k]);

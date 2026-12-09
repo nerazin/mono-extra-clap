@@ -13,13 +13,14 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_14_0
+#define PanelView MonoExtraPanelView_0_15_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
 
 static const double kClick = 3;          /* points of a drag that make a click of a knob */
 static const double kScrollClick = 8;    /* points of scroll that make one */
+static const int kPressed = 7;           /* Control held: a click is so many, as on the unit a knob pressed while it turns (its encoder routine 0x22851e) */
 static const double kFine = 5;           /* Option held: so many times the points of a drag or a scroll a click (the user's, 0.8.0) */
 static const double kScrollRest = 0.3;   /* a scroll idle this long has let go of its knob: its turns were one undo step */
 static const double kGrab = 16;          /* points from a window's edges: near two of them AppKit drags the corner (macOS 27) */
@@ -398,7 +399,12 @@ static void say(NSString *t, NSFont *f, NSColor *c, NSPoint at, int align) {   /
    const CGFloat w = align ? [t sizeWithAttributes:a].width : 0;
    [t drawAtPoint:NSMakePoint(at.x - w * align / 2, at.y - f.ascender) withAttributes:a];
 }
-static NSString *str(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
+static NSString *str(const char *s) {   /* with the unit's own letters, which are the codes after Z (no text of the panel has a bracket) */
+   NSString *t = s ? [NSString stringWithUTF8String:s] ?: @"" : @"";
+   if (s && (strchr(s, '[') || strchr(s, '\\') || strchr(s, ']')))
+      t = [[[t stringByReplacingOccurrencesOfString:@"[" withString:@"Å"] stringByReplacingOccurrencesOfString:@"\\" withString:@"Ä"] stringByReplacingOccurrencesOfString:@"]" withString:@"Ö"];
+   return t;
+}
 
 enum : unsigned { SCREEN = 0x0a0e12, TILE = 0x121920, TILE_OFF = 0x0d1217, CARD = 0x18202a, CARD_EDGE = 0x334050, INK = 0xdde5ee, ON = 0x07131b,
                   TRACK = 0x26303c, SOFT = 0x8b97a7, AMBER = 0xffb020, PLAYG = 0x32d74b, RECR = 0xff453a };
@@ -442,6 +448,7 @@ static NSString *glyphOf(unsigned char c, int font) {
    static NSString *const sym[] = {@"↑", @"↓", @"←", @"→", @"↕", @"♪", @"♯", @"♭", @"▶", @"‖", @"■", @"●", @"□", @"☒", @"█", @"▌", @"•", @"↻", @"•", @"M", @"∞", @"°"};
    if (c >= 0x80 && c - 0x80 < (int)(sizeof sym / sizeof *sym)) return sym[c - 0x80];
    if (c < 0x20 || c > 0x7e) return nil;
+   if (c >= 0x5b && c <= 0x5d) return @[@"Å", @"Ä", @"Ö"][c - 0x5b];   /* the unit's own letters, the codes after Z in its names */
    if (font != XF_FONT_TINY && font != XG_FONT_LABEL && font != XG_FONT_FAT && font != XF_FONT_SMALL && c >= 'a' && c <= 'z') c -= 32;   /* these fonts have capitals only */
    return [NSString stringWithFormat:@"%c", c];
 }
@@ -1393,7 +1400,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (!clicks) return;
    _acc -= clicks * step;
    _dragTurned = YES;
-   mx_ui_turn(_p, _dragKnob, clicks);
+   mx_ui_turn(_p, _dragKnob, clicks * (e.modifierFlags & NSEventModifierFlagControl ? kPressed : 1));
 }
 - (void)mouseUp:(NSEvent *)e {
    (void)e;
@@ -1426,7 +1433,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (!clicks) return;
    _scrollAcc -= clicks;
    if (!_scrollHeld) { _scrollHeld = YES; _scrollUntil = _tickNow + kScrollRest; mx_ui_touch(_p, true); }
-   mx_ui_turn(_p, n, clicks);
+   mx_ui_turn(_p, n, clicks * (e.modifierFlags & NSEventModifierFlagControl ? kPressed : 1));
 }
 - (void)scrollRests { if (_scrollHeld) { _scrollHeld = NO; mx_ui_touch(_p, false); } }
 
@@ -1484,6 +1491,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       NSMenuItem *erase = [menu addItemWithTitle:waves ? [NSString stringWithFormat:@"Erase User Waveforms (%d)", waves] : @"Erase User Waveforms" action:@selector(eraseWaves:) keyEquivalent:@""];
       erase.target = self;
       erase.enabled = waves > 0;
+      [menu addItemWithTitle:@"Empty Reset…" action:@selector(emptyReset:) keyEquivalent:@""].target = self;
    }
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:[NSString stringWithFormat:@"Load Kit… (playing kit %d)", mx_ui_kit(_p) + 1] action:@selector(askKit:) keyEquivalent:@""].target = self;
@@ -1576,6 +1584,16 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [a addButtonWithTitle:@"Cancel"];
    PanelView *me = self;
    if ([a runModal] == NSAlertFirstButtonReturn && me.superview) mx_ui_waves_erase(_p);
+}
+- (void)emptyReset:(NSMenuItem *)m {   /* the unit's EMPTY RESET (its start-up menu), after a question */
+   (void)m;
+   NSAlert *a = [NSAlert new];
+   a.messageText = @"Empty Reset";
+   a.informativeText = @"Every kit, pattern, song and GLOBAL slot goes, and every setting is as in a new Mono Extra. The imported DigiPRO waveforms stay. The host's undo brings it all back.";
+   [a addButtonWithTitle:@"Reset"];
+   [a addButtonWithTitle:@"Cancel"];
+   PanelView *me = self;
+   if ([a runModal] == NSAlertFirstButtonReturn && me.superview) mx_ui_empty_reset(_p);
 }
 - (void)exportSysex:(NSMenuItem *)m {
    NSSavePanel *panel = [NSSavePanel savePanel];

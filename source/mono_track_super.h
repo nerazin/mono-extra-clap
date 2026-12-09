@@ -325,8 +325,8 @@ static void su_kit_save(Super *u, int n) {
 }
 /* Kit n of the memory into the parameters; false if nothing was ever put there. Main thread. */
 static bool su_kit_load(Super *u, int n) {
-   if (!u->kit_has[n]) return false;
-   memcpy(u->kit_now, u->kit[n], MX_KIT_SIZE);
+   if (!u->kit_has[n] && !u->extra) return false;
+   if (u->kit_has[n]) memcpy(u->kit_now, u->kit[n], MX_KIT_SIZE); else su_kit_new(u->kit_now, u->new_level);   /* Mono Extra: a place never used is a new kit, as on the unit */
    u->kit_at = (uint8_t)n;
    su_kit_walk(u, u->kit_now, true);
    atomic_store(&u->joy_fresh, true);

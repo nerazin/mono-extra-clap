@@ -1,0 +1,254 @@
+ram 2bda82 4
+press RIGHT
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+release RIGHT
+run 3000
+echo let go
+ram 2bda82 4
+tap PLAY
+run 20000
+press LEFT
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+run 2205
+ram 2bda82 4
+release LEFT
+run 3000
+echo let go while playing
+ram 2bda82 4
+tap STOP

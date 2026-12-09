@@ -1,0 +1,53 @@
+sysex panel/sx/set10.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+echo song mode
+ram 2bfef6 4
+midiout
+sysex panel/sx/set21.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask22.syx midi
+run 3000
+sysex panel/sx/ask23.syx midi
+run 3000
+echo midi mode
+midiout
+sysex panel/sx/set10off.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+echo song off
+midiout
+sysex panel/sx/set20.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+echo poly from midi mode
+midiout
+sysex panel/sx/set21.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+echo midi mode in poly
+midiout
+sysex panel/sx/set20off.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+echo poly off
+midiout

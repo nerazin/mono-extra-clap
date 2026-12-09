@@ -1,0 +1,33 @@
+press BANKA
+leds
+release BANKA
+tap REC
+tap TRIG3
+tap REC
+press BANKA
+leds
+tap TRIG2
+release BANKA
+run 3000
+press BANKA
+leds
+release BANKA
+tap REC
+tap TRIG5
+tap REC
+press BANKA
+leds
+release BANKA
+press BANKB
+leds
+release BANKB
+tap PLAY
+run 20000
+press BANKA
+leds
+tap TRIG1
+leds
+run 3000
+leds
+release BANKA
+tap STOP

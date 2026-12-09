@@ -149,8 +149,8 @@ static bool kits_turn(Extra *x, int knob, int clicks) {
 /* ---- naming (0x219e9a): LEVEL or UP and DOWN turn the letter under the cursor, LEFT and RIGHT move it; with
  * FUNCTION held every character is shown and the arrows pick one ----------------------------------------------------- */
 
-/* The unit's characters (0x25100b), in its grid of ten a row; its three own signs between Z and the space are left out, so the third row is four short. */
-static const char name_set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ    0123456789+-=&/().!?";
+/* The unit's characters (0x25100b), in its grid of ten a row; the three after Z are its own letters (xf_glyph). */
+static const char name_set[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\] 0123456789+-=&/().!?";
 static int name_index(char c) { const char *p = strchr(name_set, c); return p && c ? (int)(p - name_set) : 29; }
 static void song_save(Extra *x, int n, const char *name);   /* in mono_extra_song.h */
 static int name_len(const Extra *x) { return mx_top(x) == W_SONG_NAME ? 15 : 10; }   /* a kit's name is ten letters, a song's fifteen */
@@ -176,7 +176,7 @@ static void name_draw(Extra *x, uint8_t *l) {
 }
 static void name_turn_by(Extra *x, int by) {   /* the next or the last character that is one */
    int i = name_index(x->name[x->name_at]);
-   do i = ((i + by) % 50 + 50) % 50; while (i >= 26 && i < 29);
+   i = ((i + by) % 50 + 50) % 50;
    x->name[x->name_at] = name_set[i];
 }
 /* FUNCTION went down or up while naming: the grid opens on the letter under the cursor; let go, its letter is written and the cursor moves on. */

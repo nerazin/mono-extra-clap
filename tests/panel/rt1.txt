@@ -1,0 +1,326 @@
+tap PATTERN
+tap KIT
+tap RIGHT
+tap RIGHT
+tap YES
+enc LEVEL 8
+tap DOWN
+enc LEVEL 8
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap YES
+enc LEVEL 121
+tap NO
+tap UP
+tap NO
+echo rows
+ram 7e26f8 0x48
+ram 2bda12 4
+tap PLAY
+run 66150
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+run 345
+ram 2bc284 4
+tap STOP
+echo end
+ram 2bda12 4

@@ -23,8 +23,8 @@ static void mx_out_flush(Super *u, const clap_output_events_t *out) {
 }
 /* A note of one of the six tracks, before the note handler has it (su_note). CONTROL OUT1 says for the sequencer's,
  * the arpeggiators' and the panel's keys whether they play the track (INT), go out on its channel (OUT) or both
- * (0x2387e2, 0x234062). Out go only tracks that have a channel, and a sequencer's notes not while the track's
- * arpeggiator plays them and the arpeggiators go out. True: the note is not the track's to play. */
+ * (0x2387e2, 0x234062). Out go only tracks that have a channel, and a sequencer's notes and the panel's keys not while
+ * the track's arpeggiator plays them and the arpeggiators go out. True: the note is not the track's to play. */
 static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
    Extra *x = u->extra;
    const int t = channel - u->cpu.base;
@@ -34,7 +34,8 @@ static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
    const int mode = atomic_load_explicit(kind == 0 ? &x->out_seq : kind == 1 ? &x->out_arp : &x->out_key, memory_order_relaxed);   /* 0 INT, 1 OUT, 2 INT + OUT */
    if (mode && t < atomic_load_explicit(&x->span, memory_order_relaxed)
        && !(kind == 0 && !vel && x->stop_offs)   /* a stop sent these note-offs itself, before its message */
-       && !(kind == 0 && atomic_load_explicit(&x->out_arp, memory_order_relaxed) && u->cpu.arp[t].mode))
+       && !(kind != 1 && atomic_load_explicit(&x->out_arp, memory_order_relaxed)   /* the panel's keys too, from the first: seen on the unit */
+            && (u->cpu.arp[t].mode || (kind == 2 && u->cpu.arp_set[u->cpu.pattern][t].mode))))
       mx_out(u, 3, 0x90 | (channel & 15), key & 127, vel & 127);
    return mode == 1;
 }

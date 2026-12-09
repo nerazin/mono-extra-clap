@@ -208,8 +208,10 @@ static void ms_stop(Extra *x, Super *u) {
 static void ms_key(Extra *x, Super *u, int m, int key, int vel) {
    M6Msg msg[M6_OUT];
    const Plugin *lead = ss_lead(u);
-   /* a held trig of this track takes the key in GRID RECORDING: it is not sent on, nor to the arpeggiator (0x24c3fa) */
-   if (atomic_load_explicit(&x->grid_takes, memory_order_relaxed) == m + 1) {}
+   /* a held trig of this track takes the key in GRID RECORDING: it is not sent on, nor to the arpeggiator (0x24c3fa);
+      nor is a key that LIVE RECORDING writes on a step still to come, which then plays it (0x23ca80 says which; seen on the unit) */
+   const bool live = vel && atomic_load_explicit(&u->track[0]->ui.rec, memory_order_relaxed) && lead->seq_clock != SEQ_STOPPED && lead->seq.rec != lead->seq.step;
+   if (atomic_load_explicit(&x->grid_takes, memory_order_relaxed) == m + 9 || live) {}
    else if (x->mcpu->arp_set[lead->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
    else mx_out(u, 3, 0x90 | ms_ch(x, m), key, vel);
    const uint32_t head = atomic_load_explicit(&x->in_head, memory_order_relaxed);

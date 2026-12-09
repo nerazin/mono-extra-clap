@@ -1,0 +1,19 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+tap TRIG6
+tap REC
+press FUNCTION
+tap REC
+release FUNCTION
+run 20000
+tap TRACK2
+press FUNCTION
+tap STOP
+release FUNCTION
+run 20000
+echo pasted
+ram 716ba4 16
+ram 717036 2

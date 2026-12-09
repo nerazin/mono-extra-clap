@@ -390,7 +390,9 @@ static bool cc_key(Extra *x, int b, bool down) {
       : w == W_KIT_LOAD || w == W_KIT_SAVE ? XO_KIT : w == W_GLOBAL ? XO_GLOBAL : w == W_SONG_EDIT ? XO_SONG_ROW : w == W_SONG || w == W_SONG_LOAD || w == W_SONG_SAVE ? XO_SONG : -1;
    const int at = obj == XO_KIT ? x->list_at - (w == W_KIT_LOAD) : obj == XO_GLOBAL ? x->g_at : obj == XO_SONG_ROW ? x->se_row : obj == XO_SONG ? (w == W_SONG ? -1 : x->list_at) : 0;
    if (x->held_step >= 0) { x->drop = 0; cc_window(x, act, XO_NOTE, x->held_step); return true; }
-   if (x->midi && x->down[XB_FUNCTION] && obj < XO_KIT) { cc_window(x, act, XO_MTRACK, 0); return true; }   /* MIDI SEQ mode: COPY, CLEAR, PASTE MIDI TRACK */
+   /* MIDI SEQ mode: COPY, CLEAR, PASTE MIDI TRACK where a track's would be meant, which is while recording; else the
+      pattern's, as out of the mode (seen on the unit) */
+   if (x->midi && x->down[XB_FUNCTION] && obj < XO_KIT && (x->rec & (XR_GRID | XR_LIVE))) { cc_window(x, act, XO_MTRACK, 0); return true; }
    if (x->down[XB_SCALE]) {
       if (!(x->rec & (XR_GRID | XR_LIVE))) return true;
       x->scale_alone = false;

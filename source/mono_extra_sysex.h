@@ -243,6 +243,79 @@ static int mx_dump_of(Super *u, int kind, int k, uint8_t *out) {
  * as the unit unpacks them over what is there. The slot in use is taken up at once. A request for a song or a slot is
  * answered with its dump (0x246ce0, 0x247018); LOAD SONG and SAVE SONG by number (0x24a972, 0x24a942) do what the SONG
  * menu's do. */
+/* The unit's commands over SysEx (the handlers' table 0x259164): the kit's name (0x55, 0x246530), the GLOBAL slot in
+ * use (0x56, 0x24958e), a machine assigned (0x5b, 0x2464a8), a track's outputs and input (0x5c, 0x24636a), the tempo
+ * (0x61, 0x24aabc), a status asked for (0x70, 0x24a848: the answer is 0x72) and set (0x71, 0x24a9a2). */
+enum { MX_KIT_NAME = 0x55, MX_SLOT_SET = 0x56, MX_ASSIGN = 0x5b, MX_ROUTE = 0x5c, MX_TEMPO = 0x61, MX_STATUS_ASK = 0x70, MX_STATUS_SET = 0x71, MX_STATUS = 0x72 };
+static bool su_sysex(Super *u, const uint8_t *msg, int n);
+static bool mx_command(Super *u, const uint8_t *msg, int n) {
+   Extra *x = u->extra;
+   const int a = n > 8 ? msg[7] : -1, b = n > 9 ? msg[8] : -1, c = n > 10 ? msg[9] : -1;
+   switch (mx_id(msg, n)) {
+   case MX_KIT_NAME:   /* eleven bytes: ten letters and an end */
+      if (n < 19) return false;
+      su_kit_walk(u, u->kit_now, false);
+      for (int i = 0; i < 10; ++i) u->kit_now[i] = msg[7 + i] & 0x7f;
+      u->kit_now[10] = 0;
+      su_state_changed(u, "Kit Name");
+      return true;
+   case MX_SLOT_SET:
+      if (a < 0 || a > 7) return false;
+      if (a != x->slot) { x->slot = a; gl_changed(x); }
+      return true;
+   case MX_ASSIGN: {   /* the unit's number of a machine; a third byte of 0 starts only the SYN page anew, else every page */
+      int m = -1;
+      double keep[P_LEVEL];
+      if (a < 0 || a >= SU_TRACKS || b < 0 || b >= 0x22) return false;
+      for (int i = 0; i < MT_MACHINES; ++i) if (su_unit_machine[i] == b) m = i;
+      if (m < 0) return false;
+      for (int id = 0; id < P_LEVEL; ++id) keep[id] = mx_get(x, a, id);
+      if (mx_tr(x, a)->machine == m) for (int id = 0; id < P_LEVEL; ++id) mx_put(x, a, id, def_of(m, id));   /* the same machine again: its pages anew all the same */
+      ed_assign(x, a, m);
+      if (c == 0) for (int id = 8; id < P_LEVEL; ++id) mx_put(x, a, id, keep[id]);
+      su_state_changed(u, "Assign Machine");
+      return true;
+   }
+   case MX_ROUTE:   /* the outputs' bits AB, CD, EF; an effect's input too, NEIBOR with none named */
+      if (a < 0 || a >= SU_TRACKS || b < 0) return false;
+      mx_set(x, SU_PER * a + SU_OUT_AB, b & 1);
+      mx_set(x, SU_PER * a + SU_OUT_CD, b >> 1 & 1);
+      mx_set(x, SU_PER * a + SU_OUT_EF, b >> 2 & 1);
+      if (MT_FX(mx_tr(x, a)->machine) && (c < 0 || (c & 7) < 7)) mx_set(x, SU_PER * a + SU_INPUT, c < 0 ? 0 : c & 7);
+      su_state_changed(u, "Routing");
+      return true;
+   case MX_TEMPO:   /* 24 a BPM, 30 to 300 */
+      if (b < 0) return false;
+      mx_tempo(x, a << 7 | b);
+      return true;
+   case MX_STATUS_ASK: {
+      static const uint8_t head[7] = {0xf0, 0x00, 0x20, 0x3c, 0x03, 0x00, MX_STATUS};
+      if (a < 0 || atomic_load(&u->sx_out_size)) return false;   /* one answer at a time */
+      const int v = a == 1 ? x->slot : a == 2 ? u->kit_at : a == 4 ? mx_pattern_now(x) : a == 8 ? x->song_at : a == 0x10 ? x->song : a == 0x20 ? mx_own(x, SU_POLY)
+                    : a == 0x21 ? x->midi : a == 0x22 ? (x->midi ? x->track_other : x->track) : a == 0x23 ? (x->midi ? x->track : x->track_other) : 0;
+      memcpy(u->sx_out, head, 7);
+      u->sx_out[7] = (uint8_t)a;
+      u->sx_out[8] = (uint8_t)(v & 0x7f);
+      u->sx_out[9] = 0xf7;
+      atomic_store(&u->sx_out_size, 10);
+      return true;
+   }
+   case MX_STATUS_SET: {
+      uint8_t to[9] = {0xf0, 0x00, 0x20, 0x3c, 0x03, 0x00, 0, (uint8_t)(b & 0x7f), 0xf7};
+      if (b < 0) return false;
+      if (a == 1 || a == 2 || a == 4 || a == 8) {   /* as the messages that set the slot, load a kit, a pattern and a song */
+         to[6] = a == 1 ? MX_SLOT_SET : a == 2 ? MX_LOAD_KIT : a == 4 ? MX_LOAD_PATTERN : MX_LOAD_SONG;
+         return su_sysex(u, to, 9);
+      }
+      if (a == 0x10) song_mode(x, b > 0);
+      else if (a == 0x20) { if (b > 0) { ms_mode(x, false); song_mode(x, false); } mx_set(x, SU_POLY, b > 0); }   /* POLY on puts MIDI SEQ mode and SONG MODE off */
+      else if (a == 0x21) ms_mode(x, b > 0);
+      else return false;
+      return true;
+   }
+   default: return false;
+   }
+}
 static bool mx_sysex(Super *u, const uint8_t *msg, int n) {
    static uint8_t mem[SG_SIZE];   /* main thread only */
    Extra *x = u->extra;
@@ -287,7 +360,7 @@ static bool mx_sysex(Super *u, const uint8_t *msg, int n) {
       if (number == x->slot) gl_apply(x);
       return true;
    }
-   default: return false;
+   default: return mx_command(u, msg, n);
    }
 }
 

@@ -44,6 +44,8 @@ static bool mx_note_in(Super *u, int channel, int key, int vel, int src) {
       atomic_store_explicit(&x->in[head % MX_QUEUE], (uint32_t)t << 16 | (uint32_t)key << 8 | (uint32_t)vel, memory_order_relaxed);
       atomic_store_explicit(&x->in_head, head + 1, memory_order_release);
    }
+   /* a held trig takes the key in GRID RECORDING: it does not sound (measured on the unit). Its release is let through. */
+   if (vel && src == M6_SRC_MIDI && atomic_load_explicit(&x->grid_takes, memory_order_relaxed) == t + 1) return true;
    Plugin *s = u->track[t];
    if (!atomic_load_explicit(&s->ui.rec, memory_order_relaxed) || s->seq_clock == SEQ_STOPPED || u->poly) return false;
    MtPattern *q = pat_now(s);

@@ -139,7 +139,7 @@ static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
    CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, trackpad ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, 1, natural ? -dy : dy);
    CGEventSetIntegerValueField(ev, 137, natural);   /* isDirectionInvertedFromDevice; it has no public name */
    CGEventSetIntegerValueField(ev, kCGScrollWheelEventIsContinuous, trackpad);
-   CGEventSetFlags(ev, mflags & NSEventModifierFlagOption ? kCGEventFlagMaskAlternate : 0);
+   CGEventSetFlags(ev, (mflags & NSEventModifierFlagOption ? kCGEventFlagMaskAlternate : 0) | (mflags & NSEventModifierFlagControl ? kCGEventFlagMaskControl : 0));
    const NSPoint w = at(x, y);
    CGEventSetLocation(ev, CGPointMake(w.x, NSScreen.screens[0].frame.size.height - w.y));
    [V scrollWheel:[NSEvent eventWithCGEvent:ev]];
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_14_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_15_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -690,6 +690,17 @@ int main(int argc, char **argv) {
       turned[3] = X->turns(P, XN_DATA_A) - t0 - turned[2];
       CHECK(turned[0] == 10 && turned[1] == 2 && turned[2] == 1 && turned[3] == 5, "30 points dragged: %d clicks, with Option %d; 40 scrolled with Option %d, without %d", turned[0], turned[1], turned[2], turned[3]);
       rest();
+      {  /* 0.15.0: Control is the unit's knob pressed while it turns: seven clicks a click */
+         mflags = NSEventModifierFlagControl;
+         t0 = X->turns(P, XN_DATA_A);
+         drag(a.x, a.y, -30);
+         const int dragged = X->turns(P, XN_DATA_A) - t0;
+         scroll(a.x, a.y, 40, YES);
+         const int scrolled = X->turns(P, XN_DATA_A) - t0 - dragged;
+         mflags = 0;
+         CHECK(dragged == 70 && scrolled == 35, "with Control 30 points dragged: %d clicks, 40 scrolled %d", dragged, scrolled);
+         rest();
+      }
       CHECK(val(atk.id) != atk.default_value, "ATK %g is at its default before the double click", val(atk.id));
       begins = ends = 0;
       twice(a);
@@ -947,7 +958,7 @@ int main(int argc, char **argv) {
       NSMenu *menu = [V valueForKey:@"sizeMenu"];
       int lines = 0;
       for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
-      CHECK(lines == 13, "the menu has %d lines", lines);
+      CHECK(lines == 14, "the menu has %d lines", lines);
       {  /* 0.11.0: Export SysEx, the unit's four selections; a file written and read back */
          NSMenuItem *ex = nil;
          for (NSMenuItem *i in menu.itemArray) if ([i.title isEqual:@"Export SysEx"]) ex = i;

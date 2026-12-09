@@ -10,6 +10,7 @@
  *   leds                    every LED that is lit
  *   midi B0 B1 [B2]         a MIDI message in (hex)
  *   midiout [all]           the MIDI it sent since the last one (hex); all: with the clock's ticks
+ *   sysex FILE midi         the file as one SysEx message from the host (without "midi": the editor's Import SysEx)
  *   host play|stop [BPM]    the host's transport
  *   get ID / set ID VALUE   a parameter
  *   level                   the peak of each output since the last one, in 24-bit units
@@ -27,7 +28,7 @@
 #include "../source/mono_extra_panel.h"
 
 #define DIE(...) do { printf("panel_script: "); printf(__VA_ARGS__); puts(""); exit(2); } while (0)
-typedef union { clap_event_header_t h; clap_event_param_value_t v; clap_event_midi_t m; } Event;
+typedef union { clap_event_header_t h; clap_event_param_value_t v; clap_event_midi_t m; clap_event_midi_sysex_t x; } Event;
 static Event in_ev[64];
 static uint32_t in_n;
 static uint32_t ev_size(const clap_input_events_t *e) { (void)e; return in_n; }
@@ -35,10 +36,31 @@ static const clap_event_header_t *ev_get(const clap_input_events_t *e, uint32_t 
 static const clap_input_events_t in_events = {NULL, ev_size, ev_get};
 static uint8_t midi_out[65536][3];
 static int midi_n;
+static struct { int at; uint32_t size; uint8_t *d; } sx_out[64];   /* the SysEx it sent: before which message, and its bytes */
+static int sx_n;
 static bool out_push(const clap_output_events_t *o, const clap_event_header_t *h) {
    (void)o;
    if (h->type == CLAP_EVENT_MIDI && midi_n < 65536) memcpy(midi_out[midi_n++], ((const clap_event_midi_t *)h)->data, 3);   /* the clock is left out, as the unit's harness leaves it */
+   if (h->type == CLAP_EVENT_MIDI_SYSEX && sx_n < 64) {
+      const clap_event_midi_sysex_t *e = (const clap_event_midi_sysex_t *)h;
+      sx_out[sx_n].at = midi_n;
+      sx_out[sx_n].size = e->size;
+      memcpy(sx_out[sx_n++].d = malloc(e->size ? e->size : 1), e->buffer, e->size);
+   }
    return true;
+}
+static void midi_print(bool all) {   /* as the unit's harness prints it */
+   int s = 0;
+   for (int i = 0; i <= midi_n; ++i) {
+      for (; s < sx_n && sx_out[s].at == i; ++s) {
+         printf("sysex");
+         for (uint32_t k = 0; k < sx_out[s].size; ++k) printf(" %02x", sx_out[s].d[k]);
+         puts("");
+         free(sx_out[s].d);
+      }
+      if (i < midi_n && (midi_out[i][0] != 0xf8 || all)) printf("%02x %02x %02x\n", midi_out[i][0], midi_out[i][1], midi_out[i][2]);
+   }
+   midi_n = sx_n = 0;
 }
 static const clap_output_events_t out_events = {NULL, out_push};
 static int callbacks;
@@ -174,7 +196,7 @@ int main(int argc, char **argv) {
          if (in_n == 64) run(64);
          in_ev[in_n++].m = (clap_event_midi_t){{sizeof(clap_event_midi_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {(uint8_t)m[0], (uint8_t)m[1], (uint8_t)m[2]}};
       }
-      else if (!strcmp(a, "midiout")) { for (int i = 0; i < midi_n; ++i) if (midi_out[i][0] != 0xf8 || strstr(rest, "all")) printf("%02x %02x %02x\n", midi_out[i][0], midi_out[i][1], midi_out[i][2]); midi_n = 0; }
+      else if (!strcmp(a, "midiout")) midi_print(strstr(rest, "all") != NULL);
       else if (!strcmp(a, "host")) { host_playing = !strcmp(b, "play"); if (host_playing) host_beat = 0; if (sscanf(rest, "%*s %lf", &x) == 1) host_bpm = x; run(64); }
       else if (!strcmp(a, "get") && sscanf(rest, "%d", &n) == 1) { if (!params->get_value(p, (clap_id)n, &x)) DIE("no parameter %d", n); printf("%d = %g\n", n, x); }
       else if (!strcmp(a, "set") && sscanf(rest, "%d %lf", &n, &x) == 2) {
@@ -204,6 +226,13 @@ int main(int argc, char **argv) {
          if (!s) DIE("cannot open %s", b);
          const size_t got = fread(file, 1, sizeof file, s);
          fclose(s);
+         if (strstr(rest, " midi")) {   /* "sysex FILE midi": as one message from the host, the way the unit's harness sends a file */
+            if (in_n == 64) run(64);
+            in_ev[in_n++].x = (clap_event_midi_sysex_t){{sizeof(clap_event_midi_sysex_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI_SYSEX, 0}, 0, file, (uint32_t)got};
+            run(64);
+            for (int i = 0; i < 8; ++i) { if (callbacks) { callbacks = 0; p->on_main_thread(p); } run(64); }
+            continue;
+         }
          px->sysex(p, file, got, t);
          printf("sysex: %d kits, %d patterns, %d songs, %d slots, %d refused, %d other\n", t[0], t[1], t[2], t[3], t[4], t[5]);
          if (t[6]) printf("sysex: %d waveforms\n", t[6]);

@@ -1,0 +1,21 @@
+== song mode
+002bfef6: 00 00 00 01
+sysex f0 00 20 3c 03 00 72 10 01 f7
+== midi mode
+sysex f0 00 20 3c 03 00 72 21 01 f7
+sysex f0 00 20 3c 03 00 72 10 01 f7
+sysex f0 00 20 3c 03 00 72 22 00 f7
+sysex f0 00 20 3c 03 00 72 23 00 f7
+== song off
+sysex f0 00 20 3c 03 00 72 10 00 f7
+sysex f0 00 20 3c 03 00 72 21 01 f7
+== poly from midi mode
+sysex f0 00 20 3c 03 00 72 10 00 f7
+sysex f0 00 20 3c 03 00 72 20 01 f7
+sysex f0 00 20 3c 03 00 72 21 00 f7
+== midi mode in poly
+sysex f0 00 20 3c 03 00 72 20 01 f7
+sysex f0 00 20 3c 03 00 72 21 01 f7
+== poly off
+sysex f0 00 20 3c 03 00 72 20 00 f7
+sysex f0 00 20 3c 03 00 72 21 01 f7

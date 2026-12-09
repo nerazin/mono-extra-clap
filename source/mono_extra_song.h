@@ -59,7 +59,12 @@ static void sg_apply(Extra *x, Super *u, int r, bool now) {
    atomic_store_explicit(&x->sg_midi, sg_b(x, r, R_MIDI) & 0x3f, memory_order_relaxed);
    u->cpu.tr_song = sg_s(x, r, R_TRN);
    for (int t = 0; t < SU_TRACKS; ++t) { if (now) m6_transpose_now(&u->cpu, t); else m6_transpose(&u->cpu, t); }
-   if (sg_bpm(x, r) != 0xffff) atomic_store_explicit(&x->tempo, mx_tempo_word((int16_t)sg_bpm(x, r), 0), memory_order_relaxed);
+   /* The tempo of a row the song comes to while playing is the clock's from the row's second clock on (measured on the
+    * unit: the row's first step is one clock at the old tempo and five at the new). */
+   if (sg_bpm(x, r) == 0xffff) return;
+   x->sg_tempo = mx_tempo_word((int16_t)sg_bpm(x, r), 0);
+   x->sg_tempo_in = now ? 0 : 2;
+   if (now) atomic_store_explicit(&x->tempo, x->sg_tempo, memory_order_relaxed);
 }
 /* The row's pattern and its steps are the ones to play (0x233cf8 with OF and the end). */
 static void sg_select(Extra *x, Super *u, int r) {
@@ -308,6 +313,7 @@ static bool mx_song_end(void *super, const Plugin *s, int64_t c) {
    Super *u = super;
    Extra *x = u->extra;
    if (x) ch_clock(x, u, s, c);
+   if (x && s == u->track[u->poly ? u->poly_track : 0] && x->sg_tempo_in && --x->sg_tempo_in == 0) atomic_store_explicit(&x->tempo, x->sg_tempo, memory_order_relaxed);
    if (!x || !x->sg_live) return false;
    const MtSeq *q = &s->seq;
    if (x->sg_mode && q->step == q->end - 2 && !x->sg_peeked) {

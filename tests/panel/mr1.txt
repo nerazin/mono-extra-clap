@@ -1,0 +1,17 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+press REC
+tap PLAY
+release REC
+run 16000
+midi 99 3c 64
+run 3000
+midi 99 3c 00
+run 30000
+tap STOP
+echo LIVE RECORDING: a note on MIDI track 1's channel
+midiout
+ram 716ba4 8
+ram 717036 2
+ram 717fbc 4

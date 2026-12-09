@@ -1,0 +1,114 @@
+sysex panel/sx/name.syx midi
+run 3000
+echo the kit's name
+ram 700028 11
+sysex panel/sx/slot.syx midi
+run 3000
+echo the slot
+ram 71629c 4
+tap TRACK2
+tap PAGENEXT
+enc A 10
+enc C 6
+sysex panel/sx/assign.syx midi
+run 3000
+sysex panel/sx/assign0.syx midi
+run 3000
+sysex panel/sx/assignfx.syx midi
+run 3000
+echo machines
+ram 7001e9 0x40
+echo track 2's pages
+ram 700081 0x38
+echo track 3's
+ram 7000c9 0x38
+echo track 4's
+ram 700111 0x38
+sysex panel/sx/route.syx midi
+run 3000
+sysex panel/sx/routefx.syx midi
+run 3000
+echo routed
+ram 7001e9 0x40
+sysex panel/sx/routefx2.syx midi
+run 3000
+echo with no input named
+ram 7001e9 0x40
+sysex panel/sx/tempo.syx midi
+run 3000
+echo tempo
+ram 2bda82 4
+midiout
+sysex panel/sx/ask01.syx midi
+run 3000
+sysex panel/sx/ask02.syx midi
+run 3000
+sysex panel/sx/ask04.syx midi
+run 3000
+sysex panel/sx/ask08.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+sysex panel/sx/ask22.syx midi
+run 3000
+sysex panel/sx/ask23.syx midi
+run 3000
+echo status
+midiout
+sysex panel/sx/set10.syx midi
+run 3000
+sysex panel/sx/set21.syx midi
+run 3000
+sysex panel/sx/set20.syx midi
+run 3000
+sysex panel/sx/set04.syx midi
+run 3000
+sysex panel/sx/set02.syx midi
+run 3000
+sysex panel/sx/set01.syx midi
+run 3000
+sysex panel/sx/set08.syx midi
+run 3000
+echo set
+ram 2bfef6 4
+ram 71629c 4
+ram 2bda2e 4
+ram 7e26e4 4
+sysex panel/sx/ask01.syx midi
+run 3000
+sysex panel/sx/ask02.syx midi
+run 3000
+sysex panel/sx/ask04.syx midi
+run 3000
+sysex panel/sx/ask08.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+sysex panel/sx/ask22.syx midi
+run 3000
+sysex panel/sx/ask23.syx midi
+run 3000
+echo status after
+midiout
+sysex panel/sx/set10off.syx midi
+run 3000
+sysex panel/sx/set21off.syx midi
+run 3000
+sysex panel/sx/set20off.syx midi
+run 3000
+sysex panel/sx/ask10.syx midi
+run 3000
+sysex panel/sx/ask20.syx midi
+run 3000
+sysex panel/sx/ask21.syx midi
+run 3000
+echo off again
+midiout

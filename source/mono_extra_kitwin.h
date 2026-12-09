@@ -97,6 +97,11 @@ static const XFamily ed_family[] = {
    {"FX", 7, {MT_THRU, MT_REVERB, MT_CHORUS, MT_DYNAMIX, MT_RINGMOD, MT_PHASER, MT_FLANGER}, {"THRU", "REVERB", "CHORUS", "DYNAMIX", "RINGMOD", "PHASER", "FLANGER"}},
 };
 enum { ED_FAMILIES = sizeof ed_family / sizeof *ed_family };
+/* A machine is assigned to track t, with every data page as the machine starts with it (0x24144e, its third argument 1). */
+static void ed_assign(Extra *x, int t, int m) {
+   mx_set(x, SU_PER * t + SU_MACHINE, m);
+   if (MT_FX(m)) { mx_put(x, t, P_AMP + 2, 64); mx_put(x, t, P_AMP + 3, 64); }   /* the unit's DEC and REL (0x24144e): an effect is opened by a trig as any machine */
+}
 static void ed_find(int machine, int *family, int *index) {
    for (int f = 0; f < ED_FAMILIES; ++f) for (int i = 0; i < ed_family[f].n; ++i) if (ed_family[f].machine[i] == machine) { *family = f; *index = i; return; }
    *family = *index = 0;
@@ -152,8 +157,7 @@ static bool edit_button(Extra *x, int b, bool down) {
    else if (b == XB_YES) {
       if (x->col < 2) {
          const int m = ed_family[x->row[0]].machine[x->row[1]];
-         mx_set(x, SU_PER * t + SU_MACHINE, m);
-         if (MT_FX(m)) { mx_put(x, t, P_AMP + 2, 64); mx_put(x, t, P_AMP + 3, 64); }   /* the unit's DEC and REL (0x24144e): an effect is opened by a trig as any machine */
+         ed_assign(x, t, m);
          if (MT_FX(m) && !(mx_su(x)->kit_now[XK_ROUTE + t] & (MK_AUX_IN | MK_BUS_IN))) {
             mx_su(x)->kit_now[XK_ROUTE + t] |= MK_AUX_IN;   /* and the kit's byte says NEIBOR in so many bits, as the unit writes it */
             mx_su(x)->kit_now[XK_BUS_SEL + (t < 4)] &= (uint8_t)~(3u << (2 * t & 7));   /* with no bus picked: a cleared kit has AB there for track 1 */

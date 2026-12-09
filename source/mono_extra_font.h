@@ -887,20 +887,31 @@ static int xf_big_index(int c)
 
 static int xf_small_known(int c) { return (c >= 0x20 && c <= 0x7e) || (c >= XF_UP && c < XF_SYM_END); }
 
+/* The unit's three own letters, the codes after Z in its names (0x25100b): an A with a ring, an A and an O with two dots.
+ * Each is drawn as the letter with a row of its own on top: the mark's, then the letter's rows without its second. */
+#define XF_OWN(c) ((c) >= 0x5b && (c) <= 0x5d)
+#define XF_ROW(r) (own ? ((r) == 1 ? 0 : (r)) : (r))
 static void xf_glyph(uint8_t *lcd, int x, int y, int c, int font, int ink)
 {
    int r, k;
+   const int own = XF_OWN(c) && (font == XF_FONT_TINY || font == XF_FONT_WIDE || font == XF_FONT_BOLD || font == XF_FONT_SMALL) ? c - 0x5a : 0;
+   if (own) {
+      const int w = font == XF_FONT_TINY ? 3 : 5;
+      c = own == 3 ? 'O' : 'A';
+      if (own == 1) xf_pixel(lcd, x + w / 2, y, ink);
+      else { xf_pixel(lcd, x + (w == 3 ? 0 : 1), y, ink); xf_pixel(lcd, x + (w == 3 ? 2 : 3), y, ink); }
+   }
    if (font == XF_FONT_TINY) {
       if (c < 0x20 || c > 0x7e) return;
-      for (r = 0; r < 5; r++) for (k = 0; k < 3; k++) if (XF_TINY[c - 0x20][r] >> (2 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
+      for (r = own != 0; r < 5; r++) for (k = 0; k < 3; k++) if (XF_TINY[c - 0x20][XF_ROW(r)] >> (2 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
    } else if (font == XF_FONT_WIDE) {
       if (c >= 'a' && c <= 'z') c -= 32;
       if (c < 0x20 || c > 0x5f) return;
-      for (r = 0; r < 5; r++) for (k = 0; k < 5; k++) if (XF_WIDE[c - 0x20][r] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
+      for (r = own != 0; r < 5; r++) for (k = 0; k < 5; k++) if (XF_WIDE[c - 0x20][XF_ROW(r)] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
    } else if (font == XF_FONT_BOLD) {
       int i = xf_find(XF_BOLD_SET, c);
       if (i < 0) return;
-      for (r = 0; r < 7; r++) for (k = 0; k < 5; k++) if (XF_BOLD[i][r] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
+      for (r = own != 0; r < 7; r++) for (k = 0; k < 5; k++) if (XF_BOLD[i][XF_ROW(r)] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
    } else if (font == XF_FONT_HUGE) {
       int i = xf_find(XF_HUGE_SET, c);
       if (i < 0) return;
@@ -911,7 +922,7 @@ static void xf_glyph(uint8_t *lcd, int x, int y, int c, int font, int ink)
       for (r = 0; r < 14; r++) for (k = 0; k < 10; k++) if (XF_BIG[i][r] >> (9 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
    } else {
       if (!xf_small_known(c)) c = XF_BOX;
-      for (r = 0; r < 7; r++) for (k = 0; k < 5; k++) if (XF_SMALL[c - 0x20][r] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
+      for (r = own != 0; r < 7; r++) for (k = 0; k < 5; k++) if (XF_SMALL[c - 0x20][XF_ROW(r)] >> (4 - k) & 1) xf_pixel(lcd, x + k, y + r, ink);
    }
 }
 

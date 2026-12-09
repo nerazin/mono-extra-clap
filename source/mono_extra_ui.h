@@ -271,8 +271,9 @@ static void mx_main_button(Extra *x, int b, bool down) {
    }
    if ((b == XB_LEFT || b == XB_RIGHT) && fn && (x->rec & XR_GRID)) { if (down) gr_rotate(x, b == XB_RIGHT ? 1 : -1); return; }
    if (b == XB_LEFT || b == XB_RIGHT) {   /* the tempo a hundredth slower or faster while held */
-      /* shortcut: 1% at once and 1% more each tenth of a second to 10%, where the unit has a ramp of its own (0x2016f2, not measured) */
-      if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); x->nudge_at = x->now; x->nudge_by = b == XB_LEFT ? -1 : 1; mx_tempo(x, x->nudge_from * (1000 + 10 * x->nudge_by) / 1000); }
+      /* 1% at once, and held on 2% more each half second to 10%, the first after 0.36 s (0x2016f0: its count from 6 and
+         then from 0 to 22, a tick 1/44 s: measured on the unit) */
+      if (down && !x->nudge_from) { x->nudge_from = atomic_load(&x->tempo); x->nudge_at = x->now + 16 / 44.0; x->nudge_by = b == XB_LEFT ? -10 : 10; mx_tempo(x, x->nudge_from * (1000 + x->nudge_by) / 1000); }
       else if (!down && x->nudge_from && !x->down[XB_LEFT] && !x->down[XB_RIGHT]) { mx_tempo(x, x->nudge_from); x->nudge_from = 0; }
       return;
    }
@@ -363,7 +364,7 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    if (!down && b == XB_FUNCTION && x->tempo_wait) { mx_tempo(x, x->tempo_wait); x->tempo_wait = 0; }   /* a tempo that waited for FUNCTION to go */
    const int w = mx_top(x);
    if (!(w && mx_win[w].button && mx_win[w].button(x, b, down))) mx_main_button(x, b, down);
-   atomic_store(&x->grid_takes, x->midi && (x->rec & XR_GRID) && x->held_step >= 0 ? x->track + 1 : 0);
+   atomic_store(&x->grid_takes, (x->rec & XR_GRID) && x->held_step >= 0 ? (x->midi ? 8 : 0) + x->track + 1 : 0);
 }
 void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    Extra *x = mx_of(p);
@@ -758,10 +759,11 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    if (x->held && now - x->held_since >= 0.6) { x->drop = 0; if (!x->kb_open) gr_show(x); }   /* held long: the trigs stay, the small keyboard comes */
    xr_tick(x);
    if (x->song) song_follow(x);
-   if (x->nudge_from && (x->down[XB_LEFT] || x->down[XB_RIGHT]) && abs(x->nudge_by) < 10 && now - x->nudge_at >= 0.1) {   /* a held nudge goes on */
-      x->nudge_at = now;
-      x->nudge_by += x->nudge_by < 0 ? -1 : 1;
-      mx_tempo(x, x->nudge_from * (1000 + 10 * x->nudge_by) / 1000);
+   if (x->nudge_from && (x->down[XB_LEFT] || x->down[XB_RIGHT]) && abs(x->nudge_by) < 100 && now >= x->nudge_at) {   /* a held nudge goes on */
+      x->nudge_at += 0.5;
+      x->nudge_by += x->nudge_by < 0 ? -20 : 20;
+      if (abs(x->nudge_by) > 100) x->nudge_by = x->nudge_by < 0 ? -100 : 100;
+      mx_tempo(x, x->nudge_from * (1000 + x->nudge_by) / 1000);
    }
    cc_tick(x);
    memset(out, 0, sizeof *out);
@@ -805,9 +807,9 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    out->play = -1;   /* the playhead over the trigs a recording shows, which the unit does not show (the user's, 2026-12-07) */
    if (top != W_ARP && top != W_SWING && top != W_SLIDE && top != W_MUTE && (x->rec & (XR_STEP | XR_GRID)) && run == 1 && step >= 0 && step / 16 == x->spage) out->play = (int8_t)(step & 15);
    else if (run == 1 && step >= 0) out->led[XL_TRIG1 + (step & 15)] = 2;
-   if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything (the manual, 9) */
+   if (!top) for (int k = 0; k < 4; ++k) {   /* a BANK key held: the TRIG LEDs are its patterns, red the ones that have anything, yellow the one playing (seen on the unit) */
       if (!x->down[XB_BANK_A + k]) continue;
-      for (int i = 0; i < 16; ++i) out->led[XL_TRIG1 + i] = mx_pat_used(x, 16 * (4 * x->group + k) + i) ? 2 : 0;
+      for (int i = 0; i < 16; ++i) { const int at = 16 * (4 * x->group + k) + i; out->led[XL_TRIG1 + i] = at == mx_pattern_now(x) ? 3 : mx_pat_used(x, at) ? 2 : 0; }
       out->play = -1;
       break;
    }

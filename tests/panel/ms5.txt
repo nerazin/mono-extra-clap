@@ -4,28 +4,33 @@ release FUNCTION
 tap REC
 tap TRIG1
 tap TRIG6
-tap REC
 press FUNCTION
 tap REC
 release FUNCTION
+run 20000
 tap TRACK2
 press FUNCTION
 tap STOP
 release FUNCTION
-echo pasted to MIDI track 2
+run 20000
+echo pasted while recording
 ram 716ba4 16
 ram 717036 2
-ram 717fbc 10
+tap REC
+tap TRACK3
 press FUNCTION
 tap STOP
 release FUNCTION
-echo undone
-ram 716ba4 16
+run 20000
+echo pasted on track 3 with recording off
+ram 716ba4 24
 ram 717036 2
-tap TRACK1
 press FUNCTION
-tap PLAY
+tap TRIGSEL
 release FUNCTION
-echo track 1 cleared
-ram 716ba4 16
-ram 717036 2
+tap REC
+press FUNCTION
+tap REC
+release FUNCTION
+run 20000
+tap REC
