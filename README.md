@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.12.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.13.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -93,7 +93,10 @@ SysEx in the menu: all of it, the kit being played, the pattern playing with
 its kit, or the songs with their patterns and kits) and answers a request
 for a song or a GLOBAL slot over MIDI. 0.12.0 takes a user's DigiPRO
 waveforms: their SysEx dumps go into the Digibank's places, DDRW and DENS
-play them, the project keeps them, and they go out again as they came. Read
+play them, the project keeps them, and they go out again as they came.
+0.13.0 has an LFO's MIDI page: with PAGE at MIDI an LFO moves the pitch
+bend, the program or a controller of the MIDI track with its track's number.
+Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -408,7 +411,6 @@ Different by design:
 
 Not built or simplified:
 
-- **An LFO's MIDI page** (an LFO moving PB or a CC of a MIDI track).
 - **A lock on a list knob** is taken to turn as the knob does (four clicks
   an entry); that was not compared.
 - **At STOP the MIDI tracks' notes** end after the stop message; where the
@@ -455,6 +457,7 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | The note handler in POLY, on each of the six tracks as the poly track: what goes to the voice allocator (note, velocity, source) and the arpeggiators' whole state, with keys, the sequencer's notes, MULTI TRIG, AUTO TRACK and the arpeggiators' clock at random (0.10.1) | 315,000 events, 0 differ; 3 planted mistakes caught |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
+| An LFO on the MIDI page: the pitch bend, program change and controller messages against the emulated unit's MIDI out, the sequencer running (0.13.0) | the same messages at rest; while a knob is being turned a message can come a clock apart (11 of 330) |
 | A DigiPRO waveform's dump against the OS's own receiver and sender: taken or refused, the place, the words, the name, the dump made again (0.12.0) | 1,200 dumps, 0 differ |
 | DDRW's and DENS's whole tracks with user waveforms of any words in half of the Digibank's places, against the firmware (0.12.0) | 150,000 blocks, 0 differ; a planted mistake caught |
 | A song's and a GLOBAL slot's dump against the OS's own senders, byte for byte; the OS's receivers given the plug-in's dumps; the order of Export All against the OS's SYSEX SEND (0.11.0) | 1,800 dumps, 0 differ; a planted mistake caught |

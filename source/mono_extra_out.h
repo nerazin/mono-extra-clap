@@ -40,6 +40,7 @@ static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
 }
 /* A MIDI clock of the unit's own (its timer, 0x23ae4e). */
 static void ms_arp_tick(Super *u);   /* in mono_extra_mseq.h */
+static void ms_lfo_tick(Super *u);
 /* The arpeggiators' notes that go out (CONTROL OUT1's ARP at OUT or INT+OUT), as the handler listed them. */
 static void mx_arp_out(Super *u) {
    MonoSixHost *c = &u->cpu;
@@ -77,6 +78,7 @@ static void mx_out_tick(Super *u) {
    }
    if (x && !x->follow && atomic_load_explicit(&x->out_clock, memory_order_relaxed)) mx_out(u, 1, 0xf8, 0, 0);
    ms_arp_tick(u);   /* the MIDI tracks' arpeggiators count the same clocks */
+   ms_lfo_tick(u);   /* and an LFO on the MIDI page moves its parameter */
 }
 /* The transport as it now stands against how it stood: start, continue and stop (0x23487a, 0x2389ca); and the pattern
  * asked for as a program change (0x233cf8), on the base channel or the one set. Once a block, before its samples. */

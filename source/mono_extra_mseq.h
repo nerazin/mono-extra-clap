@@ -75,14 +75,34 @@ static void ms_arp_tick(Super *u) {
 /* A parameter that is a message, sent when it is not what was last sent (0x2487d6); and all of them, as a trig sends them. */
 static void ms_param(Extra *x, Super *u, int m, int i) {
    MsTrack *t = &x->ms[m];
-   const int ch = ms_ch(x, m), v = t->state[i] == -2 ? t->cur[i] : ms_kit(u, m, i);
-   if (i < MS_PB || v == t->sent[i]) return;
+   const int ch = ms_ch(x, m), v = (t->state[i] == -2 ? t->cur[i] : ms_kit(u, m, i)) + t->lfo[i];   /* the lock or the kit's value, and an LFO's part */
+   if (i < MS_PB || v < 0 || v > 127 || v == t->sent[i]) return;
    t->sent[i] = (int16_t)v;
    if (i == MS_PB) mx_out(u, 3, 0xe0 | ch, 0, v);
    else if (i == MS_PCHG) { if (v > 0) mx_out(u, 2, 0xc0 | ch, v - 1, 0); }
    else {
       const int cc = ms_slot(x)[G_MIDI_CC + 4 * m + i - MS_CC];
       if (cc == 0xff) mx_out(u, 2, 0xd0 | ch, v, 0); else mx_out(u, 3, 0xb0 | ch, cc & 127, v);
+   }
+}
+
+/* An LFO whose PAGE is MIDI moves a parameter of the MIDI track with its track's number (the clock routine 0x23901e, each
+ * MIDI clock, not in POLY): the LFO's value in a knob's steps (the third byte of its accumulator, 0x1001234) is the DEST
+ * parameter's second layer, and while it is not zero the parameter is sent whenever the sum is new. The layer keeps its
+ * last value when the LFO's PAGE moves away, as the OS's does. */
+static void ms_lfo_tick(Super *u) {
+   Extra *x = u->extra;
+   if (u->poly) return;
+   for (int m = 0; m < SU_TRACKS; ++m) {
+      const Plugin *s = u->track[m];
+      bool due[MS_PARAMS] = {false};
+      for (int k = 0; k < 3; ++k) {
+         if ((int)lrint(value(s, P_LFO + 8 * k + L_PAGE)) != 8) continue;
+         const int dest = (int)lrint(value(s, P_LFO + 8 * k + L_DEST)) & 7, v = (int8_t)(s->voice[0].cpu.lfo[k].acc >> 16);
+         if (v) due[dest] = true;
+         x->ms[m].lfo[dest] = (int8_t)v;
+      }
+      for (int i = 0; i < MS_PARAMS; ++i) if (due[i]) ms_param(x, u, m, i);
    }
 }
 

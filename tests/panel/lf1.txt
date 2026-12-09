@@ -1,0 +1,35 @@
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+tap PAGENEXT
+enc A 36
+enc B -8
+enc C 4
+tap REC
+tap TRIG1
+tap TRIG9
+tap REC
+tap PLAY
+run 44100
+midiout
+enc H 30
+run 132300
+echo pitch bend
+midiout
+enc B 8
+run 88200
+echo controller 1
+midiout
+enc B -16
+run 88200
+echo velocity sends nothing
+midiout
+enc B 12
+run 44100
+enc A -4
+run 88200
+echo program change, then the page moved away
+midiout
+tap STOP
+run 20000
+midiout

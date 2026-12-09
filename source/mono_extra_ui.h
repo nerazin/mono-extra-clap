@@ -41,7 +41,8 @@ static int mx_cc_id(int cc) {
 /* A knob turned on the panel goes out as its controller on the track's channel, with the value as the unit has it. */
 static void mx_cc_out(Extra *x, int t, int id) {
    const int v = (int)lrint(mx_get(x, t, id)), n = id >= P_LFO && id < P_LEVEL ? lfo_size[(id - P_LFO) % 8] : 0;
-   if (t < atomic_load(&x->span)) mx_ask(x, MXQ_MIDI, 0xb0 | ((atomic_load(&x->base) + t) & 15), mx_cc_of(id), n ? lfo_raw((id - P_LFO) % 8, v) : v);
+   /* an LFO's list goes out as the knob's place, the middle of its entry, which is what the unit's kit holds and sends */
+   if (t < atomic_load(&x->span)) mx_ask(x, MXQ_MIDI, 0xb0 | ((atomic_load(&x->base) + t) & 15), mx_cc_of(id), n ? 128 * v / n + 64 / n : v);
 }
 static int mx_param(int page, int k) { return page < 4 ? 8 * page + k : P_LFO + 8 * (page - 4) + k; }   /* a data page's knob */
 static int mx_pattern_now(const Extra *x) { return atomic_load_explicit(&mx_tr(x, 0)->ui.cur, memory_order_relaxed); }
@@ -303,7 +304,7 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    if (knob == XN_LEVEL) {
       const int was = (int)lrint(mx_get(x, t, P_LEVEL));
       mx_put(x, t, P_LEVEL, clamp(was + clicks, 0, 127));
-      if ((int)lrint(mx_get(x, t, P_LEVEL)) != was) mx_cc_out(x, t, P_LEVEL);
+      mx_cc_out(x, t, P_LEVEL);   /* at every click, at the end too */
       return;
    }
    const int k = knob - XN_DATA_A;
@@ -314,6 +315,7 @@ static void mx_main_turn(Extra *x, int knob, int clicks) {
    if (hidden(mx_tr(x, t)->machine, id)) return;
    const int was = (int)lrint(mx_get(x, t, id)), to = mx_turned(x, k, t, id, was, clicks, false);
    if (to != mx_get(x, t, id)) mx_put(x, t, id, to);   /* a click short of a list's next entry tells the host nothing */
+   else mx_cc_out(x, t, id);   /* but the unit sends the knob's controller at every click, moved or not (a list's clicks, a knob at its end) */
    main_took(x, k, t, id, was);
 }
 /* A double click on a knob in the editor, the plug-in's own: the default of what it turns on the main screen (MASTER VOLUME,
