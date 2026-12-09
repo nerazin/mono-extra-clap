@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.15.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.16.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -106,7 +106,8 @@ held turns a knob seven clicks a click (the unit's knob pressed while it
 turns), the unit's three own letters in names, and a song row's tempo and
 the tempo nudge timed as measured on the unit. 0.15.1: a step's chord is
 what the track's arpeggiator plays out of POLY too (before, only the step's
-own note reached it).
+own note reached it). 0.16.0: Import SysEx can put the dumps at places of
+your choosing or only verify them, and Export SysEx can send a range.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -380,10 +381,16 @@ Left out on purpose:
   the joystick's tabs (since 0.10.0), and MIDI pitch bend moves the stick
   right and left, controller 1 up and controller 2 down.
 - **+DRIVE, SysEx menus and TURBO:** GLOBAL's FILE row is absent. A file of
-  dumps is read and written from the editor's menu instead. An import always
-  goes to the dumps' own places (no SPEC position, no VERF). Over MIDI a
-  request for a kit, a pattern, a song, a GLOBAL slot or a user's waveform is
-  answered with its dump.
+  dumps is read and written from the editor's menu instead. Import SysEx has
+  the unit's three ways in its file dialog: to the dumps' own places (ORIG),
+  to places starting at ones you type for kits, patterns, songs and slots
+  (SPEC: the first dump of a kind goes there, the next to the place after;
+  one past the last place is refused), or verify only (VERF). Export SysEx
+  can send kits, patterns with their kits, or songs with their patterns and
+  kits from one place to another (the unit's RANGE). These follow the manual;
+  the unit's own windows were not run for them. Dumps that come over MIDI go
+  to their own places. Over MIDI a request for a kit, a pattern, a song, a
+  GLOBAL slot or a user's waveform is answered with its dump.
 - **The analog output stage** is not modelled; MASTER VOLUME's taper is a
   square law, not measured from a unit.
 - **A knob pressed** is a click on its dial here, and does what the unit's

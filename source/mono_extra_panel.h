@@ -59,6 +59,8 @@ bool mx_ui_close_by_window(const clap_plugin_t *p);                 /* the host'
 void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[7]);
 int mx_ui_waves(const clap_plugin_t *p);                            /* how many of the 64 Digibank places hold a user's waveform */
 void mx_ui_waves_erase(const clap_plugin_t *p);                     /* all of them go: the factory's waveforms again */
+void mx_ui_sysex_import_to(const clap_plugin_t *p, const uint8_t *bytes, size_t size, const int from[4], bool verify, int taken[7]);   /* SYSEX RECEIVE's SPEC and VERF */
+uint8_t *mx_ui_sysex_export_range(const clap_plugin_t *p, int what, int lo, int hi, size_t *size, int count[5]);                       /* SYSEX SEND's RANGE */
 void mx_ui_empty_reset(const clap_plugin_t *p);                     /* the unit's EMPTY RESET: every kit, pattern, song and GLOBAL slot as a new instance has them */
 /* The memory as a .syx file's bytes, which the caller frees: the unit's SYSEX SEND and its four selections, and the user's
    DigiPRO waveforms (its DIGIPRO MGR's SEND ALL). count: how many kits, patterns, songs, slots and waveforms went. NULL:
@@ -95,6 +97,8 @@ typedef struct {
    int (*waves)(const clap_plugin_t *p);                                                  /* mx_ui_waves */
    void (*waves_erase)(const clap_plugin_t *p);                                           /* mx_ui_waves_erase */
    void (*empty_reset)(const clap_plugin_t *p);                                           /* mx_ui_empty_reset */
+   void (*sysex_to)(const clap_plugin_t *p, const uint8_t *bytes, size_t size, const int from[4], bool verify, int taken[7]);   /* mx_ui_sysex_import_to */
+   uint8_t *(*sysex_range)(const clap_plugin_t *p, int what, int lo, int hi, size_t *size, int count[5]);                       /* mx_ui_sysex_export_range */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

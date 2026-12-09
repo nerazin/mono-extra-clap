@@ -1615,6 +1615,48 @@ int main(int argc, char **argv) {
          free(one);
          done(q);
       }
+      {  /* 0.16.0: SYSEX RECEIVE's SPEC and VERF and SYSEX SEND's RANGE: dumps go to places from the ones named, or are only
+            judged; kits from one place to another go out */
+         const clap_plugin_t *p = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         CHECK(p && p->init(p) && p->activate(p, 44100, 1, 4096), "create Mono Extra for the places");
+         const mx_panel_ext_t *px = p->get_extension(p, MX_PANEL_EXT);
+         static uint8_t kit[MX_KIT_SIZE], back[MX_KIT_SIZE], pat[MX_PATTERN_SIZE], file[4 * MX_MESSAGE(MX_PATTERN_SIZE)], runs[2 * MX_PATTERN_SIZE];
+         int n = 0, taken[7], c[5];
+         size_t size = 0;
+         kit_of(p, 0, kit);
+         memcpy(kit, "FIRST\0\0\0\0\0", 11); n += mx_dump(MX_KIT, MX_KIT_VERSION, 3, kit, MX_KIT_SIZE, file + n, runs);
+         memcpy(kit, "SECOND\0\0\0\0", 11); n += mx_dump(MX_KIT, MX_KIT_VERSION, 90, kit, MX_KIT_SIZE, file + n, runs);
+         pat_of(p, 0, pat);
+         pat[XP_LENGTH] = 24;
+         n += pat_make(7, MX_PATTERN_VERSION, pat, file + n);
+         px->sysex_to(p, file, (size_t)n, NULL, true, taken);
+         kit_of(p, 3, back);
+         CHECK(taken[0] == 2 && taken[1] == 1 && !taken[4] && memcmp(back, "FIRST", 5), "verify only: %d kits and %d pattern good, nothing stored", taken[0], taken[1]);
+         const int from[4] = {10, 20, -1, -1};
+         px->sysex_to(p, file, (size_t)n, from, false, taken);
+         if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+         kit_of(p, 10, back);
+         CHECK(taken[0] == 2 && taken[1] == 1 && !memcmp(back, "FIRST", 5), "kits from place 11: the first there: %.6s", (const char *)back);
+         kit_of(p, 11, back);
+         CHECK(!memcmp(back, "SECOND", 6), "the second at the next place: %.6s", (const char *)back);
+         kit_of(p, 3, back);
+         CHECK(memcmp(back, "FIRST", 5), "and not at its own");
+         pat_of(p, 20, pat);
+         CHECK(pat[XP_LENGTH] == 24, "the pattern at place 21: length %d", pat[XP_LENGTH]);
+         pat_of(p, 7, pat);
+         CHECK(pat[XP_LENGTH] == 16, "and not at its own: length %d", pat[XP_LENGTH]);
+         const int last[4] = {127, -1, -1, -1};
+         px->sysex_to(p, file, (size_t)n, last, false, taken);
+         if (callbacks) { callbacks = 0; p->on_main_thread(p); }
+         CHECK(taken[0] == 1 && taken[4] == 1 && taken[1] == 1, "from the last place: one kit taken, one past the end refused: %d %d", taken[0], taken[4]);
+         uint8_t *out = px->sysex_range(p, XE_KIT, 10, 11, &size, c);
+         CHECK(out && c[0] == 2 && !c[1] && size > 200 && out[6] == MX_KIT && out[9] == 10, "kits 11 to 12 go out: %d, %zu bytes, the first's place %d", c[0], size, out ? out[9] : -1);
+         free(out);
+         out = px->sysex_range(p, XE_PAT_KIT, 20, 20, &size, c);
+         CHECK(out && c[1] == 1 && c[0] == 1, "pattern 21 goes out with its kit: %d patterns, %d kits", c[1], c[0]);
+         free(out);
+         done(p);
+      }
       {  /* 0.14.0: a MIDI track's step holds more than six notes. A pattern's dump with twenty on one step, nine on another
             track's and one more elsewhere is taken, goes out again as it came, and the state keeps all of them */
          const clap_plugin_t *p = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");

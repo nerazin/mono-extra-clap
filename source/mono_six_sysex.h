@@ -90,6 +90,7 @@ static int mx_id(const uint8_t *msg, int n) {
 }
 /* A dump's memory out of its message: the count unpacked into mem (cap at most), or -1 when the message is short, its
  * checksum or its length is wrong, or it holds more than cap. *version and *number are its. */
+static int mx_place = -1;   /* Mono Extra: a dump opened goes to this place, not its own (SYSEX RECEIVE's SPEC; main thread, -1 its own) */
 static int mx_open(const uint8_t *msg, int n, int *version, int *number, uint8_t *mem, int cap) {
    const int packed = n - 15;
    if (mx_id(msg, n) < 0 || packed < 0) return -1;
@@ -98,7 +99,7 @@ static int mx_open(const uint8_t *msg, int n, int *version, int *number, uint8_t
    if ((sum & 0x3fff) != (unsigned)(msg[10 + packed] << 7 | msg[11 + packed])) return -1;
    if (((packed + 5) & 0x3fff) != (msg[12 + packed] << 7 | msg[13 + packed])) return -1;
    *version = msg[7];
-   *number = msg[9];
+   *number = mx_place >= 0 ? mx_place : msg[9];
    return mx_unpack(msg + 10, packed, mem, cap);
 }
 

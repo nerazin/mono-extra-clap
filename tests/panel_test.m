@@ -3,6 +3,7 @@
  *   "$TMPDIR/panel_test" "build/Mono Extra.clap" [snapshot directory]
  * Needs the window server (not the command sandbox). SPDX-License-Identifier: GPL-3.0-only */
 #import <Cocoa/Cocoa.h>
+#import <objc/message.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
@@ -232,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_15_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_16_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -959,10 +960,17 @@ int main(int argc, char **argv) {
       int lines = 0;
       for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
       CHECK(lines == 14, "the menu has %d lines", lines);
+      {  /* 0.16.0: the places typed for Import SysEx's and Export SysEx's ranges */
+         int (*place)(id, SEL, NSString *, int) = (int (*)(id, SEL, NSString *, int))objc_msgSend;
+         const SEL sel = NSSelectorFromString(@"place:kind:");
+         CHECK(place([V class], sel, @"12", 0) == 11 && place([V class], sel, @" b03 ", 1) == 18 && place([V class], sel, @"17", 1) == 16 && place([V class], sel, @"24", 2) == 23
+               && place([V class], sel, @"", 0) == -1 && place([V class], sel, @"129", 0) == -1 && place([V class], sel, @"H17", 1) == -1 && place([V class], sel, @"9", 3) == -1,
+               "places as typed: kit 12 is %d, pattern B03 is %d", place([V class], sel, @"12", 0), place([V class], sel, @" b03 ", 1));
+      }
       {  /* 0.11.0: Export SysEx, the unit's four selections; a file written and read back */
          NSMenuItem *ex = nil;
          for (NSMenuItem *i in menu.itemArray) if ([i.title isEqual:@"Export SysEx"]) ex = i;
-         CHECK(ex.submenu.numberOfItems == 5 && ex.submenu.itemArray[2].tag == 2 && ex.submenu.itemArray[3].target == V && !ex.submenu.itemArray[4].enabled, "Export SysEx's selections, the waveforms' gray with none: %d", (int)ex.submenu.numberOfItems);
+         CHECK(ex.submenu.numberOfItems == 9 && ex.submenu.itemArray[6].tag == 1 && ex.submenu.itemArray[8].tag == 3 && ex.submenu.itemArray[2].tag == 2 && ex.submenu.itemArray[3].target == V && !ex.submenu.itemArray[4].enabled, "Export SysEx's selections, the waveforms' gray with none: %d", (int)ex.submenu.numberOfItems);
          NSURL *to = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/mx_export.syx", home]];
          NSString *said = ((NSString *(*)(id, SEL, int, id))objc_msgSend)(V, sel_registerName("exportSysex:to:"), 2, to);
          NSData *file = [NSData dataWithContentsOfURL:to];

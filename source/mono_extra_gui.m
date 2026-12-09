@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_15_1
+#define PanelView MonoExtraPanelView_0_16_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -152,7 +152,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    int _mouseBtn, _dragKnob, _scrollKnob;
    double _lastY, _acc, _scrollAcc;
    BOOL _dragTurned;        /* the knob pressed has turned: its release is no click */
-   BOOL _scrollHeld;        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
+   BOOL _scrollHeld;
+   int _sendLo, _sendHi;   /* Export SysEx's range, -1 none */        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
    double _scrollUntil, _tickNow;
    id _refresh;
    id _escape;              /* the Esc key's monitor while the editor is in a window */
@@ -319,6 +320,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    if (!(self = [super initWithFrame:NSMakeRect(0, 0, MX_GUI_W, MX_GUI_H)])) return nil;
    _p = p;
    _mouseBtn = _dragKnob = _scrollKnob = -1;
+   _sendLo = _sendHi = -1;
    for (int k = 0; k < 8; ++k) _turn[k] = -1;
    mx_gui_default_width();   /* for the size sign */
    mt_gui_read_settings();   /* and whether precise values are hidden */
@@ -1487,6 +1489,13 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
          e.tag = k;
          if (k == 4) e.enabled = waves > 0;
       }
+      [sub addItem:NSMenuItem.separatorItem];
+      static NSString *const range[3] = {@"Kits from… to…", @"Patterns from… to…, with Their Kits", @"Songs from… to…, with Their Patterns and Kits"};
+      for (int k = 0; k < 3; ++k) {
+         NSMenuItem *e = [sub addItemWithTitle:range[k] action:@selector(exportRange:) keyEquivalent:@""];
+         e.target = self;
+         e.tag = 1 + k;   /* XE_KIT, XE_PAT_KIT, XE_SONGS */
+      }
       [menu addItemWithTitle:@"Export SysEx" action:nil keyEquivalent:@""].submenu = sub;
       NSMenuItem *erase = [menu addItemWithTitle:waves ? [NSString stringWithFormat:@"Erase User Waveforms (%d)", waves] : @"Erase User Waveforms" action:@selector(eraseWaves:) keyEquivalent:@""];
       erase.target = self;
@@ -1534,14 +1543,27 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [self setNeedsDisplayInRect:_bezel];
 }
 /* A file of the unit's SysEx dumps into its memory; what was taken, in words. */
-- (NSString *)importSysexData:(NSData *)d {
+- (NSString *)importSysexData:(NSData *)d { return [self importSysexData:d from:NULL verify:NO]; }
+/* A place as it is typed: a number from 1, or a pattern as A01 to H16; -1: none given, or not one. kind: kit, pattern, song, slot. */
++ (int)place:(NSString *)typed kind:(int)kind {
+   static const int most[4] = {128, 128, 24, 8};
+   NSString *t = [typed stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].uppercaseString;
+   if (!t.length) return -1;
+   const unichar c = [t characterAtIndex:0];
+   if (kind == 1 && c >= 'A' && c <= 'H') { const int n = [t substringFromIndex:1].intValue; return n >= 1 && n <= 16 ? 16 * (c - 'A') + n - 1 : -1; }
+   const int n = t.intValue;
+   return n >= 1 && n <= most[kind] ? n - 1 : -1;
+}
+/* from: SYSEX RECEIVE's SPEC (four places, -1 a kind's own); verify: VERF. */
+- (NSString *)importSysexData:(NSData *)d from:(const int *)from verify:(BOOL)verify {
    static NSString *const what[4] = {@"kit", @"pattern", @"song", @"global slot"};
    int n[7] = {0};
-   if (d.length) mx_ui_sysex_import(_p, d.bytes, d.length, n);
+   if (d.length) mx_ui_sysex_import_to(_p, d.bytes, d.length, from, verify, n);
    NSMutableArray<NSString *> *parts = [NSMutableArray new];
    for (int k = 0; k < 4; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], what[k], n[k] == 1 ? "" : "s"]];
    if (n[6]) [parts addObject:[NSString stringWithFormat:@"%d DigiPRO waveform%s", n[6], n[6] == 1 ? "" : "s"]];
-   NSMutableString *s = [NSMutableString stringWithString:parts.count ? [NSString stringWithFormat:@"Taken into the memory: %@.", [parts componentsJoinedByString:@", "]]
+   NSMutableString *s = [NSMutableString stringWithString:parts.count ? [NSString stringWithFormat:verify ? @"Good, and not stored: %@." : @"Taken into the memory: %@.", [parts componentsJoinedByString:@", "]]
+                                                                     : verify ? @"No kit, pattern, song, global slot or waveform of a Monomachine in this file is good."
                                                                      : @"No kit, pattern, song, global slot or waveform of a Monomachine was taken from this file."];
    if (n[4]) [s appendFormat:@"\n%d dump%s refused: damaged, or of a version the unit does not take either.", n[4], n[4] == 1 ? " was" : "s were"];
    if (n[5]) [s appendFormat:@"\n%d other message%s of the unit's %s not read.", n[5], n[5] == 1 ? "" : "s", n[5] == 1 ? "is" : "are"];
@@ -1552,13 +1574,30 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    NSOpenPanel *panel = [NSOpenPanel openPanel];
    PanelView *me = self;   /* the host may destroy the editor while the panel is open: then its plug-in may be gone too */
    panel.message = @"A SysEx file from the unit. Its kits, patterns, songs and global slots replace those at the same places.";
+   /* the unit's SYSEX RECEIVE modes: ORIG, SPEC with WRITE POS FROM, VERF */
+   NSView *more = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 560, 64)];
+   NSPopUpButton *mode = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10, 34, 360, 26) pullsDown:NO];
+   [mode addItemsWithTitles:@[@"To their own places", @"To places starting at the ones below", @"Verify only: store nothing"]];
+   [more addSubview:mode];
+   static NSString *const hint[4] = {@"kits from 1-128", @"patterns from A01", @"songs from 1-24", @"slots from 1-8"};
+   NSTextField *field[4];
+   for (int k = 0; k < 4; ++k) {
+      field[k] = [[NSTextField alloc] initWithFrame:NSMakeRect(10 + 136 * k, 6, 130, 22)];
+      field[k].placeholderString = hint[k];
+      [more addSubview:field[k]];
+   }
+   panel.accessoryView = more;
+   panel.accessoryViewDisclosed = YES;
    if ([panel runModal] != NSModalResponseOK || !me.superview) return;
+   int from[4];
+   for (int k = 0; k < 4; ++k) from[k] = [PanelView place:field[k].stringValue kind:k];
+   const NSInteger how = mode.indexOfSelectedItem;
    NSNumber *size = nil;
    [panel.URL getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
    NSAlert *said = [NSAlert new];
    said.messageText = @"Import SysEx";
    said.informativeText = size.unsignedLongLongValue > 64u << 20 ? @"This file is too large to be the unit's SysEx dumps."   /* its whole memory is under two megabytes */
-                                                                 : [me importSysexData:[NSData dataWithContentsOfURL:panel.URL]];
+                                                                 : [me importSysexData:[NSData dataWithContentsOfURL:panel.URL] from:how == 1 ? from : NULL verify:how == 2];
    [said runModal];
 }
 /* The memory as a file of the unit's SysEx dumps (what: XE_..); what went, in words, or nil if it could not be written. */
@@ -1566,7 +1605,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    static NSString *const name[5] = {@"kit", @"pattern", @"song", @"global slot", @"DigiPRO waveform"};
    int n[5] = {0};
    size_t size = 0;
-   uint8_t *bytes = mx_ui_sysex_export(_p, what, &size, n);
+   uint8_t *bytes = mx_ui_sysex_export_range(_p, what, _sendLo, _sendHi, &size, n);
    if (!bytes) return nil;
    const BOOL ok = [[NSData dataWithBytesNoCopy:bytes length:size freeWhenDone:YES] writeToURL:url atomically:YES];
    if (!ok) return nil;
@@ -1594,6 +1633,32 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [a addButtonWithTitle:@"Cancel"];
    PanelView *me = self;
    if ([a runModal] == NSAlertFirstButtonReturn && me.superview) mx_ui_empty_reset(_p);
+}
+/* SYSEX SEND's RANGE: kits, patterns with their kits or songs with their patterns and kits, from one place to another. */
+- (void)exportRange:(NSMenuItem *)m {
+   static NSString *const ask[4] = {@"", @"Kits from and to (1-128)", @"Patterns from and to (A01-H16), with their kits", @"Songs from and to (1-24), with their patterns and kits"};
+   const int what = (int)m.tag, kind = what - 1;
+   PanelView *me = self;
+   NSAlert *a = [NSAlert new];
+   a.messageText = @"Export SysEx";
+   a.informativeText = ask[what];
+   NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];
+   NSTextField *lo = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 90, 22)], *hi = [[NSTextField alloc] initWithFrame:NSMakeRect(100, 0, 90, 22)];
+   lo.placeholderString = @"from";
+   hi.placeholderString = @"to";
+   [box addSubview:lo];
+   [box addSubview:hi];
+   a.accessoryView = box;
+   [a addButtonWithTitle:@"Export…"];
+   [a addButtonWithTitle:@"Cancel"];
+   a.window.initialFirstResponder = lo;
+   if ([a runModal] != NSAlertFirstButtonReturn || !me.superview) return;
+   const int from = [PanelView place:lo.stringValue kind:kind], to = hi.stringValue.length ? [PanelView place:hi.stringValue kind:kind] : from;
+   if (from < 0 || to < from) { NSBeep(); return; }
+   _sendLo = from;
+   _sendHi = to;
+   [self exportSysex:m];
+   _sendLo = _sendHi = -1;
 }
 - (void)exportSysex:(NSMenuItem *)m {
    NSSavePanel *panel = [NSSavePanel savePanel];

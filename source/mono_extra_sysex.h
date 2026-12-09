@@ -188,12 +188,16 @@ enum { MX_LOAD_SONG = 0x6c, MX_SAVE_SONG = 0x6d, MX_SONG_VERSION = 2, MX_GLOBAL_
  * then the seven low parts), a checksum of the name and the packed bytes over fourteen bits, the length 0x1b69, 0xf7.
  * The words are what the DSPs get: the wave's 1024 samples and its nine band-limited copies, which the sender made. */
 enum { MX_WAVE = 0x5d, MX_WAVE_ASK = 0x5e, MX_WAVE_BYTES = 2044 * 3, MX_WAVE_PACKED = MX_WAVE_BYTES / 7 * 8, MX_WAVE_MESSAGE = 14 + MX_WAVE_PACKED + 5 };
-static bool mx_wave_take(Extra *x, const uint8_t *msg, int n) {
+static bool mx_wave_ok(const uint8_t *msg, int n) {
    unsigned sum = 0;
    if (n != MX_WAVE_MESSAGE || msg[7] != 1 || msg[8] != 1 || msg[9] >= 64) return false;
    for (int i = 10; i < 14 + MX_WAVE_PACKED; ++i) sum += msg[i];
    const uint8_t *end = msg + 14 + MX_WAVE_PACKED;
-   if ((sum & 0x3fff) != (unsigned)(end[0] << 7 | end[1]) || (end[2] << 7 | end[3]) != 0x1b69) return false;
+   return (sum & 0x3fff) == (unsigned)(end[0] << 7 | end[1]) && (end[2] << 7 | end[3]) == 0x1b69;
+}
+static bool mx_wave_take(Extra *x, const uint8_t *msg, int n) {
+   if (!mx_wave_ok(msg, n)) return false;
+   const uint8_t *end = msg + 14 + MX_WAVE_PACKED;
    const int k = msg[9];
    if (!x->wave_mem[k] && !(x->wave_mem[k] = calloc(2048, 3))) return false;   /* the last four words stay zero: no machine reads them */
    uint8_t *w = x->wave_mem[k];
@@ -370,7 +374,20 @@ static bool mx_sysex(Super *u, const uint8_t *msg, int n) {
  * other messages of the unit's were passed over. The kit to play is loaded when the import changed it: the playing
  * pattern's kit if that pattern came, else the kit being played if it came, else a file's only kit. The kit played
  * until then is the UNDO KIT. */
-void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[7]) {
+/* Would a dump of a kit, pattern, song or GLOBAL slot be taken? As the receivers judge it, storing nothing (VERF). */
+static bool mx_dump_ok(int kind, const uint8_t *msg, int n) {
+   static uint8_t mem[MX_PATTERN_SIZE];   /* main thread only */
+   static const int room[4] = {MX_KIT_SIZE, MX_PATTERN_SIZE, SG_SIZE, MX_SLOT}, places[4] = {SU_KITS, UI_PATTERNS, SG_SLOTS, 8};
+   int version, number;
+   if (mx_open(msg, n, &version, &number, mem, room[kind]) < 0 || number >= places[kind]) return false;
+   return kind == 0 ? version == MX_KIT_VERSION : kind == 1 ? version >= 2 && version <= MX_PATTERN_VERSION : kind == 2 ? version == 2 : version == 2 || version == 3;
+}
+/* from: the unit's SYSEX RECEIVE at SPEC: the first kit, pattern, song and GLOBAL slot of the file go to these places
+ * and the next ones to the places after, whatever their own (-1: that kind to its own places; NULL: all of them, ORIG).
+ * A dump past the last place is refused. verify: VERF, the dumps are judged and nothing is stored. */
+void mx_ui_sysex_import_to(const clap_plugin_t *p, const uint8_t *bytes, size_t n, const int from[4], bool verify, int taken[7]) {
+   static const int places[4] = {SU_KITS, UI_PATTERNS, SG_SLOTS, 8};
+   int seen[4] = {0, 0, 0, 0};
    Super *u = p->plugin_data;
    Extra *x = u->extra;
    uint8_t was[MX_KIT_SIZE], got[SU_KITS] = {0};
@@ -388,39 +405,51 @@ void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, 
       const size_t size = end - i + 1;
       const int id = size <= SU_SYSEX_OUT ? mx_id(bytes + i, (int)size) : -1;
       const int kind = id == MX_KIT ? 0 : id == MX_PATTERN ? 1 : id == MX_SONG ? 2 : id == MX_GLOBAL ? 3 : id == MX_WAVE ? 6 : -1;
+      const int to = kind >= 0 && kind < 4 && from && from[kind] >= 0 ? from[kind] + seen[kind] : -1;   /* SPEC: the place it goes to */
       if (kind < 0) taken[5] += size > 6 && !memcmp(bytes + i, mx_head, 6);
-      else if (!su_sysex(u, bytes + i, (int)size)) ++taken[4];
+      else if (verify) ++taken[(kind == 6 ? mx_wave_ok(bytes + i, (int)size) : mx_dump_ok(kind, bytes + i, (int)size)) ? kind : 4];
+      else if (to >= places[kind < 4 ? kind : 0]) ++taken[4];
       else {
-         ++taken[kind];
-         if (kind == 0) got[last = bytes[i + 9]] = 1;
-         if (kind == 1 && bytes[i + 9] == playing) mine = true;
+         mx_place = to;
+         const bool ok = su_sysex(u, bytes + i, (int)size);
+         mx_place = -1;
+         if (!ok) ++taken[4];
+         else {
+            const int at = to >= 0 ? to : bytes[i + 9];
+            ++taken[kind];
+            if (kind < 4) ++seen[kind];
+            if (kind == 0) got[last = at] = 1;
+            if (kind == 1 && at == playing) mine = true;
+         }
       }
       i = end;
    }
+   if (verify) return;
    const int kit = atomic_load_explicit(&u->pat_kit[playing], memory_order_relaxed);
    const int want = mine && kit != SU_NO_KIT && u->kit_has[kit] && kit != u->kit_at ? kit : got[u->kit_at] ? u->kit_at : taken[0] == 1 ? last : -1;
    if (want >= 0) su_kit_load(u, want);
    if (want >= 0 || u->kit_at != at) { memcpy(x->kit_undo, was, MX_KIT_SIZE); x->kit_undo_at = (uint8_t)at; x->kit_undo_full = true; }
    if (taken[0] + taken[1] + taken[2] + taken[3] + taken[6]) su_state_changed(u, "Import SysEx");
 }
-/* The kit memory by number, 0-127, for the menu: which kit is being played; that kit loaded, as KIT > LOAD does it (an
- * empty place gives a new kit); the kit being played saved there under the name it has. False: no such number. */
+void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[7]) { mx_ui_sysex_import_to(p, bytes, n, NULL, false, taken); }
 /* The unit's SYSEX SEND as a file's bytes (the caller frees them): what is chosen goes in the order the unit sends it
  * (0x207bd8): kits rising, then patterns, songs, GLOBAL slots. XE_ALL: every place of the four memories. XE_KIT: the kit
  * being played. XE_PAT_KIT: the pattern playing and its kit. XE_SONGS: every song of the song memory that is in use, the
  * patterns its rows name and their kits. A pattern that names no kit goes with the kit being played. If that kit goes
- * out it is saved at its place first, since the dump is of the memory, as on the unit. count: how many of each. */
-uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[5]) {
+ * out it is saved at its place first, since the dump is of the memory, as on the unit. count: how many of each.
+ * lo, hi: SYSEX SEND's RANGE, for XE_KIT the kits, XE_PAT_KIT the patterns, XE_SONGS the songs from lo to hi (lo < 0: as
+ * above). */
+uint8_t *mx_ui_sysex_export_range(const clap_plugin_t *p, int what, int lo, int hi, size_t *size, int count[5]) {
    static const int places[4] = {SU_KITS, UI_PATTERNS, SG_SLOTS, 8}, room[4] = {MX_MESSAGE(MX_KIT_SIZE), MX_MESSAGE(MX_PATTERN_SIZE), MX_MESSAGE(SG_SIZE), MX_MESSAGE(MX_SLOT)};
    Super *u = p->plugin_data;
    Extra *x = u->extra;
    uint8_t pick[4][128] = {{0}};
    size_t cap = 0, n = 0;
    if (what == XE_ALL) for (int kind = 0; kind < 4; ++kind) memset(pick[kind], 1, (size_t)places[kind]);
-   else if (what == XE_KIT) pick[0][u->kit_at] = 1;
-   else if (what == XE_PAT_KIT) pick[1][u->track[0]->seq.pat] = 1;
+   else if (what == XE_KIT) { if (lo < 0) pick[0][u->kit_at] = 1; else for (int k = lo; k <= hi && k < SU_KITS; ++k) pick[0][k] = 1; }
+   else if (what == XE_PAT_KIT) { if (lo < 0) pick[1][u->track[0]->seq.pat] = 1; else for (int k = lo; k <= hi && k < UI_PATTERNS; ++k) pick[1][k] = 1; }
    else if (what == XE_SONGS)
-      for (int s = 0; s < SG_SLOTS; ++s) {
+      for (int s = lo < 0 ? 0 : lo; s < SG_SLOTS && (lo < 0 || s <= hi); ++s) {
          if (x->songs[s][0] == 0xff) continue;
          pick[2][s] = 1;
          for (int r = 0; r < SG_ROWS; ++r) { const int k = x->songs[s][SG_NAME + SG_ROW * r + R_PAT]; if (k < UI_PATTERNS) pick[1][k] = 1; }
@@ -438,6 +467,7 @@ uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int 
    *size = out ? n : 0;
    return out;
 }
+uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[5]) { return mx_ui_sysex_export_range(p, what, -1, -1, size, count); }
 /* The user's waveforms: how many places hold one; all of them given up for the factory's (the unit's ERASE ALL). */
 int mx_ui_waves(const clap_plugin_t *p) { const Extra *x = mx_of(p); int n = 0; for (int k = 0; k < 64; ++k) n += x->wave[k] != NULL; return n; }
 void mx_ui_waves_erase(const clap_plugin_t *p) {
