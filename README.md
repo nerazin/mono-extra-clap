@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.18.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.18.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -114,7 +114,9 @@ under them) are redrawn in the editor; what they do has not changed.
 lit (before, a box with blocks that ran over its edge). 0.17.2: while
 recording, the playhead in a bar the TRIG keys do not show is a blue LED
 (before, red as a trig's). 0.18.0: each track's row by its TRACK key says
-where the track's sound comes from and where it goes.
+where the track's sound comes from and where it goes. 0.18.1: the column
+with MASTER VOLUME is narrower and the tracks' wider, for that text; the
+panel's corner no longer shows the commit, which the menu has.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -196,8 +198,9 @@ the unit shows this only in EDIT KIT):
 
 The lines change as soon as the routing does, from EDIT KIT, a kit loaded,
 SysEx or the host's parameters. They are not buttons. The text is as large
-as the panel's smallest legends; to make room for it the TRACK keys are as
-wide as they are tall (they were a sixth wider). The test checks what the panel reports for a synth
+as the tracks' names; to make room for it the column with MASTER VOLUME is
+32 points narrower since 0.18.1, and the screen, the knobs and the EDIT keys
+stand that much further left. The test checks what the panel reports for a synth
 track, an effect, a changed input, a bus turned on, 6xMONO, GND GND and MIDI
 SEQ mode, and that the row is redrawn with the change; NEIBOR's sources were
 checked on the emulated unit in 0.2.1, the lines themselves were not compared
@@ -231,8 +234,9 @@ Esc lets go of every key held, and with none held closes the editor, as in
 Mono Track; the editor losing the focus lets go of them too. Each key's
 computer key is written on it, large in the middle of the TRIG keys.
 
-**The menu.** The two faint lines at the top left, the version with the
-commit it was built from and the size, open a menu when clicked:
+**The menu.** The two faint lines at the top left, the version and the
+size, open a menu when clicked (its first line adds the commit the build
+was made from):
 
 - **50% to 150%** resizes the window; **Set as Default Size** makes the
   present size the one new instances open at (a line of

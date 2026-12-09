@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_18_0
+#define PanelView MonoExtraPanelView_0_18_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -206,43 +206,44 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 }
 - (void)layout {
    _nleg = 0;
-   /* left column */
-   _about = NSMakeRect(10, 9, 148, 27);
-   [self knobN:XN_MASTER cx:80 cy:64];
-   [self leg:"MASTER VOLUME" x:80 y:108 size:9 align:L_MID alpha:1];
-   [self key:XB_TEMPO x:30 y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
-   [self ledL:XL_TEMPO x:104 y:159 w:8 h:8];
-   [self key:XB_FUNCTION x:28 y:236 w:92 h:34 above:"FUNCTION" below:NULL];
+   /* left column: 32 points narrower since 0.18.1, and everything up to the tracks so much further left, for the tracks'
+      inputs and outputs (the user's) */
+   _about = NSMakeRect(10, 9, 116, 27);
+   [self knobN:XN_MASTER cx:64 cy:64];
+   [self leg:"MASTER VOLUME" x:64 y:108 size:9 align:L_MID alpha:1];
+   [self key:XB_TEMPO x:16 y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
+   [self ledL:XL_TEMPO x:90 y:159 w:8 h:8];
+   [self key:XB_FUNCTION x:18 y:236 w:92 h:34 above:"FUNCTION" below:NULL];
    /* LCD, then LEVEL and DATA ENTRY */
-   _bezel = NSMakeRect(166, 44, 400, 208);
-   _lcd = NSMakeRect(174, 52, 384, 192);   /* 3 points a pixel */
-   [self leg:"LEVEL" x:604 y:104 size:9 align:L_MID alpha:1];
-   [self knobN:XN_LEVEL cx:604 cy:148];
-   [self leg:"DATA ENTRY" x:763 y:30 size:9 align:L_MID alpha:1];
+   _bezel = NSMakeRect(134, 44, 400, 208);
+   _lcd = NSMakeRect(142, 52, 384, 192);   /* 3 points a pixel */
+   [self leg:"LEVEL" x:572 y:104 size:9 align:L_MID alpha:1];
+   [self knobN:XN_LEVEL cx:572 cy:148];
+   [self leg:"DATA ENTRY" x:731 y:30 size:9 align:L_MID alpha:1];
    for (int k = 0; k < 8; ++k) {
-      const CGFloat cx = 670 + 62 * (k % 4), cy = 84 + 112 * (k / 4);
+      const CGFloat cx = 638 + 62 * (k % 4), cy = 84 + 112 * (k / 4);
       [self knobN:XN_DATA_A + k cx:cx cy:cy];
       char c[2] = {(char)('A' + k), 0};
       [self leg:c x:cx y:cy + kDial + 4 size:9 align:L_MID alpha:0.8];
    }
    /* data pages */
-   [self leg:"EDIT" x:962 y:14 size:9 align:L_MID alpha:0.8];
+   [self leg:"EDIT" x:930 y:14 size:9 align:L_MID alpha:0.8];
    for (int i = 0; i < 7; ++i) {
-      [self capB:XB_PAGE_SYN + i x:916 y:36 + 24 * i w:94 h:18];
-      [self ledL:XL_PAGE_SYN + i x:900 y:41 + 24 * i w:8 h:8];
+      [self capB:XB_PAGE_SYN + i x:884 y:36 + 24 * i w:94 h:18];
+      [self ledL:XL_PAGE_SYN + i x:868 y:41 + 24 * i w:8 h:8];
    }
-   [self leg:"DATA PAGE" x:956 y:224 size:9 align:L_MID alpha:0.8];
-   [self capB:XB_PAGE_PREV x:902 y:242 w:52 h:26];
-   [self capB:XB_PAGE_NEXT x:958 y:242 w:52 h:26];
+   [self leg:"DATA PAGE" x:924 y:224 size:9 align:L_MID alpha:0.8];
+   [self capB:XB_PAGE_PREV x:870 y:242 w:52 h:26];
+   [self capB:XB_PAGE_NEXT x:926 y:242 w:52 h:26];
    /* tracks */
    for (int t = 0; t < 6; ++t) {
       const CGFloat y = 14 + 46 * t;
       char s[12];
       snprintf(s, sizeof s, "T%d", t + 1);
-      [self ledL:XL_TRACK1 + t x:1021 y:y + 13 w:10 h:10];
-      [self leg:s x:1034 y:y + 12 size:9 align:L_LEFT alpha:1];
-      _route[t] = NSMakeRect(1052, y + 4, 53, 28);   /* the user's (0.18.0); the LED and the name moved left and the key made as wide as it is tall (42 before) for a text as large as the legends' */
-      [self capB:XB_TRACK1 + t x:1106 y:y w:36 h:36];   /* 28 high until 0.8.1, taller for the meters (the user's) */
+      [self ledL:XL_TRACK1 + t x:990 y:y + 13 w:10 h:10];
+      [self leg:s x:1004 y:y + 12 size:9 align:L_LEFT alpha:1];
+      _route[t] = NSMakeRect(1022, y + 3, 76, 30);   /* the user's (0.18.0) */
+      [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:36];   /* 28 high until 0.8.1, taller for the meters (the user's) */
       _meter[t] = NSMakeRect(1149, y, 18, 36);   /* where the unit has MUTE: the user's (0.7.0) */
    }
    /* lower band, first row */
@@ -356,11 +357,11 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    NSRectFill(self.bounds);
    fillRound(NSMakeRect(4, 4, 1172, 492), 6, C(PANEL, 1));
    strokeRound(NSMakeRect(4, 4, 1172, 492), 6, 1, C(LINE, 1));
-   fillRound(NSMakeRect(162, 36, 408, 224), 4, C(DARK, 1));
+   fillRound(NSInsetRect(_bezel, -4, -8), 4, C(DARK, 1));
    [C(LINE, 1) setFill];
    NSRectFill(NSMakeRect(5, 292, 1170, 1));
    NSRectFill(NSMakeRect(5, 413, 1170, 1));
-   for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 572, 890, 1014}[i], 8, 1, 280));
+   for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){128, 540, 858, 982}[i], 8, 1, 280));
    for (int i = 0; i < 4; ++i) NSRectFill(NSMakeRect((CGFloat[]){160, 446, 797, 1010}[i], 296, 1, 112));
    for (int i = 0; i < _nleg; ++i)
       if ([self wants:_leg[i].r]) drawText(_leg[i].t, _leg[i].r, _leg[i].size, NSFontWeightMedium, C(_leg[i].color, _leg[i].alpha), NSTextAlignmentCenter);
@@ -375,11 +376,12 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 }
 /* Barely there until the pointer is on them: the version with the commit it was built from, and the size. */
 - (BOOL)sizeIsDefault { return percent(self.frame.size.width) == percent(defaultWidth); }   /* to the percent: a host may round the size */
-- (NSString *)aboutText { return [NSString stringWithFormat:@"Mono Extra %s (%s)", _p->desc->version, MT_COMMIT]; }
+- (NSString *)aboutText { return [NSString stringWithFormat:@"Mono Extra %s (%s)", _p->desc->version, MT_COMMIT]; }   /* the menu's first line */
+- (NSString *)nameText { return [NSString stringWithFormat:@"Mono Extra %s", _p->desc->version]; }   /* the panel's: the commit reads in the menu (the user's, 0.18.1) */
 - (NSString *)sizeText { return [self sizeIsDefault] ? @"DEFAULT SIZE" : [NSString stringWithFormat:@"SIZE %d%%", percent(self.frame.size.width)]; }
 - (void)drawAbout {
    NSColor *c = C(_hot ? TEXT : MUTED, _hot ? 0.85 : 0.3);
-   drawText([self aboutText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 1, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
+   drawText([self nameText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 1, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
    drawText([self sizeText].UTF8String, NSMakeRect(_about.origin.x, _about.origin.y + 14, _about.size.width, 12), 9, NSFontWeightRegular, c, NSTextAlignmentLeft);
 }
 /* ---- the screen, in colour: what the front end drew (mono_extra_draw.h), painted in LCD pixels as units ------------------ */
@@ -1377,14 +1379,14 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
  * each in its place, the ones the track is on bright and the others faint, as EDIT KIT's three keys. A machine with no input
  * has the one line, beside its name. 6xMONO: the track's own output instead, as the buses are not heard then. GND GND faint,
  * as it has no sound. MIDI SEQ mode: the MIDI track's channel, in the MIDI page's colour. Not a button: EDIT KIT sets it. */
-static const CGFloat kRouteSize = 8;   /* the smallest legends' */
+static const CGFloat kRouteSize = 9;   /* the legends' */
 - (void)drawRoute:(int)t {
    const XRoute *r = &_panel.route[t];
    NSFont *f = mono(kRouteSize, NSFontWeightMedium), *bf = mono(kRouteSize, NSFontWeightBold), *af = mono(kRouteSize + 2, NSFontWeightBold);   /* the arrows larger: the font draws them small */
    if (!f || !bf || !af) { textMissed = YES; return; }
-   const CGFloat adv = [@"0" sizeWithAttributes:@{NSFontAttributeName: f}].width, x = _route[t].origin.x, at = x + 8;   /* the text after the arrow */
+   const CGFloat adv = [@"0" sizeWithAttributes:@{NSFontAttributeName: f}].width, x = _route[t].origin.x, at = x + 9.5;   /* the text after the arrow */
    const BOOL two = r->in[0] && r->channel < 0;
-   const CGFloat mid = NSMidY(_route[t]) - 0.5 + f.capHeight / 2, up = mid - 5.5, down = two ? mid + 5.5 : mid;   /* baselines: one line on the name's, two round it */
+   const CGFloat mid = NSMidY(_route[t]) - 0.5 + f.capHeight / 2, up = mid - 6, down = two ? mid + 6 : mid;   /* baselines: one line on the name's, two round it */
    const double a = r->silent ? 0.4 : 1;
    if (r->channel >= 0) {
       say(@"←", af, C(ACCENT, a), NSMakePoint(x, down + 0.5), 0);

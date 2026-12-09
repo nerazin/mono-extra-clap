@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_1"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -603,7 +603,7 @@ int main(int argc, char **argv) {
       int names = 0;
       for (NSUInteger i = 0; i < legs.count; ++i) {   /* by the track keys only their short names: no TRACK n, no MUTE */
          const NSRect r = [legs[i] rectValue];
-         if (r.origin.x < 1030 || r.origin.y > 290) continue;   /* 1040 until 0.18.0 moved the names left for the routing beside them */
+         if (r.origin.x < 990 || r.origin.y > 290) continue;   /* 1040 until 0.18.0 and 0.18.1 moved the names left for the routing beside them */
          ++names;
          CHECK(r.origin.x < 1100 && r.size.width < 20, "legend %d at %g,%g, %g wide, by the track keys", (int)i, r.origin.x, r.origin.y, r.size.width);
       }
@@ -725,7 +725,7 @@ int main(int argc, char **argv) {
          NSBitmapImageRep *rep = render(all);
          int n = 0;
          for (CGFloat y = NSMidY(row) + 2; y < NSMaxY(row) - 2; y += 0.5)
-            for (CGFloat x = NSMinX(row) + 36; x < NSMinX(row) + 48; x += 0.5) n += lumAt(rep, x, y) > 520;   /* past the first two: a faint name is under 300 */
+            for (CGFloat x = NSMinX(row) + 42; x < NSMinX(row) + 54; x += 0.5) n += lumAt(rep, x, y) > 520;   /* past the first two: a faint name is under 300 */
          return n;
       };
       tick();
@@ -1140,7 +1140,9 @@ int main(int argc, char **argv) {
       }
       NSString *name = [NSString stringWithFormat:@"Mono Extra %s (", P->desc->version];
       CHECK([menu.itemArray[0].title hasPrefix:name] && !menu.itemArray[0].enabled, "the menu's first line: %s", menu.itemArray[0].title.UTF8String);
-      CHECK([[V valueForKey:@"aboutText"] isEqual:menu.itemArray[0].title], "the version on the panel");
+      CHECK([[V valueForKey:@"aboutText"] isEqual:menu.itemArray[0].title], "the version in the menu");
+      NSString *corner = [V valueForKey:@"nameText"];   /* 0.18.1: the panel's corner has the name and the version, the commit only in the menu */
+      CHECK([menu.itemArray[0].title hasPrefix:corner] && [corner hasSuffix:@(P->desc->version)] && ![corner containsString:@"("], "the panel's corner reads %s", corner.UTF8String);
       CHECK(item(@"100%").state == NSControlStateValueOn && item(@"50%").state == NSControlStateValueOff && item(@"150%").target == V, "the sizes");
       CHECK(item(@"Set 100% as Default Size") && !item(@"Set 100% as Default Size").enabled && [sign() isEqual:@"DEFAULT SIZE"], "at the default size: %s", sign().UTF8String);
       CHECK(item(@"Import SysEx…") && item(@"Load Kit… (playing kit 1)") && item(@"Save Kit As…").tag == 1, "the memory's lines");
