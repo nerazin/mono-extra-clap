@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_17_2
+#define PanelView MonoExtraPanelView_0_18_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -165,6 +165,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    double _turn[8];         /* where a list knob's disc on the screen is drawn turned to, easing to its place; -1 not yet */
    char _turnOf[8][12];     /* the knob it was */
    NSRect _meter[6];        /* the tracks' meters (meters:), right of their keys */
+   NSRect _route[6];        /* where each track's sound comes from and goes (drawRoute:), between its name and its key */
    double _mPeak[6][2], _mPow[6][2], _mAt, _mPowAt, _mHeardAt;
    BOOL _mClip[6][2];
    int _mDrawn[6][2][3];
@@ -238,9 +239,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       const CGFloat y = 14 + 46 * t;
       char s[12];
       snprintf(s, sizeof s, "T%d", t + 1);
-      [self ledL:XL_TRACK1 + t x:1026 y:y + 13 w:10 h:10];
-      [self leg:s x:1042 y:y + 12 size:9 align:L_LEFT alpha:1];
-      [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:36];   /* 28 until 0.8.1, taller for the meters (the user's) */
+      [self ledL:XL_TRACK1 + t x:1021 y:y + 13 w:10 h:10];
+      [self leg:s x:1034 y:y + 12 size:9 align:L_LEFT alpha:1];
+      _route[t] = NSMakeRect(1052, y + 4, 53, 28);   /* the user's (0.18.0); the LED and the name moved left and the key made as wide as it is tall (42 before) for a text as large as the legends' */
+      [self capB:XB_TRACK1 + t x:1106 y:y w:36 h:36];   /* 28 high until 0.8.1, taller for the meters (the user's) */
       _meter[t] = NSMakeRect(1149, y, 18, 36);   /* where the unit has MUTE: the user's (0.7.0) */
    }
    /* lower band, first row */
@@ -300,6 +302,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (NSArray *)dials { return [self rects:_dial count:XN_COUNT + 1]; }
 - (NSArray *)ledRects { return [self rects:_led count:XL_COUNT]; }
 - (NSArray *)meterRects { return [self rects:_meter count:6]; }
+- (NSArray *)routeRects { return [self rects:_route count:6]; }
 - (NSArray *)meterLevels {   /* each track's left and right as drawn: the peak, the RMS (full scale 1) and the clip lamp */
    NSMutableArray *a = [NSMutableArray new];
    for (int t = 0; t < 6; ++t) for (int c = 0; c < 2; ++c) [a addObject:@[@(_mPeak[t][c]), @(sqrt(_mPow[t][c])), @(_mClip[t][c])]];
@@ -367,6 +370,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:[self areaOf:b]]) [self drawCap:b];
    for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
+   for (int t = 0; t < 6; ++t) if ([self wants:_route[t]]) [self drawRoute:t];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
 }
 /* Barely there until the pointer is on them: the version with the commit it was built from, and the size. */
@@ -1367,6 +1371,39 @@ static CGGradientRef meterGradient(void) {   /* green, yellow from -6 dB, orange
    }
 }
 
+/* ---- the tracks' inputs and outputs ------------------------------------------------------------------------------------ */
+
+/* As the user sketched them: "→" what an effect hears, "←" the buses the track goes to. The three buses are always written,
+ * each in its place, the ones the track is on bright and the others faint, as EDIT KIT's three keys. A machine with no input
+ * has the one line, beside its name. 6xMONO: the track's own output instead, as the buses are not heard then. GND GND faint,
+ * as it has no sound. MIDI SEQ mode: the MIDI track's channel, in the MIDI page's colour. Not a button: EDIT KIT sets it. */
+static const CGFloat kRouteSize = 8;   /* the smallest legends' */
+- (void)drawRoute:(int)t {
+   const XRoute *r = &_panel.route[t];
+   NSFont *f = mono(kRouteSize, NSFontWeightMedium), *bf = mono(kRouteSize, NSFontWeightBold), *af = mono(kRouteSize + 2, NSFontWeightBold);   /* the arrows larger: the font draws them small */
+   if (!f || !bf || !af) { textMissed = YES; return; }
+   const CGFloat adv = [@"0" sizeWithAttributes:@{NSFontAttributeName: f}].width, x = _route[t].origin.x, at = x + 8;   /* the text after the arrow */
+   const BOOL two = r->in[0] && r->channel < 0;
+   const CGFloat mid = NSMidY(_route[t]) - 0.5 + f.capHeight / 2, up = mid - 5.5, down = two ? mid + 5.5 : mid;   /* baselines: one line on the name's, two round it */
+   const double a = r->silent ? 0.4 : 1;
+   if (r->channel >= 0) {
+      say(@"←", af, C(ACCENT, a), NSMakePoint(x, down + 0.5), 0);
+      say([NSString stringWithFormat:@"CH %d", r->channel + 1], f, C(kPage[7], a), NSMakePoint(at, down), 0);
+      return;
+   }
+   if (two) {
+      say(@"→", af, C(ACCENT, a), NSMakePoint(x, up + 0.5), 0);
+      say(@(r->in), f, C(TEXT, a), NSMakePoint(at, up), 0);
+      if (r->from >= 0) say([NSString stringWithFormat:@"T%d", r->from + 1], f, C(MUTED, a), NSMakePoint(at + adv * (strlen(r->in) + 0.6), up), 0);
+   }
+   say(@"←", af, C(ACCENT, a), NSMakePoint(x, down + 0.5), 0);
+   if (r->mono >= 0) say([NSString stringWithFormat:@"OUT %c", 'A' + r->mono], f, C(TEXT, a), NSMakePoint(at, down), 0);
+   else for (int b = 0; b < 3; ++b) {
+      const BOOL on = (r->out >> b & 1) != 0;
+      say(@[@"AB", @"CD", @"EF"][b], on ? bf : f, C(on ? VALUE : MUTED, on ? a : fmax(0.25, 0.42 * a)), NSMakePoint(at + 3 * b * adv, down), 0);
+   }
+}
+
 /* ---- the TRIG keys: what each stands for (mx_pads) ---------------------------------------------------------------------- */
 
 /* A key and, for a TRIG key, what is written round it. */
@@ -1446,6 +1483,8 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
          for (int i = 0; i < 4; ++i) { const int at = (int[]){_panel.play, _prev.play, _panel.play_far, _prev.play_far}[i]; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
       for (int i = 0; i < 16; ++i)
          if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:NSInsetRect([self areaOf:XB_TRIG1 + i], -2, -2)];
+      for (int t = 0; t < 6; ++t)
+         if (memcmp(&_panel.route[t], &_prev.route[t], sizeof _panel.route[t])) [self setNeedsDisplayInRect:_route[t]];
       for (int n = 0; n <= XN_COUNT; ++n)
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }

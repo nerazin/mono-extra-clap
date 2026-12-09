@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_17_2"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -603,7 +603,7 @@ int main(int argc, char **argv) {
       int names = 0;
       for (NSUInteger i = 0; i < legs.count; ++i) {   /* by the track keys only their short names: no TRACK n, no MUTE */
          const NSRect r = [legs[i] rectValue];
-         if (r.origin.x < 1040 || r.origin.y > 290) continue;
+         if (r.origin.x < 1030 || r.origin.y > 290) continue;   /* 1040 until 0.18.0 moved the names left for the routing beside them */
          ++names;
          CHECK(r.origin.x < 1100 && r.size.width < 20, "legend %d at %g,%g, %g wide, by the track keys", (int)i, r.origin.x, r.origin.y, r.size.width);
       }
@@ -668,6 +668,97 @@ int main(int argc, char **argv) {
       CHECK(!lv(0, 0, 2) && !lv(0, 1, 2) && !colour(0, 1), "clicked: clip %g %g, red %d", lv(0, 0, 2), lv(0, 1, 2), colour(0, 1));
       noneHeld("after the meters");
       P->deactivate(P);
+   }
+
+   {   /* 0.18.0: each track's row says where its sound comes from and where it goes (the user's): what the panel reports as
+          the host's parameters move, and that the editor redraws the row at its next tick and paints what changed */
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      const clap_output_events_t out = {NULL, ev_push};
+      static XPanel pn;
+      double (^set)(const char *, const char *) = ^double(const char *name, const char *text) {   /* by the host; the value it had */
+         for (uint32_t i = 0; i < pp->count(P); ++i) {
+            clap_param_info_t info;
+            double v = -1, was = -1;
+            if (!pp->get_info(P, i, &info) || strcmp(info.name, name)) continue;
+            pp->get_value(P, info.id, &was);
+            if (!(text[0] == '=' ? (v = atof(text + 1), 1) : pp->text_to_value(P, info.id, text, &v))) { CHECK(0, "%s: no value %s", name, text); return was; }
+            const clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, info.id, NULL, -1, -1, -1, -1, v};
+            const clap_input_events_t list = {NULL, one_size, one_get};
+            one = &e.header;
+            pp->flush(P, &list, &out);
+            one = NULL;
+            return was;
+         }
+         CHECK(0, "no parameter %s", name);
+         return -1;
+      };
+      char nm[6][2][16];
+      for (int t = 0; t < 6; ++t) { snprintf(nm[t][0], 16, "%d MACHINE", t + 1); snprintf(nm[t][1], 16, "%d INPUT", t + 1); }
+      X->panel(P, 0, &pn);
+      for (int t = 0; t < 6; ++t)   /* synth machines on AB, as a new instance has them */
+         CHECK(!pn.route[t].in[0] && pn.route[t].from == -1 && pn.route[t].out == 1 && pn.route[t].mono == -1 && pn.route[t].channel == -1 && !pn.route[t].silent,
+               "track %d at the start: in \"%s\" from %d, out %d, mono %d, channel %d, silent %d", t + 1, pn.route[t].in, pn.route[t].from, pn.route[t].out, pn.route[t].mono, pn.route[t].channel, pn.route[t].silent);
+      double machine[6], input[6];
+      for (int t = 0; t < 6; ++t) machine[t] = set(nm[t][0], "FX THRU");
+      for (int t = 0; t < 6; ++t) input[t] = set(nm[t][1], "INP A+B");
+      X->panel(P, 0, &pn);
+      for (int t = 0; t < 6; ++t) CHECK(!strcmp(pn.route[t].in, "INP A+B") && pn.route[t].from == -1, "track %d: \"%s\" from %d", t + 1, pn.route[t].in, pn.route[t].from);
+      for (int t = 0; t < 6; ++t) set(nm[t][1], "NEIBOR");
+      X->panel(P, 0, &pn);
+      static const int8_t hears[6] = {2, 0, 1, 2, 3, 4};   /* track 1 hears track 3, as on the unit; the others the one before */
+      for (int t = 0; t < 6; ++t) CHECK(!strcmp(pn.route[t].in, "NEIBOR") && pn.route[t].from == hears[t], "track %d: \"%s\" from %d", t + 1, pn.route[t].in, pn.route[t].from);
+      set("2 INPUT", "BUS CD");
+      X->panel(P, 0, &pn);
+      CHECK(!strcmp(pn.route[1].in, "BUS CD") && pn.route[1].from == -1, "track 2 on BUS CD: \"%s\" from %d", pn.route[1].in, pn.route[1].from);
+      /* the row of the track changed asks to be drawn again at the tick, and shows EF bright where it was faint */
+      static NSMutableArray *asked;
+      static IMP setNeeds;
+      setNeeds = class_getMethodImplementation([NSView class], @selector(setNeedsDisplayInRect:));
+      class_addMethod(V.class, @selector(setNeedsDisplayInRect:), imp_implementationWithBlock(^(id v, NSRect r) {
+         [asked addObject:[NSValue valueWithRect:r]];
+         ((void (*)(id, SEL, NSRect))setNeeds)(v, @selector(setNeedsDisplayInRect:), r);
+      }), method_getTypeEncoding(class_getInstanceMethod([NSView class], @selector(setNeedsDisplayInRect:))));
+      SEL tickSel = NSSelectorFromString(@"tickAt:");
+      void (^tick)(void) = ^{ ((void (*)(id, SEL, double))objc_msgSend)(V, tickSel, [[V valueForKey:@"tickNow"] doubleValue] + 0.02); };
+      const NSRect row = [kv(@"routeRects")[1] rectValue];
+      int (^bright)(void) = ^{   /* text-coloured pixels where the row's third bus is written */
+         NSBitmapImageRep *rep = render(all);
+         int n = 0;
+         for (CGFloat y = NSMidY(row) + 2; y < NSMaxY(row) - 2; y += 0.5)
+            for (CGFloat x = NSMinX(row) + 36; x < NSMinX(row) + 48; x += 0.5) n += lumAt(rep, x, y) > 520;   /* past the first two: a faint name is under 300 */
+         return n;
+      };
+      tick();
+      const int before = bright();
+      asked = [NSMutableArray new];
+      set("2 OUT EF", "ON");
+      tick();
+      BOOL redrawn = NO;
+      for (NSValue *r in asked) redrawn |= NSContainsRect([r rectValue], row);
+      asked = nil;
+      X->panel(P, 0, &pn);
+      const int after = bright();
+      CHECK(pn.route[1].out == 5 && redrawn && !before && after > 6, "OUT EF on: out %d, the row asked to be redrawn %d, its EF %d pixels bright, before %d", pn.route[1].out, redrawn, after, before);
+      set("2 OUT EF", "OFF");
+      set("ROUTING", "6xMONO");
+      X->panel(P, 0, &pn);
+      for (int t = 0; t < 6; ++t) CHECK(pn.route[t].mono == t && pn.route[t].out == 1, "6xMONO, track %d: output %d, buses %d", t + 1, pn.route[t].mono, pn.route[t].out);
+      set("ROUTING", "NORMAL");
+      set("5 MACHINE", "GND GND");
+      X->panel(P, 0, &pn);
+      CHECK(pn.route[4].silent && !pn.route[4].in[0] && pn.route[4].from == -1 && pn.route[3].in[0] && !pn.route[3].silent, "GND GND: silent %d, in \"%s\"; track 4 silent %d", pn.route[4].silent, pn.route[4].in, pn.route[3].silent);
+      X->button(P, XB_FUNCTION, true); X->button(P, XB_TRIGSEL, true); X->button(P, XB_TRIGSEL, false); X->button(P, XB_FUNCTION, false);   /* MIDI SEQ mode */
+      X->panel(P, 0, &pn);
+      for (int t = 0; t < 6; ++t)   /* the GLOBAL slot's channels 10-15 */
+         CHECK(pn.route[t].channel == 9 + t && !pn.route[t].in[0] && !pn.route[t].out && pn.route[t].mono == -1, "MIDI SEQ mode, track %d: channel %d, in \"%s\", out %d", t + 1, pn.route[t].channel, pn.route[t].in, pn.route[t].out);
+      X->button(P, XB_FUNCTION, true); X->button(P, XB_TRIGSEL, true); X->button(P, XB_TRIGSEL, false); X->button(P, XB_FUNCTION, false);
+      X->panel(P, 0, &pn);
+      CHECK(pn.route[0].channel == -1 && pn.route[0].out == 1, "MIDI SEQ mode left: channel %d, out %d", pn.route[0].channel, pn.route[0].out);
+      char v[16];
+      for (int t = 0; t < 6; ++t) { snprintf(v, sizeof v, "=%g", input[t]); set(nm[t][1], v); snprintf(v, sizeof v, "=%g", machine[t]); set(nm[t][0], v); }
+      X->panel(P, 0, &pn);
+      for (int t = 0; t < 6; ++t) CHECK(!pn.route[t].in[0] && pn.route[t].out == 1 && !pn.route[t].silent, "track %d put back: in \"%s\", out %d", t + 1, pn.route[t].in, pn.route[t].out);
+      noneHeld("after the routes");
    }
 
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its

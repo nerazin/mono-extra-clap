@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.17.2. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.18.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -113,7 +113,8 @@ under them) are redrawn in the editor; what they do has not changed.
 0.17.1: ASSIGN's picture for KEY TRK is an octave of a keyboard with one key
 lit (before, a box with blocks that ran over its edge). 0.17.2: while
 recording, the playhead in a bar the TRIG keys do not show is a blue LED
-(before, red as a trig's).
+(before, red as a trig's). 0.18.0: each track's row by its TRACK key says
+where the track's sound comes from and where it goes.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -168,6 +169,39 @@ it counts the echoes of its delay too); a sample there lights the red lamp on
 top of the meter, which stays lit until the meter is clicked. The meters show
 each track's own output, before the mix buses and MASTER VOLUME, and move
 only while the editor is open.
+
+Between a track's name (T1 to T6) and its key, two short lines say how the
+track is routed, as EDIT KIT and GLOBAL's ROUTING set it (the plug-in's own;
+the unit shows this only in EDIT KIT):
+
+* `→` and the input, for an effect machine only (a synth machine has none,
+  and its row has the one line below, beside its name): NEIBOR, INP A, INP B, INP A+B, BUS AB, BUS CD or
+  BUS EF, as EDIT KIT names them. With NEIBOR the track it hears follows,
+  faint: track 1 hears track 3 (two blocks late), every other track the one
+  before it. This is how the unit's two DSPs pass the sound, and on the
+  emulated unit an effect on each of the six tracks was heard to take its
+  sound from that track.
+* `←` and the three buses, AB CD EF, always written, each in its place: the
+  ones the track is added to bright, the others faint (as EDIT KIT's three
+  keys). In 6xMONO the line says
+  the output the track has to itself instead, OUT A to OUT F (the left and
+  right of the three outputs, A/B, C/D, E/F), since the buses are not heard
+  then; they still feed an effect whose input is a bus, which EDIT KIT shows.
+  AB=MIX changes nothing here: the buses are the same, Out A/B then plays
+  all three.
+* A track with GND GND, which makes no sound, has its row faint.
+* In MIDI SEQ mode the rows stand for the six MIDI tracks: the line says
+  only the MIDI channel the track sends on (GLOBAL's MIDISEQ SET), in the
+  MIDI page's orange.
+
+The lines change as soon as the routing does, from EDIT KIT, a kit loaded,
+SysEx or the host's parameters. They are not buttons. The text is as large
+as the panel's smallest legends; to make room for it the TRACK keys are as
+wide as they are tall (they were a sixth wider). The test checks what the panel reports for a synth
+track, an effect, a changed input, a bus turned on, 6xMONO, GND GND and MIDI
+SEQ mode, and that the row is redrawn with the change; NEIBOR's sources were
+checked on the emulated unit in 0.2.1, the lines themselves were not compared
+with anything of the unit's, which has no such display.
 
 The TRIG keys are round, as Mono Super's pads, and each shows what it stands
 for (the plug-in's own; the LED above it is the unit's):

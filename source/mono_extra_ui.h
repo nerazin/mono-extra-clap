@@ -750,6 +750,23 @@ static void mx_pads(Extra *x, XPad *pd, int run, int step) {
       }
    }
 }
+/* Each track's routing as EDIT KIT and GLOBAL's ROUTING set it, for the editor's rows by the TRACK keys. */
+static void mx_routes(const Extra *x, XRoute r[SU_TRACKS]) {
+   const bool mono = mx_own(x, SU_ROUTING) == 2;
+   for (int t = 0; t < SU_TRACKS; ++t) {
+      const int m = mx_tr(x, t)->machine, in = mx_own(x, SU_PER * t + SU_INPUT);
+      r[t] = (XRoute){.from = -1, .mono = -1, .channel = -1};
+      if (x->midi) { r[t].channel = (int8_t)ms_ch(x, t); continue; }   /* the keys are the MIDI tracks', which have no sound */
+      if (MT_FX(m)) {   /* only an effect reads its input (su_route) */
+         snprintf(r[t].in, sizeof r[t].in, "%s", su_input[in]);
+         if (in == 0) r[t].from = (int8_t)(t ? t - 1 : 2);   /* the aux buffers (m6_block): 1 hears 3 two blocks late, 4 hears 3 as B sent it; all six as heard on the unit */
+      }
+      for (int b = 0; b < 3; ++b) r[t].out |= (uint8_t)(mx_own(x, SU_PER * t + SU_OUT_AB + b) << b);
+      if (mono) r[t].mono = (int8_t)t;   /* mk_modes: A/B tracks 1-2, C/D 3-4, E/F 5-6, each its (L + R) / 2 */
+      r[t].silent = m == MT_GND;
+   }
+}
+
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    Extra *x = mx_of(p);
    const Super *u = mx_su(x);
@@ -828,6 +845,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    }
    out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
    mx_pads(x, out->pad, run, step);
+   mx_routes(x, out->route);
    /* each track's level since the last call (mono_track_super.h's su_block) */
    Super *su = mx_su(x);
    const uint64_t heard = atomic_exchange_explicit(&su->meter_n, 0, memory_order_relaxed);

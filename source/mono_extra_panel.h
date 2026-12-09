@@ -27,6 +27,16 @@ typedef struct {
    char text[10];         /* on it: the step's notes, the rhythm step's offset, the track's machine */
 } XPad;
 
+/* Where a track's sound comes from and where it goes, for the editor's row beside its TRACK key (the plug-in's own). */
+typedef struct {
+   char in[8];       /* an effect's INPUT as EDIT KIT names it (NEIBOR, INP A, INP B, INP A+B, BUS AB, BUS CD, BUS EF); "": a machine that takes none */
+   int8_t from;      /* NEIBOR: the track it hears, 0-5 (track 1 hears track 3, the others the one before); -1 otherwise */
+   uint8_t out;      /* OUT BUS: bit 0 AB, 1 CD, 2 EF */
+   int8_t mono;      /* 6xMONO: the output the track has to itself, 0-5 for A-F, whatever OUT BUS says; -1 otherwise */
+   int8_t channel;   /* MIDI SEQ mode: the MIDI track's channel 0-15, and nothing else is set; -1 otherwise */
+   bool silent;      /* GND GND: no sound to route */
+} XRoute;
+
 typedef struct {
    uint8_t lcd[XLCD_W * XLCD_H];   /* a byte a pixel, 0 or 1, rows from the top */
    uint8_t led[XL_COUNT];          /* as mono_extra_buttons.h says */
@@ -39,6 +49,7 @@ typedef struct {
    float peak[6][2], rms[6][2];
    uint32_t heard;
    XPad pad[16];                   /* the TRIG keys */
+   XRoute route[6];                /* the tracks' inputs and outputs; in MIDI SEQ mode the MIDI tracks' channels */
 } XPanel;
 
 /* Implemented by the plug-in. */
