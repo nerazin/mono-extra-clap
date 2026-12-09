@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_2"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -259,6 +259,20 @@ int main(int argc, char **argv) {
    }
    CHECK(NSContainsRect(all, lcdRect()) && lcdRect().size.width == 2 * lcdRect().size.height, "the LCD: %g x %g", lcdRect().size.width, lcdRect().size.height);
    CHECK(legs.count > 50, "%d legends", (int)legs.count);
+   {  /* 0.18.2: the left column and the two keys under it start on one line: the keys, the version, and MASTER VOLUME's
+         name with the knob over its middle (a legend's rectangle is a point wider than its text each side) */
+      const CGFloat left = NSMinX(capOf(XB_TEMPO));
+      CHECK(NSMinX(capOf(XB_FUNCTION)) == left && NSMinX(capOf(XB_KIT)) == left && NSMinX(capOf(XB_PATTERN)) == left && NSMinX([(NSValue *)[V valueForKey:@"aboutRect"] rectValue]) == left,
+            "left edges: TEMPO %g, FUNCTION %g, KIT %g, PATTERN %g, the version %g", left, NSMinX(capOf(XB_FUNCTION)), NSMinX(capOf(XB_KIT)), NSMinX(capOf(XB_PATTERN)), NSMinX([(NSValue *)[V valueForKey:@"aboutRect"] rectValue]));
+      int names = 0;
+      for (NSUInteger i = 0; i < legs.count; ++i) {
+         const NSRect r = [legs[i] rectValue];
+         if (r.origin.x > 100 || r.origin.y < 100 || r.origin.y > 120) continue;   /* MASTER VOLUME, under its knob */
+         ++names;
+         CHECK(NSMinX(r) + 1 == left && fabs(NSMidX(r) - NSMidX(dialOf(XN_MASTER))) < 0.01, "MASTER VOLUME from %g (the keys from %g), its middle %g, the knob's %g", NSMinX(r) + 1, left, NSMidX(r), NSMidX(dialOf(XN_MASTER)));
+      }
+      CHECK(names == 1, "%d legends under the MASTER knob", names);
+   }
    for (NSUInteger i = 0; i < legs.count; ++i) {
       const NSRect r = [legs[i] rectValue];
       CHECK(NSContainsRect(all, r), "legend %d outside the panel", (int)i);

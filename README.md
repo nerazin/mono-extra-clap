@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.18.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.18.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -116,7 +116,8 @@ recording, the playhead in a bar the TRIG keys do not show is a blue LED
 (before, red as a trig's). 0.18.0: each track's row by its TRACK key says
 where the track's sound comes from and where it goes. 0.18.1: the column
 with MASTER VOLUME is narrower and the tracks' wider, for that text; the
-panel's corner no longer shows the commit, which the menu has.
+panel's corner no longer shows the commit, which the menu has. 0.18.2:
+that column and the KIT and PATTERN keys under it start on one line.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.

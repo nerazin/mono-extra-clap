@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_18_1
+#define PanelView MonoExtraPanelView_0_18_2
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -208,12 +208,15 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    _nleg = 0;
    /* left column: 32 points narrower since 0.18.1, and everything up to the tracks so much further left, for the tracks'
       inputs and outputs (the user's) */
-   _about = NSMakeRect(10, 9, 116, 27);
-   [self knobN:XN_MASTER cx:64 cy:64];
-   [self leg:"MASTER VOLUME" x:64 y:108 size:9 align:L_MID alpha:1];
-   [self key:XB_TEMPO x:16 y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
-   [self ledL:XL_TEMPO x:90 y:159 w:8 h:8];
-   [self key:XB_FUNCTION x:18 y:236 w:92 h:34 above:"FUNCTION" below:NULL];
+   /* Since 0.18.2 all of it, and KIT and PATTERN under it, starts on one line (the user's): the keys' left edges, the
+      knob's name's (the knob stands over its name's middle) and the version's. */
+   static const CGFloat kLeft = 20;
+   _about = NSMakeRect(kLeft, 9, 106, 27);
+   [self leg:"MASTER VOLUME" x:kLeft - 1 y:108 size:9 align:L_LEFT alpha:1];   /* a legend's rectangle is a point wider than its text each side */
+   [self knobN:XN_MASTER cx:NSMidX(_leg[_nleg - 1].r) cy:64];
+   [self key:XB_TEMPO x:kLeft y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
+   [self ledL:XL_TEMPO x:kLeft + 74 y:159 w:8 h:8];
+   [self key:XB_FUNCTION x:kLeft y:236 w:92 h:34 above:"FUNCTION" below:NULL];
    /* LCD, then LEVEL and DATA ENTRY */
    _bezel = NSMakeRect(134, 44, 400, 208);
    _lcd = NSMakeRect(142, 52, 384, 192);   /* 3 points a pixel */
@@ -247,8 +250,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       _meter[t] = NSMakeRect(1149, y, 18, 36);   /* where the unit has MUTE: the user's (0.7.0) */
    }
    /* lower band, first row */
-   [self key:XB_KIT x:20 y:308 w:56 h:26 above:"KIT/SONG" below:"GLOBAL"];
-   [self key:XB_PATTERN x:20 y:362 w:56 h:26 above:"PATTERN/SONG" below:"POLY"];
+   [self key:XB_KIT x:kLeft y:308 w:56 h:26 above:"KIT/SONG" below:"GLOBAL"];
+   [self key:XB_PATTERN x:kLeft y:362 w:56 h:26 above:"PATTERN/SONG" below:"POLY"];
    [self ledL:XL_PATTERN x:92 y:369 w:8 h:8];
    [self leg:"PATTERN" x:104 y:366 size:8 align:L_LEFT alpha:0.8];
    [self ledL:XL_SONG x:92 y:383 w:8 h:8];
