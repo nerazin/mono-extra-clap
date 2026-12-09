@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_17_0
+#define PanelView MonoExtraPanelView_0_17_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -698,11 +698,26 @@ static void toggle(CGContextRef g, NSRect r, BOOL on, NSColor *track, NSColor *k
       CGPathAddRoundedRect(path, NULL, CGRectMake(cx - 6 * u, y0 + 11.6 * u, 12 * u, 1.6 * u), 0.8 * u, 0.8 * u);
       break;
    }
-   case XJ_KEYS: {   /* a few keys of a keyboard */
-      const CGRect k = CGRectMake(NSMinX(r) + 1, y0 + 2 * u, r.size.width - 2, r.size.height - 3 * u);
-      CGPathAddRoundedRect(path, NULL, k, 2, 2);
-      for (int i = 1; i < 6; ++i) { const CGFloat x = k.origin.x + k.size.width * i / 6; CGPathMoveToPoint(path, NULL, x, k.origin.y + k.size.height * 0.55); CGPathAddLineToPoint(path, NULL, x, CGRectGetMaxY(k)); }
-      for (int i = 0; i < 6; ++i) if (i != 2) CGContextFillRect(g, CGRectMake(k.origin.x + k.size.width * (i + 0.68) / 6, k.origin.y, k.size.width * 0.64 / 6, k.size.height * 0.55));
+   case XJ_KEYS: {   /* an octave of a keyboard: seven white keys, the five black ones cut into them, the key played lit */
+      const CGFloat w = r.size.width - 2, kw = w / 7, gap = fmax(1, kw * 0.09);
+      const CGRect k = CGRectMake(NSMidX(r) - w / 2, y0 + 1.2 * u, w, r.size.height - 2.2 * u);
+      CGContextSaveGState(g);
+      CGPathRef edge = CGPathCreateWithRoundedRect(k, 3, 3, NULL);
+      CGContextAddPath(g, edge);
+      CGContextClip(g);
+      CGPathRelease(edge);
+      for (int i = 0; i < 7; ++i) {
+         CGContextSetFillColorWithColor(g, (i == 4 ? C(ACCENT, c.alphaComponent) : c).CGColor);
+         CGContextFillRect(g, CGRectMake(k.origin.x + i * kw + (i ? gap / 2 : 0), k.origin.y, kw - (i && i < 6 ? gap : gap / 2), k.size.height));
+      }
+      CGContextSetFillColorWithColor(g, C(CARD, 1).CGColor);
+      for (int i = 0; i < 6; ++i) if (i != 2) {   /* none between E and F */
+         CGPathRef bk = CGPathCreateWithRoundedRect(CGRectMake(k.origin.x + (i + 1) * kw - kw * 0.31, k.origin.y - 4, kw * 0.62, k.size.height * 0.6 + 4), 1.6, 1.6, NULL);
+         CGContextAddPath(g, bk);
+         CGContextFillPath(g);
+         CGPathRelease(bk);
+      }
+      CGContextRestoreGState(g);
       break;
    }
    case XJ_ENVELOPE:   /* attack, decay, sustain, release */

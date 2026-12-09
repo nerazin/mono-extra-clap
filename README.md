@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.17.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.17.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -110,6 +110,8 @@ own note reached it). 0.16.0: Import SysEx can put the dumps at places of
 your choosing or only verify them, and Export SysEx can send a range.
 0.17.0: the windows the KIT key opens (KIT, SONG and GLOBAL, and everything
 under them) are redrawn in the editor; what they do has not changed.
+0.17.1: ASSIGN's picture for KEY TRK is an octave of a keyboard with one key
+lit (before, a box with blocks that ran over its edge).
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
