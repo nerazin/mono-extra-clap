@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_2"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_3"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -270,6 +270,7 @@ int main(int argc, char **argv) {
          if (r.origin.x > 100 || r.origin.y < 100 || r.origin.y > 120) continue;   /* MASTER VOLUME, under its knob */
          ++names;
          CHECK(NSMinX(r) + 1 == left && fabs(NSMidX(r) - NSMidX(dialOf(XN_MASTER))) < 0.01, "MASTER VOLUME from %g (the keys from %g), its middle %g, the knob's %g", NSMinX(r) + 1, left, NSMidX(r), NSMidX(dialOf(XN_MASTER)));
+         CHECK(fabs(NSMinY(r) - NSMaxY(dialOf(XN_MASTER)) - 4) < 0.01, "MASTER VOLUME's name %g under its dial (0.18.3: 4, as a DATA ENTRY knob's letter)", NSMinY(r) - NSMaxY(dialOf(XN_MASTER)));
       }
       CHECK(names == 1, "%d legends under the MASTER knob", names);
    }

@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_18_2
+#define PanelView MonoExtraPanelView_0_18_3
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -212,8 +212,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       knob's name's (the knob stands over its name's middle) and the version's. */
    static const CGFloat kLeft = 20;
    _about = NSMakeRect(kLeft, 9, 106, 27);
-   [self leg:"MASTER VOLUME" x:kLeft - 1 y:108 size:9 align:L_LEFT alpha:1];   /* a legend's rectangle is a point wider than its text each side */
-   [self knobN:XN_MASTER cx:NSMidX(_leg[_nleg - 1].r) cy:64];
+   [self leg:"MASTER VOLUME" x:kLeft - 1 y:102 size:9 align:L_LEFT alpha:1];   /* a legend's rectangle is a point wider than its text each side */
+   [self knobN:XN_MASTER cx:NSMidX(_leg[_nleg - 1].r) cy:102 - kDial - 4];   /* its name as close under it as the DATA ENTRY knobs' letters (0.18.3; 22 points further before, nearer TEMPO than the knob) */
    [self key:XB_TEMPO x:kLeft y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
    [self ledL:XL_TEMPO x:kLeft + 74 y:159 w:8 h:8];
    [self key:XB_FUNCTION x:kLeft y:236 w:92 h:34 above:"FUNCTION" below:NULL];
