@@ -59,14 +59,17 @@ static void xd_ring(uint8_t *l, int cx, int cy) {
    }
    xg_end();
 }
-static void xd_dial(uint8_t *l, int cx, int cy, double value) {
+static void xd_dial_as(uint8_t *l, int cx, int cy, double value, int number) {   /* number: the editor writes it in the dial, 1 as it is, 2 from -64 */
    const double a = (-150.0 + 300.0 * clamp(value, 0, 127) / 127.0) * 3.14159265358979 / 180.0;
-   xg_begin(l, XG_DIAL, cx, cy, 11, 11, (int)lround(clamp(value, 0, 127) * 100));
+   XGOp *o = xg_begin(l, XG_DIAL, cx, cy, 11, 11, (int)lround(clamp(value, 0, 127) * 100));
+   if (o) o->font = (uint8_t)number;
    xd_ring(l, cx, cy);
    xf_pixel(l, cx - 5, cy + 5, 1); xf_pixel(l, cx + 5, cy + 5, 1);   /* where it ends either way */
    xf_fill(l, cx + (int)lround(sin(a) * 2.5 - 0.5), cy + (int)lround(-cos(a) * 2.5 - 0.5), 2, 2, 1);
    xg_end();
 }
+
+static void xd_dial(uint8_t *l, int cx, int cy, double value) { xd_dial_as(l, cx, cy, value, 0); }
 
 /* A window over the screen: a frame, a clear inside, and a shadow a pixel wide to the right and below. */
 static void xd_window(uint8_t *l, int x, int y, int w, int h) {
@@ -189,21 +192,36 @@ static void xd_switch(uint8_t *l, int cx, int cy, int k, int n) {
 }
 
 /* A menu's window: a bar in ink with its title, a tab over the bar, the body under it. y: the bar's top. */
-static void xd_titled(uint8_t *l, int x, int y, int w, int h, const char *title) {
+static XGOp *xd_titled(uint8_t *l, int x, int y, int w, int h, const char *title) {
    const int tab = xd_tiny_w(title) + 12;
-   xg_text(xg_begin(l, XG_WINDOW, x, y, w, h, 2), title);
+   XGOp *o = xg_begin(l, XG_WINDOW, x, y, w, h, 2);
+   xg_text(o, title);
    xd_window(l, x, y, w, h);
    xf_fill(l, x, y, w, 7, 1);
    xf_fill(l, x + (w - tab) / 2, y - 2, tab, 2, 1);
    xd_tiny_mid(l, 2 * x + w, y, title, 0);
    xg_end();
+   return o;   /* the editor's bar may say more: xg_text(o, "TITLE\tWHAT") */
 }
-/* A list's row: text, with the bar in ink where the cursor is on the entry in use, a hollow box where it is elsewhere. */
-static void xd_row(uint8_t *l, int x, int y, int w, const char *text, bool current, bool cursor) {
-   xg_text(xg_begin(l, XG_ROW, x, y, w, 7, current | cursor << 1), text);
-   if (current) xf_fill(l, x, y - 1, w, 7, 1);
-   xd_tiny(l, x + 2, y, text, !current);
-   if (cursor && !current) xf_frame(l, x, y - 1, w, 7, 1);
+/* A list's row: text, with the bar in ink where the cursor is on the entry in use, a hollow box where it is elsewhere, and
+ * the entry in use the other way round. flags: XR_. */
+static XGOp *xd_row(uint8_t *l, int x, int y, int w, const char *text, int flags) {
+   const bool used = (flags & XR_USED) != 0, cursor = (flags & XR_CURSOR) != 0;
+   XGOp *o = xg_begin(l, XG_ROW, x, y, w, 7, flags);
+   xg_text(o, text);
+   if (used && cursor) xf_fill(l, x, y - 1, w, 7, 1);
+   xd_tiny(l, x + 2, y, text, !(used && cursor));
+   if (cursor && !used) xf_frame(l, x, y - 1, w, 7, 1);
+   if (used && !cursor) xf_invert(l, x, y - 1, w, 7);
    xg_end();
+   return o;
+}
+/* Where a list of n entries is, shown of them from top on, for the editor: a bar at x from y, h high. */
+static void xd_scroll(uint8_t *l, int x, int y, int h, int n, int top, int shown) { if (n > shown) xg_put(l, XG_SCROLL, x, y, n, h, top | shown << 8, NULL); }
+/* A setting for the editor, whose LCD pixels the caller draws: its name at x, y and its value at vx, vy. flags: XGF_. */
+static void xd_field(uint8_t *l, int x, int y, int vx, int vy, const char *name, const char *value, int flags) {
+   char text[64];
+   snprintf(text, sizeof text, "%s\t%s", name, value);
+   xg_put(l, XG_FIELD, x, y, vx, vy, flags, text);
 }
 

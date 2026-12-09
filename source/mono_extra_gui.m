@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_16_0
+#define PanelView MonoExtraPanelView_0_17_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -421,7 +421,8 @@ static const Look kLook[XC_COUNT] = {
 };
 static const unsigned kPage[8] = {0x8fd3ff, 0xffb45e, 0xc4a3ff, 0x5fe0a8, 0xff8fc3, 0xff8fc3, 0xff8fc3, 0xffb45e};   /* SYN AMP FILT EFX LFO1-3, MIDI */
 static unsigned familyColor(int m) {   /* GND, SWAVE, FM+, FX, VO, SID, DPRO */
-   return m < 2 ? 0x9fb4c8 : m < 5 ? 0x8fd3ff : m < 8 ? 0xc4a3ff : m < 15 ? 0x5fe0a8 : m == 15 ? 0xff8fc3 : m == 16 ? 0xffb45e : 0xffd76a;
+   return m < 2 || m == 21 ? 0x9fb4c8 :   /* 21: GND GND */
+       m < 5 ? 0x8fd3ff : m < 8 ? 0xc4a3ff : m < 15 ? 0x5fe0a8 : m == 15 ? 0xff8fc3 : m == 16 ? 0xffb45e : 0xffd76a;
 }
 
 /* An LCD font as text: each glyph in the middle of its cell, standing on its bottom row. */
@@ -584,6 +585,30 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * 0.17, NSMinY(r) + r.size.height * (marked ? 0.48 : 0.26), 2.6, 2.6));
 }
 
+/* ---- what the windows are made of (XG_TILE and after): words set whole, not a glyph a cell as the LCD's texts ---- */
+enum : unsigned { WELL = 0x111820, WELL_EDGE = 0x2a3644, KEYCAP = 0x222d3a, KEY_EDGE = 0x3d4957, HEAD_TOP = 0x26364a, HEAD_FOOT = 0x1b2633, RING = 0xf4f8fc, FAINT = 0x5f6c7c };
+static const unsigned kTileTint[] = {[XJ_LOAD] = 0x5fe0a8, [XJ_SAVE] = 0xffb45e, [XJ_MULTI] = 0xc4a3ff, [XJ_EDIT] = 0x8fd3ff, [XJ_ASSIGN] = 0xff8fc3, [XJ_TRIG] = 0xffd76a,
+                                     [XJ_CLEAR] = 0xff7b6e, [XJ_AUDIO] = 0x5fe0a8, [XJ_CONTROL] = 0xffb45e, [XJ_SEQ] = 0xc4a3ff};
+/* A word with its capitals' middle on a tiny text's (five rows from y), its left, middle or right end at x (LCD pixels);
+ * kern: points between letters. Returns its width in LCD pixels. */
+static double word(NSString *t, double x, double y, CGFloat size, NSFontWeight w, NSColor *c, int align, CGFloat kern) {
+   NSFont *f = mono(size, w);
+   if (!f || !c) { textMissed = YES; return 0; }
+   if (!t.length) return 0;
+   NSDictionary *a = @{NSFontAttributeName: f, NSForegroundColorAttributeName: c, NSKernAttributeName: @(kern)};
+   const CGFloat width = [t sizeWithAttributes:a].width - kern;
+   const NSPoint b = pt(x, y + 2.5);
+   [t drawAtPoint:NSMakePoint(b.x - width * align / 2, b.y + f.capHeight / 2 - f.ascender) withAttributes:a];
+   return width / S;
+}
+/* A switch: a track with its knob at the right when on, in r. */
+static void toggle(CGContextRef g, NSRect r, BOOL on, NSColor *track, NSColor *knob) {
+   fillRound(r, r.size.height / 2, track);
+   const CGFloat d = r.size.height - 2.4;
+   [knob setFill];
+   CGContextFillEllipseInRect(g, CGRectMake(on ? NSMaxX(r) - d - 1.2 : NSMinX(r) + 1.2, NSMinY(r) + 1.2, d, d));
+}
+
 - (NSColor *)lit:(const Look *)L kind:(int)kind flip:(int)flip {   /* kind 0 text, 1 an area, 2 a line */
    return C(flip ? L->hi : kind == 1 ? L->surface : L->ink, 1);
 }
@@ -628,7 +653,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
          CGContextSetFillColorWithColor(g, C(CARD, 1).CGColor);
          CGContextFillPath(g);
          CGContextAddPath(g, sh);
-         CGContextSetStrokeColorWithColor(g, [c colorWithAlphaComponent:i == 0 ? 1 : i == 1 ? 0.7 : 0.45].CGColor);
+         CGContextSetStrokeColorWithColor(g, [c colorWithAlphaComponent:c.alphaComponent * (i == 0 ? 1 : i == 1 ? 0.7 : 0.45)].CGColor);
          CGContextStrokePath(g);
          CGPathRelease(sh);
       }
@@ -686,6 +711,24 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       CGPathAddLineToPoint(path, NULL, NSMinX(r) + r.size.width * 0.48, NSMinY(r) + r.size.height * 0.55);
       CGPathAddLineToPoint(path, NULL, NSMinX(r) + r.size.width * 0.72, NSMinY(r) + r.size.height * 0.55);
       CGPathAddLineToPoint(path, NULL, NSMaxX(r), NSMaxY(r) - 1);
+      break;
+   case XJ_AUDIO:   /* a wave */
+      CGPathMoveToPoint(path, NULL, P(1.5, 7).x, P(1.5, 7).y);
+      CGPathAddCurveToPoint(path, NULL, P(4, -3).x, P(4, -3).y, P(6, -3).x, P(6, -3).y, P(8, 7).x, P(8, 7).y);
+      CGPathAddCurveToPoint(path, NULL, P(10, 17).x, P(10, 17).y, P(12, 17).x, P(12, 17).y, P(14.5, 7).x, P(14.5, 7).y);
+      break;
+   case XJ_CONTROL:   /* three faders */
+      for (int i = 0; i < 3; ++i) {
+         const double fx = 3.5 + 4.5 * i, fy = (double[]){4, 9, 6}[i];
+         line(fx, 1.5, fx, 12.5);
+         CGContextFillRect(g, CGRectMake(P(fx - 1.7, fy - 1.3).x, P(fx - 1.7, fy - 1.3).y, 3.4 * u, 2.6 * u));
+      }
+      break;
+   case XJ_SEQ:   /* steps, some with a trig */
+      for (int i = 0; i < 8; ++i) {
+         const CGRect k = CGRectMake(P(1.2 + 3.6 * (i & 3), i < 4 ? 2.2 : 8).x, P(0, i < 4 ? 2.2 : 8).y, 2.8 * u, 3.8 * u);
+         if (0x99 >> i & 1) CGContextFillRect(g, k); else CGPathAddRect(path, NULL, k);
+      }
       break;
    case XJ_CHIP: {   /* the unit's processor: a chip with its pins */
       const CGRect k = CGRectInset(r, r.size.width * 0.2, r.size.height * 0.2);
@@ -755,13 +798,28 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       CGContextStrokePath(g);
       break;
    }
-   case XG_TEXT: glyphs(t, o->font, o->x, o->y, [self ink:o kind:0 flip:flip]); break;   /* font with XG_CENTRED */
+   case XG_TEXT: {   /* font with XG_CENTRED; a: a data page's colour */
+      NSColor *c = e && !flip && o->a >= 1 && o->a <= 8 ? C(kPage[o->a - 1], 1) : [self ink:o kind:0 flip:flip];
+      const int font = o->font & ~(XG_CENTRED | XG_BOLD), n = (int)strlen(t);
+      BOOL plain = o->role == XC_WINDOW && (font == XF_FONT_TINY || font == XG_FONT_LABEL);   /* a window's small texts are words set whole, as its other parts */
+      for (int i = 0; plain && t[i]; ++i) if ((unsigned char)t[i] >= 0x7f) plain = NO;
+      if (!plain) { glyphs(t, o->font, o->x, o->y, c); break; }
+      const BOOL mid = (o->font & XG_CENTRED) != 0;
+      word(str(t), mid ? o->x + (font == XF_FONT_TINY ? n * 4 - 1 : n * 5 - 2) / 2.0 : o->x, o->y, S * 4.9, o->font & XG_BOLD ? NSFontWeightBold : NSFontWeightMedium, c, mid, 0.5);
+      break;
+   }
    case XG_DOTS: {
       [C(flip ? L->on : L->line, flip ? 0.8 : 0.45) setFill];
       NSRectFill(o->y == o->h ? NSMakeRect(pt(o->x, 0).x, pt(0, o->y + 0.5).y - 0.5, (o->w - o->x + 1) * S, 1) : NSMakeRect(pt(o->x + 0.5, 0).x - 0.5, pt(0, o->y).y, 1, (o->h - o->y + 1) * S));
       break;
    }
-   case XG_DIAL: gauge(g, pt(o->x + 0.5, o->y + 0.5), 4.6 * S, o->a / 12700.0, NO, C(flip ? L->on : TRACK, flip ? 0.5 : 1), C(flip ? L->on : L->surface, 1), C(flip ? L->on : VALUE, 1), 2.2); break;
+   case XG_DIAL:
+      gauge(g, pt(o->x + 0.5, o->y + 0.5), 4.6 * S, o->a / 12700.0, o->font == 2, C(flip ? L->on : TRACK, flip ? 0.5 : 1), C(flip ? L->on : L->surface, 1), C(flip ? L->on : VALUE, 1), 2.2);
+      if (o->font) {   /* its number in the middle, as the main screen's dials have */
+         const int v = (int)lround(o->a / 100.0) - (o->font == 2 ? 64 : 0);
+         say([NSString stringWithFormat:o->font == 2 && v ? @"%+d" : @"%d", v], rounded(S * 3.1, NSFontWeightSemibold), C(flip ? L->on : VALUE, 1), NSMakePoint(pt(o->x + 0.5, 0).x, pt(0, o->y + 0.5).y + S * 1.1), 1);
+      }
+      break;
    case XG_RING: { [C(flip ? L->on : L->ink, 1) setStroke]; NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(px(o->x - 5, o->y - 5, 11, 11), S * 0.5, S * 0.5)]; p.lineWidth = 1.4; [p stroke]; break; }
    case XG_BALL: disc(g, pt(o->x + 0.5, o->y + 0.5), 5 * S, o->a & 7, o->a, C(flip ? L->on : L->surface, 1), C(flip ? L->hi : L->paper, 1), C(flip ? L->on : VALUE, 1)); break;
    case XG_SHEET: sheet(g, px(o->x, o->y, 11, 11), o->a != 0, C(flip ? L->on : L->surface, 1)); break;
@@ -788,33 +846,161 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
    case XG_WINDOW: {
       const NSRect r = px(o->x, o->y, o->w, o->h);
       if (flip) { [C(L->hi, 1) setFill]; NSRectFill(r); break; }
+      const CGFloat rad = o->a == 3 ? 5 : 7;
       CGContextSaveGState(g);
-      CGContextSetShadowWithColor(g, CGSizeMake(0, -3), 10, C(0x000000, 0.65).CGColor);
-      fillRound(r, 6, C(CARD, 1));
+      CGContextSetShadowWithColor(g, CGSizeMake(0, -4), 14, C(0x000000, 0.7).CGColor);
+      fillRound(r, rad, C(CARD, 1));
       CGContextRestoreGState(g);
-      strokeRound(r, 6, 1, C(CARD_EDGE, 1));
-      if (o->a) {   /* a title bar, its title on it */
-         const double bar = o->a == 1 ? 9 : 7;
-         NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:px(o->x, o->y, o->w, bar) xRadius:6 yRadius:6];
-         [p appendBezierPathWithRect:px(o->x, o->y + bar / 2, o->w, bar / 2)];
-         [C(L->surface, 1) setFill];
-         [p fill];
-         if (o->a == 2) fillRound(px(o->x + (o->w - (strlen(t) * 4 + 11)) / 2.0, o->y - 2, strlen(t) * 4 + 11, 4), 4, C(L->surface, 1));
-         say(str(t), mono(S * (o->a == 1 ? 4.4 : 3.9), NSFontWeightBold), C(L->on, 1), pt(o->x + o->w / 2.0, o->y + (o->a == 1 ? 7 : 5.4)), 1);
+      if (o->a) {   /* a bar across its top: what the window is at the left, which track or where it stands at the right */
+         const double bar = o->a == 1 ? 9 : o->a == 3 ? 8 : 7, mid = o->y + bar / 2 - 2.5;
+         CGContextSaveGState(g);
+         [[NSBezierPath bezierPathWithRoundedRect:r xRadius:rad yRadius:rad] addClip];
+         [[[NSGradient alloc] initWithStartingColor:C(HEAD_TOP, 1) endingColor:C(HEAD_FOOT, 1)] drawInRect:px(o->x, o->y, o->w, bar) angle:90];
+         [C(L->surface, 0.55) setFill];
+         NSRectFill(NSMakeRect(NSMinX(r), pt(0, o->y + bar).y - 1, r.size.width, 1));
+         CGContextRestoreGState(g);
+         NSString *title = str(t), *where = nil, *badge = nil;
+         const NSRange tab = [title rangeOfString:@"\t"], last = [title rangeOfString:@" " options:NSBackwardsSearch];
+         if (tab.location != NSNotFound) { where = [title substringFromIndex:tab.location + 1]; title = [title substringToIndex:tab.location]; }
+         else if (last.location != NSNotFound && [[title substringFromIndex:last.location] containsString:@":"]) {   /* "TRACK:1", or a song's bar and beat */
+            badge = [title substringFromIndex:last.location + 1];
+            title = [title substringToIndex:last.location];
+         }
+         fillRound(px(o->x + 2.6, o->y + bar / 2 - 1.6, 1, 3.2), S * 0.5, C(L->surface, 1));
+         const CGFloat size = S * (o->a == 2 ? 4.2 : 4.5);
+         double at = o->x + 5.2 + word(title, o->x + 5.2, mid, size, NSFontWeightBold, C(L->surface, 1), 0, 1.2);
+         if (where) {   /* a page's leaf: after an arrow, in the text's colour */
+            tri(px(at + 2.2, mid + 1.1, 1.6, 2.8), 0, C(SOFT, 1), NO);
+            word(where, at + 5.6, mid, size, NSFontWeightSemibold, C(INK, 1), 0, 1.2);
+         }
+         if ([badge hasPrefix:@"TRACK:"]) {   /* the track as on its key */
+            const NSRect k = px(o->x + o->w - 13, o->y + bar / 2 - 2.4, 10.5, 4.8);
+            fillRound(k, k.size.height / 2, C(L->surface, 1));
+            word([@"T" stringByAppendingString:[badge substringFromIndex:6]], o->x + o->w - 7.75, mid, S * 3.9, NSFontWeightHeavy, C(L->on, 1), 1, 0.4);
+         }
+         else if (badge) word(badge, o->x + o->w - 4, mid, S * 4.0, NSFontWeightSemibold, C(INK, 0.85), 2, 0.8);
       }
+      strokeRound(r, rad, 1, C(CARD_EDGE, 1));
       break;
    }
-   case XG_ROW: {
-      const NSRect r = px(o->x, o->y - 1, o->w, 7);
-      const BOOL current = o->a & 1, cursor = (o->a & 2) != 0;
-      if (current) fillRound(NSInsetRect(r, 0, 0.5), 3.5, C(flip ? L->on : L->surface, 1));
-      else if (cursor) strokeRound(NSInsetRect(r, 0, 0.5), 3.5, 1.2, C(flip ? L->on : L->surface, 1));
-      glyphs(t, XF_FONT_TINY, o->x + 2, o->y, C(current != (flip != 0) ? L->on : L->ink, 1));
+   case XG_ROW: {   /* the entry in use full, in its tint; the cursor a bright ring; a place's number faint before what it holds */
+      const int fl = o->a & 255, tint = o->a >> 8;
+      const BOOL used = (fl & XR_USED) != 0, cursor = (fl & XR_CURSOR) != 0, empty = (fl & XR_EMPTY) != 0;
+      const NSRect r = NSInsetRect(px(o->x, o->y - 1, o->w, 7), 0, 0.6);
+      NSColor *tc = C(tint ? familyColor(tint - 1) : L->surface, 1), *ink = used ? C(L->on, 1) : empty ? C(FAINT, 1) : tint ? tc : C(L->ink, 1);
+      const NSFontWeight wt = used ? NSFontWeightBold : NSFontWeightMedium;
+      if (used) fillRound(r, 4, tc);
+      if (cursor) strokeRound(NSInsetRect(r, 0.2, 0.2), 4, 1.6, C(RING, 1));
+      NSString *text = str(t);
+      if (fl & XR_CENTRED) word(text, o->x + o->w / 2.0, o->y, S * 4.9, wt, ink, 1, 0.5);
+      else if (text.length > 5 && [[text substringWithRange:NSMakeRange(2, 3)] isEqualToString:@" - "]) {
+         word([text substringToIndex:2], o->x + 2.5, o->y, S * 4.3, NSFontWeightSemibold, used ? C(L->on, 0.6) : C(FAINT, 1), 0, 0.3);
+         word([[text substringFromIndex:5] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet], o->x + 12, o->y, S * 4.9, wt, ink, 0, 0.6);
+      }
+      else word(text, o->x + 2.5, o->y, S * 4.9, wt, ink, 0, 0.5);
+      if (fl & XR_STAR) word(@"★", o->x + o->w - 2.5, o->y, S * 3.6, NSFontWeightRegular, C(used ? L->on : 0xffd76a, 1), 2, 0);
       break;
    }
    case XG_TRI: tri(px(o->x, o->y, o->w, o->h), o->a & 3, [self ink:o kind:2 flip:flip], (o->a & 4) != 0); break;
    case XG_INFINITY: say(@"∞", mono(S * 5.5, NSFontWeightBold), [self ink:o kind:2 flip:flip], pt(o->x + 4.5, o->y + 4.2), 1); break;
-   case XG_ICON: [self icon:o->a & 255 in:px(o->x, o->y, o->w, o->h) color:C(flip ? L->on : (o->a >> 8) ? L->surface : L->ink, 1) context:g]; break;
+   case XG_ICON: [self icon:o->a & 255 in:px(o->x, o->y, o->w, o->h) color:C(flip ? L->on : (o->a & 0x100) ? L->surface : L->ink, o->a & 0x200 ? 0.22 : 1) context:g]; break;   /* 0x200: faint */
+   case XG_TILE: {   /* a card: its picture in its own colour, lit where the cursor is */
+      const int icon = o->a & 255;
+      const BOOL picked = (o->a & XGT_PICKED) != 0, faint = (o->a & XGT_FAINT) != 0, wide = o->w > 2 * o->h;
+      const unsigned tint = icon < (int)(sizeof kTileTint / sizeof *kTileTint) && kTileTint[icon] ? kTileTint[icon] : L->surface;
+      const NSRect r = NSInsetRect(px(o->x, o->y, o->w, o->h), 0.8, 0.8);
+      fillRound(r, 6, picked ? C(tint, 0.17) : faint ? C(tint, 0.09) : C(0x1d2733, 1));
+      if (picked || faint) strokeRound(r, 6, picked ? 1.5 : 1, C(tint, picked ? 1 : 0.5));
+      NSColor *ic = C(tint, picked || faint ? 1 : 0.8), *tx = picked ? C(VALUE, 1) : C(L->ink, faint ? 0.95 : 0.8);
+      if (wide) {
+         [self icon:icon in:px(o->x + 3, o->y + 2, (o->h - 4) * 16 / 14.0, o->h - 4) color:ic context:g];
+         word(str(t), o->x + 16, o->y + o->h / 2.0 - 2.5, S * 4.7, picked ? NSFontWeightBold : NSFontWeightSemibold, tx, 0, 1.0);
+      } else {
+         [self icon:icon in:px(o->x + (o->w - 14.9) / 2.0, o->y + 2.6, 14.9, 13) color:ic context:g];
+         word(str(t), o->x + o->w / 2.0, o->y + o->h - 6.6, S * 4.3, picked ? NSFontWeightBold : NSFontWeightSemibold, tx, 1, 1.0);
+      }
+      break;
+   }
+   case XG_GROUP: {   /* a well, its heading inside at the top; its edge lit while the cursor is in it */
+      const BOOL focus = o->a & 1;
+      const NSRect r = *t ? px(o->x, o->y - 4, o->w, o->h + 6) : px(o->x, o->y, o->w, o->h);
+      fillRound(r, 5, C(WELL, 1));
+      strokeRound(NSInsetRect(r, 0.5, 0.5), 5, focus ? 1.4 : 1, focus ? C(L->surface, 0.9) : C(WELL_EDGE, 1));
+      word(str(t), o->x + 3, o->y - 2.2, S * 3.7, NSFontWeightBold, focus ? C(L->surface, 1) : C(SOFT, 1), 0, 1.1);
+      break;
+   }
+   case XG_FIELD: {   /* its name, dots, its value; ON and OFF with a switch; the value full where the cursor is */
+      NSString *all = str(t), *name = all, *val = @"";
+      const NSRange tab = [all rangeOfString:@"\t"];
+      if (tab.location != NSNotFound) { name = [all substringToIndex:tab.location]; val = [all substringFromIndex:tab.location + 1]; }
+      if ([name hasSuffix:@":"]) name = [name substringToIndex:name.length - 1];
+      const BOOL focus = (o->a & XGF_CURSOR) != 0, stacked = o->h != o->y, on = [val isEqualToString:@"ON"], sw = (o->a & XGF_SWITCH) != 0;
+      const double end = o->x + word(name, o->x, o->y, S * (stacked ? 3.7 : 4.7), stacked ? NSFontWeightBold : NSFontWeightMedium, C(stacked ? SOFT : 0xb4bfcc, 1), 0, stacked ? 1.1 : 0.5);
+      NSFont *vf = mono(S * 4.9, focus ? NSFontWeightBold : NSFontWeightSemibold);
+      const double tx = o->w + (sw ? 8.5 : 0), vw = vf ? ([val sizeWithAttributes:@{NSFontAttributeName: vf, NSKernAttributeName: @0.5}].width - 0.5) / S : 0;
+      if (!stacked) {
+         [C(KEY_EDGE, 1) setFill];
+         for (double dx = end + 2.5; dx < o->w - 3; dx += 2) CGContextFillEllipseInRect(g, CGRectMake(pt(dx, 0).x - 0.7, pt(0, o->y + 4.2).y - 0.7, 1.4, 1.4));
+      }
+      if (focus) fillRound(NSInsetRect(px(o->w - 1.8, o->h - 1, tx - o->w + vw + 3.6, 7), 0, 0.6), 4, C(L->surface, 1));
+      if (sw) toggle(g, px(o->w, o->h + 0.3, 6.6, 4.4), on, focus ? C(L->on, 0.85) : on ? C(PLAYG, 1) : C(KEY_EDGE, 1), focus ? C(L->surface, 1) : on ? C(VALUE, 1) : C(SOFT, 1));
+      word(val, tx, o->h, S * 4.9, focus ? NSFontWeightBold : NSFontWeightSemibold, focus ? C(L->on, 1) : sw && !on ? C(SOFT, 1) : C(VALUE, 1), 0, 0.5);
+      break;
+   }
+   case XG_CHIP: {   /* 1: on, full; 4: a value, a key's face; else off, an outline; 2: the cursor's ring round it */
+      const BOOL on = o->a & 1, cursor = (o->a & 2) != 0, val = (o->a & 4) != 0;
+      const NSRect r = NSInsetRect(px(o->x, o->y - 1, o->w, 7), 0.5, 0.6);
+      if (on) fillRound(r, 4, C(L->surface, 1));
+      else { if (val) fillRound(r, 4, C(KEYCAP, 1)); strokeRound(NSInsetRect(r, 0.5, 0.5), 4, 1.1, C(KEY_EDGE, 1)); }
+      if (cursor) strokeRound(NSInsetRect(r, -1.6, -1.6), 5.5, 1.6, C(RING, 1));
+      word(str(t), o->x + o->w / 2.0, o->y, S * 4.6, on ? NSFontWeightBold : NSFontWeightSemibold, on ? C(L->on, 1) : val ? C(VALUE, 1) : C(SOFT, 1), 1, 0.4);
+      break;
+   }
+   case XG_SCROLL: {   /* w entries, a & 255 the first shown, a >> 8 how many */
+      const double n = o->w > 0 ? o->w : 1, top = o->a & 255, shown = o->a >> 8;
+      fillRound(px(o->x + 0.15, o->y, 0.7, o->h), S * 0.35, C(WELL_EDGE, 1));
+      fillRound(px(o->x + 0.15, o->y + o->h * top / n, 0.7, fmax(2, o->h * shown / n)), S * 0.35, C(L->surface, 0.85));
+      break;
+   }
+   case XG_NAME: {   /* the place's number, then a box a letter; the cursor's full, with the two ways its letter turns */
+      const int pre = o->w, n = (int)strlen(t);
+      char num[8] = "";
+      for (int i = 0, k = 0; i < pre && i < n && k < 7; ++i) if (t[i] != '-') { num[k++] = t[i]; num[k] = 0; }
+      NSFont *f = mono(S * 6.6, NSFontWeightBold);
+      word(str(num), o->x + 6 * pre - 3.5, o->y + 1, S * 5.6, NSFontWeightBold, C(SOFT, 1), 2, 0);
+      for (int i = pre; i < n; ++i) {
+         const double gx = o->x + 6 * i;
+         const BOOL at = i - pre == o->a;
+         const NSRect k = px(gx - 0.5, o->y - 2, 5.4, 11);
+         fillRound(k, 3.5, at ? C(L->surface, 1) : C(WELL, 1));
+         if (!at) strokeRound(NSInsetRect(k, 0.5, 0.5), 3.5, 1, C(WELL_EDGE, 1));
+         else { tri(px(gx + 1.1, o->y - 4.6, 2.2, 1.5), 2, C(L->surface, 1), NO); tri(px(gx + 1.1, o->y + 10.1, 2.2, 1.5), 3, C(L->surface, 1), NO); }
+         NSString *c = t[i] == ' ' ? nil : glyphOf((unsigned char)t[i], XF_FONT_BOLD);
+         if (c && f) say(c, f, C(at ? L->on : VALUE, 1), NSMakePoint(pt(gx + 2.2, 0).x, pt(0, o->y + 3.5).y + f.capHeight / 2), 1);
+      }
+      break;
+   }
+   case XG_SLOT: {
+      const BOOL used = o->a & 1, cursor = (o->a & 2) != 0;
+      const NSRect r = NSInsetRect(px(o->x, o->y, o->w, o->h), 0.8, 0.8);
+      fillRound(r, 5, used ? C(L->surface, 1) : C(WELL, 1));
+      if (!used) strokeRound(NSInsetRect(r, 0.5, 0.5), 5, 1, C(WELL_EDGE, 1));
+      if (cursor) strokeRound(NSInsetRect(r, -1.4, -1.4), 6.2, 1.6, C(RING, 1));
+      word(str(t), o->x + o->w / 2.0, o->y + o->h / 2.0 - 2.5, S * 6.2, NSFontWeightBold, used ? C(L->on, 1) : C(L->ink, 1), 1, 0);
+      break;
+   }
+   case XG_LABEL: {   /* a caption; before it the knob that sets what it names, as a key */
+      double at = o->x;
+      if (o->a) {
+         const NSRect k = px(o->x - 0.3, o->y - 0.2, 3.8, 5.2);
+         fillRound(k, 2.2, C(KEYCAP, 1));
+         strokeRound(NSInsetRect(k, 0.5, 0.5), 2.2, 1, C(KEY_EDGE, 1));
+         word([NSString stringWithFormat:@"%c", (char)o->a], o->x + 1.6, o->y - 0.1, S * 3.3, NSFontWeightBold, C(L->surface, 1), 1, 0);
+         at += 4.7;
+      }
+      word(str(t), at, o->y, S * 3.7, NSFontWeightBold, C(o->h == 1 ? L->surface : SOFT, 1), o->w == 1, 1.0);
+      break;
+   }
    case XG_TABS: {   /* a strip under the title bar, the tabs on it */
       const NSRect r = px(o->x, o->y, o->w, o->h);
       [C(0x121820, 1) setFill];
@@ -829,7 +1015,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       const CGFloat rad = close ? r.size.height / 4 : r.size.height / 2;
       if (open) fillRound(r, rad, C(L->surface, 1));
       else strokeRound(r, rad, 1.2, C(0x3d4957, 1));
-      glyphs(t, XF_FONT_TINY, o->x + (o->w - 4 * (int)strlen(t) + 2) / 2, o->y + 1, C(open ? L->on : SOFT, 1));   /* in the middle of the pill: 3 in, or 2 in a narrow one */
+      word(str(t), o->x + o->w / 2.0, o->y + 1, S * 4.6, open ? NSFontWeightBold : NSFontWeightSemibold, C(open ? L->on : SOFT, 1), 1, 0.5);
       break;
    }
    default: break;

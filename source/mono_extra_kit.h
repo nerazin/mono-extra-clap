@@ -69,12 +69,17 @@ static void kit_icon(uint8_t *l, int cx, int y, int which, bool picked) {
 static void kit_draw(Extra *x, uint8_t *l) {
    static const char *const name[6] = {"LOAD", "SAVE", "MULTI", "EDIT", "ASSIGN", "TRIG"};
    static const uint8_t at[6] = {26, 55, 82, 27, 51, 85}, icon[3] = {35, 63, 93};
-   xd_titled(l, 19, 5, 89, 58, "KIT");
+   char kit[12], bar[32];
+   kit_name(mx_su(x)->kit_now, kit);
+   snprintf(bar, sizeof bar, "KIT\t%02d %s", mx_su(x)->kit_at + 1, kit);
+   xg_text(xd_titled(l, 19, 5, 89, 58, "KIT"), bar);   /* the editor's bar: which kit this is about */
    for (int i = 0; i < 6; ++i) {
       const int y = i < 3 ? 14 : 38;
+      xg_text(xg_begin(l, XG_TILE, 22 + 28 * (i % 3), y, 27, 23, i | (i == x->kit_at ? XGT_PICKED : 0)), name[i]);   /* i: XJ_LOAD to XJ_TRIG */
       kit_icon(l, icon[i % 3], y, i, i == x->kit_at);
       if (i == x->kit_at) xf_fill(l, at[i] - 2, y + 15, xd_label_w(name[i]) + 4, 7, 1);
       xd_label(l, at[i], y + 16, name[i], i != x->kit_at);
+      xg_end();
    }
 }
 static bool kit_button(Extra *x, int b, bool down) {
@@ -106,6 +111,7 @@ static void kits_draw(Extra *x, uint8_t *l) {
    for (int row = 0; row < 5; ++row) {
       const int i = x->list_top + row, k = i - load;   /* k: the kit, -1 the UNDO KIT */
       char text[32], name[12];
+      int flags = 0;
       if (k >= SU_KITS) break;
       if (k < 0) snprintf(text, sizeof text, "00 -     UNDO KIT");
       else {
@@ -113,11 +119,18 @@ static void kits_draw(Extra *x, uint8_t *l) {
          for (int p = 0; p < UI_PATTERNS && !used; ++p) used = atomic_load_explicit(&u->pat_kit[p], memory_order_relaxed) == k;
          if (u->kit_has[k]) kit_name(u->kit[k], name); else strcpy(name, "--");
          snprintf(text, sizeof text, "%02d - %s", k + 1, name);
-         if (u->kit_has[k] && !used && k != u->kit_at) { xf_pixel(l, 97, 20 + 7 * row, 1); xf_pixel(l, 96, 21 + 7 * row, 1); xf_pixel(l, 98, 21 + 7 * row, 1); xf_pixel(l, 97, 22 + 7 * row, 1); }
+         if (u->kit_has[k] && !used && k != u->kit_at) {
+            flags |= XR_STAR;
+            ++xg_quiet;
+            xf_pixel(l, 97, 20 + 7 * row, 1); xf_pixel(l, 96, 21 + 7 * row, 1); xf_pixel(l, 98, 21 + 7 * row, 1); xf_pixel(l, 97, 22 + 7 * row, 1);
+            --xg_quiet;
+         }
+         if (!u->kit_has[k]) flags |= XR_EMPTY;
       }
-      xd_row(l, 28, 19 + 7 * row, 73, text, k == u->kit_at && i == x->list_at, i == x->list_at);
-      if (k == u->kit_at && i != x->list_at) xf_invert(l, 28, 18 + 7 * row, 73, 7);
+      XGOp *o = xd_row(l, 28, 19 + 7 * row, 73, text, flags | (k == u->kit_at ? XR_USED : 0) | (i == x->list_at ? XR_CURSOR : 0));
+      if (o) o->w -= 3;   /* the editor's bar beside it */
    }
+   xd_scroll(l, 100, 18, 35, SU_KITS + load, x->list_top, 5);
 }
 static void kits_move(Extra *x, int by, int n) {   /* the cursor moves in the window and the list under it at the window's ends */
    x->list_at = (int)clamp(x->list_at + by, 0, n - 1);
@@ -169,9 +182,13 @@ static void name_draw(Extra *x, uint8_t *l) {
       return;
    }
    const int n = snprintf(text, sizeof text, "%d-", x->list_at + 1);
+   char whole[40];
+   snprintf(whole, sizeof whole, "%s%s", text, x->name);
+   xg_text(xg_begin(l, XG_NAME, (XLCD_W - 6 * (n + name_len(x))) / 2 + 1, 31, n, 0, x->name_at), whole);   /* the editor has it in the middle */
    xf_text(l, 8, 31, text, XF_FONT_BOLD, 1);
    xf_text(l, 8 + 6 * n, 31, x->name, XF_FONT_BOLD, 1);
    xf_frame(l, 8 + 6 * (n + x->name_at) - 2, 29, 9, 11, 1);
+   xg_end();
    xd_helps(l, XLCD_W, 45, help, 3);
 }
 static void name_turn_by(Extra *x, int by) {   /* the next or the last character that is one */

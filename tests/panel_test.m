@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_16_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_17_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -878,6 +878,47 @@ int main(int argc, char **argv) {
       const uint64_t before = hashRect(L);
       kd(XK_S); ku(XK_S);   /* AMPLIFICATION: other knobs */
       CHECK(hashRect(L) != before, "the screen did not change with the page");
+      /* 0.17.0: a window is listed as what it is made of. The KIT menu: six entries, the cursor's one lit, the kit named
+       * in its bar; TRIG: five settings, the three LEGATOs switches. Each is painted where the cursor goes. */
+      X->panel(P, 0, &pn);
+      const BOOL inSong = pn.g.main.song != 0;   /* the caps pressed above left SONG MODE on: out of it for this, and back after */
+      if (inSong) { kd(XK_P); ku(XK_P); }
+      kd(XK_O); ku(XK_O);
+      for (int i = 0; i < 2; ++i) { kd(XK_LEFT); ku(XK_LEFT); }
+      kd(XK_UP); ku(XK_UP);
+      X->panel(P, 0, &pn);
+      int tiles = 0, picked = 0, bar = 0, first = -1;
+      for (int i = 0; i < pn.g.n; ++i) {
+         const XGOp *o = &pn.g.op[i];
+         if (o->op == XG_TILE && first < 0) first = (o->a & XGT_PICKED) != 0;
+         tiles += o->op == XG_TILE;
+         picked += o->op == XG_TILE && (o->a & XGT_PICKED);
+         bar += o->op == XG_WINDOW && o->text < XG_CHARS && !strncmp(pn.g.text + o->text, "KIT\t", 4);
+      }
+      CHECK(tiles == 6 && picked == 1 && first == 1 && bar == 1, "the KIT menu as listed: %d entries, %d lit (the first %d), %d bars naming the kit", tiles, picked, first, bar);
+      const uint64_t menu = hashRect(L);
+      CHECK(menu != before, "the KIT menu is not painted");
+      kd(XK_RIGHT); ku(XK_RIGHT);
+      CHECK(hashRect(L) != menu, "the KIT menu's cursor is not painted");
+      kd(XK_RIGHT); ku(XK_RIGHT); kd(XK_DOWN); ku(XK_DOWN); kd(XK_RETURN); ku(XK_RETURN);   /* TRIG */
+      X->panel(P, 0, &pn);
+      int fields = 0, switches = 0, at = 0;
+      for (int i = 0; i < pn.g.n; ++i) {
+         const XGOp *o = &pn.g.op[i];
+         fields += o->op == XG_FIELD;
+         switches += o->op == XG_FIELD && (o->a & XGF_SWITCH);
+         at += o->op == XG_FIELD && (o->a & XGF_CURSOR);
+      }
+      CHECK(fields == 5 && switches == 3 && at == 1, "TRIG as listed: %d settings, %d switches, the cursor on %d", fields, switches, at);
+      const uint64_t trig = hashRect(L);
+      kd(XK_DOWN); ku(XK_DOWN);
+      CHECK(hashRect(L) != trig, "TRIG's cursor is not painted");
+      for (int i = 0; i < 2; ++i) { kd(XK_DELETE); ku(XK_DELETE); }
+      X->panel(P, 0, &pn);
+      int windows = 0;
+      for (int i = 0; i < pn.g.n; ++i) windows += pn.g.op[i].op == XG_WINDOW && pn.g.op[i].role == XC_WINDOW;   /* not a message's */
+      CHECK(!windows, "the windows did not close (%d listed)", windows);
+      if (inSong) { kd(XK_P); ku(XK_P); }
       kd(XK_A); ku(XK_A);
       /* the LEDs: each one's pixel agrees with what the panel says (the front end blinks them, so read what the view drew from) */
       NSBitmapImageRep *lr = render(all);

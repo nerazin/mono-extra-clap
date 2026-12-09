@@ -5,14 +5,22 @@
 /* A box with its heading on the top line; the heading in ink when the box has the focus. */
 static void xd_group(uint8_t *l, int x, int y, int w, int h, const char *heading, bool focus) {
    const int tw = xd_tiny_w(heading);
+   xg_text(xg_begin(l, XG_GROUP, x, y, w, h, focus), heading);
    xf_frame(l, x, y, w, h, 1);
    xf_fill(l, x + 2, y - 3, tw + 3, 7, focus);
    xd_tiny(l, x + 3, y - 2, heading, !focus);
+   xg_end();
 }
+/* A list's entry in a box, as these windows draw one: the one in use in ink, the cursor a hollow box. The pixels are the
+ * caller's, between this and xg_end(). */
+static void xd_pick(uint8_t *l, int x, int y, int w, const char *text, int flags) { xg_text(xg_begin(l, XG_ROW, x, y, w, 7, flags), text); }
 /* A value: in ink when it has the focus. */
 static void xd_value(uint8_t *l, int x, int y, const char *text, bool focus) {
+   xd_field(l, x, y, x, y, "", text, focus);
+   ++xg_quiet;
    if (focus) xf_fill(l, x - 1, y - 1, xd_tiny_w(text) + 2, 7, 1);
    xd_tiny(l, x, y, text, !focus);
+   --xg_quiet;
 }
 static void xd_marker(uint8_t *l, int x, int y) { const char m[2] = {(char)XD_ARROW, 0}; xd_tiny(l, x, y, m, 1); }
 /* The track a window is for follows the TRACK keys. */
@@ -33,30 +41,43 @@ static void multi_draw(Extra *x, uint8_t *l) {
    xd_titled(l, 21, 6, 87, 53, "MULTI TRIG");
    xd_group(l, 24, 19, 47, 36, "MULTI MODE", x->col == 0);
    for (int i = 0; i < 4; ++i) {
+      xd_pick(l, 26, 26 + 7 * i, 43, multi_mode[i], (i == mode ? XR_USED : 0) | (i == x->row[0] ? XR_CURSOR : 0));
       if (i == mode) xf_fill(l, 26, 25 + 7 * i, 43, 7, 1);
       xd_tiny(l, 28, 26 + 7 * i, multi_mode[i], i != mode);
       if (i == x->row[0] && i != mode) xf_frame(l, 26, 25 + 7 * i, 43, 7, 1);
+      xg_end();
    }
    if (x->row[0] == 1) {   /* SPLIT KEY: where the keyboard is split, and which track the upper part begins with */
+      xg_put(l, XG_GROUP, 74, 19, 32, 36, x->col > 0, "ZONES");
+      gr_note_name(mx_own(x, SU_SPLIT_KEY), text, sizeof text);
+      xd_field(l, 77, 26, 77, 33, "KEY", text, x->col == 1);
+      ++xg_quiet;
       xd_value(l, 77, 16, "ZONES", x->col > 0);
       xd_tiny(l, 77, 26, "KEY:", 1);
       xd_marker(l, 77, 33);
-      gr_note_name(mx_own(x, SU_SPLIT_KEY), text, sizeof text);
       xd_value(l, 82, 33, text, x->col == 1);
       xd_tiny(l, 77, 40, "TRACK:", 1);
       xd_marker(l, 77, 47);
       snprintf(text, sizeof text, "%d", mx_own(x, SU_SPLIT_TRACK) + 1);
       xd_value(l, 82, 47, text, x->col == 2);
+      --xg_quiet;
+      xd_field(l, 77, 40, 77, 47, "TRACK", text, x->col == 2);
    } else if (x->row[0] >= 2) {   /* the two that start the sequencer: when */
       const int top = x->row[1] > 3 ? x->row[1] - 3 : 0;
+      xg_put(l, XG_GROUP, 74, 19, 32, 36, x->col > 0, "TIMING");
+      ++xg_quiet;
       xd_value(l, 77, 16, "TIMING", x->col > 0);
       for (int y = 20; y < 55; y += 2) { xf_pixel(l, 74, y, 1); xf_pixel(l, 105, y, 1); }
+      --xg_quiet;
       for (int i = 0; i < 4; ++i) {
+         xd_pick(l, 76, 26 + 7 * i, 26, multi_timing[top + i], (top + i == timing ? XR_USED : 0) | (top + i == x->row[1] && x->col == 1 ? XR_CURSOR : 0));
          if (top + i == timing) xf_fill(l, 76, 25 + 7 * i, 28, 7, 1);
          xd_tiny(l, 77, 26 + 7 * i, multi_timing[top + i], top + i != timing);
          if (top + i == x->row[1] && x->col == 1 && top + i != timing) xf_frame(l, 76, 25 + 7 * i, 28, 7, 1);
+         xg_end();
       }
-   }
+      xd_scroll(l, 103, 25, 28, 8, top, 4);
+   } else xg_put(l, XG_ICON, 80, 27, 21, 18, XJ_MULTI | 0x200, NULL);   /* ALL TRK has nothing to set: the editor's picture of it, faint */
 }
 static bool multi_button(Extra *x, int b, bool down) {
    Super *u = mx_su(x);
@@ -124,27 +145,41 @@ static void edit_draw(Extra *x, uint8_t *l) {
    xd_group(l, 40, 19, 37, 39, "MACHINE", x->col == 1);
    xd_group(l, 80, 19, 39, 39, "MIX", x->col >= 2);
    const int ftop = x->row[0] > 4 ? x->row[0] - 4 : 0, mtop = x->row[1] > 4 ? x->row[1] - 4 : 0;
-   for (int i = 0; i < 5 && ftop + i < ED_FAMILIES; ++i) {
+   for (int i = 0; i < 5 && ftop + i < ED_FAMILIES; ++i) {   /* a family in its colour: the tint is 1 + its first machine */
       const int f = ftop + i, y = 25 + 7 * i;
+      xd_pick(l, 12, y, ED_FAMILIES > 5 ? 20 : 21, ed_family[f].name, XR_CENTRED | (f == fam ? XR_USED : 0) | (f == x->row[0] ? XR_CURSOR : 0) | (ed_family[f].machine[0] + 1) << 8);
       if (f == fam) xf_fill(l, 12, y - 1, 21, 7, 1);
       xd_tiny_mid(l, 45, y, ed_family[f].name, f != fam);
       if (f == x->row[0] && f != fam) xf_frame(l, 12, y - 1, 21, 7, 1);
+      xg_end();
    }
+   xd_scroll(l, 33, 24, 35, ED_FAMILIES, ftop, 5);
    const XFamily *f = &ed_family[x->row[0]];
    for (int i = 0; i < 5 && mtop + i < f->n; ++i) {
       const int k = mtop + i, y = 25 + 7 * i;
       const bool current = x->row[0] == fam && k == idx;
+      xd_pick(l, 42, y, f->n > 5 ? 32 : 33, f->label[k], XR_CENTRED | (current ? XR_USED : 0) | (k == x->row[1] ? XR_CURSOR : 0) | (f->machine[0] + 1) << 8);
       if (current) xf_fill(l, 42, y - 1, 33, 7, 1);
       xd_tiny_mid(l, 117, y, f->label[k], !current);
       if (k == x->row[1] && !current) xf_frame(l, 42, y - 1, 33, 7, 1);
+      xg_end();
    }
+   xd_scroll(l, 75, 24, 35, f->n, mtop, 5);
+   xg_put(l, XG_LABEL, 83, 25, 0, 0, 0, "OUT BUS");   /* the editor's MIX: the three buses as keys, lit where the track goes */
+   for (int i = 0; i < 3; ++i) xg_put(l, XG_CHIP, 83 + 11 * i, 32, 10, 7, (mx_own(x, SU_PER * t + SU_OUT_AB + i) ? 1 : 0) | (x->col == 2 + i ? 2 : 0), bus[i]);
+   ++xg_quiet;
    xd_tiny(l, 83, 25, "OUT BUS", 1);
    xd_marker(l, 83, 32);
    for (int i = 0; i < 3; ++i) xd_value(l, 88 + 10 * i, 32, mx_own(x, SU_PER * t + SU_OUT_AB + i) ? bus[i] : "--", x->col == 2 + i);
+   --xg_quiet;
    if (MT_FX(machine)) {
+      xg_put(l, XG_LABEL, 83, 40, 0, 0, 0, "INPUT");
+      xg_put(l, XG_CHIP, 83, 47, 32, 7, 4 | (x->col == 5 ? 2 : 0), su_input[mx_own(x, SU_PER * t + SU_INPUT)]);
+      ++xg_quiet;
       xd_tiny(l, 83, 39, "INPUT", 1);
       xd_marker(l, 83, 46);
       xd_value(l, 88, 46, su_input[mx_own(x, SU_PER * t + SU_INPUT)], x->col == 5);
+      --xg_quiet;
    }
 }
 static bool edit_button(Extra *x, int b, bool down) {
@@ -193,11 +228,14 @@ static void trig_draw(Extra *x, uint8_t *l) {
    snprintf(text, sizeof text, "TRIG TRACK:%d", t + 1);
    xd_titled(l, 14, 8, 100, 50, text);
    for (int i = 0; i < 5; ++i) {
-      xd_tiny(l, 18, 19 + 7 * i, label[i], 1);
       if (i == 0) { if (pos) snprintf(text, sizeof text, "TRACK %d", pos); else strcpy(text, "---"); }
       else if (i == 1) strcpy(text, mx_own(x, SU_PORTA + t) ? "ALWAYS" : "ONLY LEGATO");
       else strcpy(text, mx_own(x, SU_LEGATO + SU_TRACKS * (i - 2) + t) ? "ON" : "OFF");
+      xd_field(l, 19, 19 + 7 * i, 66, 19 + 7 * i, label[i], text, (i == x->row[0] ? XGF_CURSOR : 0) | (i >= 2 ? XGF_SWITCH : 0));
+      ++xg_quiet;
+      xd_tiny(l, 18, 19 + 7 * i, label[i], 1);
       xd_value(l, 64, 19 + 7 * i, text, i == x->row[0]);
+      --xg_quiet;
    }
 }
 static bool trig_button(Extra *x, int b, bool down) {
@@ -289,24 +327,33 @@ static void assign_draw(Extra *x, uint8_t *l) {
    }
    for (int row = 0; row < 2; ++row) {
       const int y = 20 + 19 * row, page = as_get(x, t, a->src, 3 * row), dest = as_get(x, t, a->src, 3 * row + 1);
+      /* the editor's captions name the DATA ENTRY knob that sets each: A B C the first row's, E F G the second's, D and H the switches */
+      xg_put(l, XG_LABEL, 9, y, 0, 0, 'A' + 4 * row, "PAGE");
+      xg_put(l, XG_LABEL, 30, y, 0, 0, 'B' + 4 * row, "DEST");
+      xg_put(l, XG_LABEL, 51, y, 0, 0, 'C' + 4 * row, "ADD");
+      ++xg_quiet;
       xd_tiny(l, 9, y, "PAGE", 1);
       xd_tiny(l, 30, y, "DEST", 1);
       xd_tiny(l, 51, y, "ADD", 1);
+      --xg_quiet;
       text_for(p, P_LFO, page, 0, text, sizeof text, true);   /* a page's name, as an LFO's PAGE writes it */
       xd_tiny(l, 9, y + 9, text, 1);
+      xg_tint(l, page);   /* in the page's colour; PTCH has none */
       const char *name = dest_name(p->machine, page, dest);
       xd_tiny(l, 30, y + 9, strcmp(name, "-") ? name : "---", 1);
-      xd_dial(l, 57, y + 11, as_get(x, t, a->src, 3 * row + 2));
+      xd_dial_as(l, 57, y + 11, as_get(x, t, a->src, 3 * row + 2), 2);
       xd_dots_h(l, 9, 46, y + 15);
    }
-   if (a->src == 5) {   /* the filter's key tracking */
-      xd_tiny(l, 69, 20, "HPF", 1);
-      xd_tiny(l, 69, 29, value(p, P_HPKEY) >= 0.5 ? "ON" : "OFF", 1);
-      xd_tiny(l, 69, 39, "LPF", 1);
-      xd_tiny(l, 69, 48, value(p, P_LPKEY) >= 0.5 ? "ON" : "OFF", 1);
-   } else if (a->src == 0 || a->src == 2) {   /* the pair's mirror */
-      xd_tiny(l, 68, 20, "MIRR", 1);
-      xd_tiny(l, 69, 29, mx_own(x, SU_JOY + SU_JOY_PER * t + SU_JOY_MIRR + a->src / 2) ? "ON" : "OFF", 1);
+   if (a->src == 5 || a->src == 0 || a->src == 2) {   /* the filter's key tracking; a pair's mirror */
+      const bool key = a->src == 5, first = key ? value(p, P_HPKEY) >= 0.5 : mx_own(x, SU_JOY + SU_JOY_PER * t + SU_JOY_MIRR + a->src / 2) != 0, second = value(p, P_LPKEY) >= 0.5;
+      xg_put(l, XG_LABEL, 68, 20, 0, 0, 'D', key ? "HPF" : "MIRR");
+      xg_put(l, XG_CHIP, 68, 29, 16, 7, first, first ? "ON" : "OFF");
+      if (key) { xg_put(l, XG_LABEL, 68, 39, 0, 0, 'H', "LPF"); xg_put(l, XG_CHIP, 68, 48, 16, 7, second, second ? "ON" : "OFF"); }
+      ++xg_quiet;
+      xd_tiny(l, key ? 69 : 68, 20, key ? "HPF" : "MIRR", 1);
+      xd_tiny(l, 69, 29, first ? "ON" : "OFF", 1);
+      if (key) { xd_tiny(l, 69, 39, "LPF", 1); xd_tiny(l, 69, 48, second ? "ON" : "OFF", 1); }
+      --xg_quiet;
    }
    xg_begin(l, XG_DOTS, 88, 19, 88, 57, 0);
    for (int y = 19; y < 59; y += 2) xf_pixel(l, 88, y, 1);

@@ -412,8 +412,14 @@ static void sm_move(Extra *x, int by) { song_follow(x); x->sm_row = (int)clamp(x
 static void song_draw(Extra *x, uint8_t *l) {
    static const char *const name[4] = {"LOAD", "SAVE", "EDIT", "CLR"};
    static const uint8_t at[4] = {14, 44, 72, 100}, icon[4] = {23, 52, 80, 107};
-   xd_titled(l, 8, 16, 112, 34, "SONG");
+   char song[16], bar[40];
+   uint8_t b[SG_NAME];
+   for (int i = 0; i < SG_NAME; ++i) b[i] = atomic_load_explicit(&x->sng[i], memory_order_relaxed);
+   sg_name(b, song);
+   snprintf(bar, sizeof bar, "SONG\t%02d %s", x->song_at + 1, song);
+   xg_text(xd_titled(l, 8, 16, 112, 34, "SONG"), bar);   /* the editor's bar: which song this is about */
    for (int i = 0; i < 4; ++i) {
+      xg_text(xg_begin(l, XG_TILE, 11 + 27 * i, 25, 26, 23, (i == 3 ? XJ_CLEAR : i == 2 ? XJ_EDIT : i) | (i == x->sw_at ? XGT_PICKED : 0)), name[i]);
       if (i == 3) {   /* CLR: an empty sheet */
          xg_begin(l, XG_ICON, icon[i] - 8, 23, 16, 14, XJ_CLEAR | (i == x->sw_at) << 8);
          xf_frame(l, icon[i] - 5, 24, 10, 13, 1); xf_fill(l, icon[i] + 2, 24, 3, 3, 0); xf_line(l, icon[i] + 1, 24, icon[i] + 4, 27, 1);
@@ -422,6 +428,7 @@ static void song_draw(Extra *x, uint8_t *l) {
       else kit_icon(l, icon[i], 23, i == 2 ? 3 : i, i == x->sw_at);
       if (i == x->sw_at) xf_fill(l, at[i] - 2, 40, xd_label_w(name[i]) + 4, 7, 1);
       xd_label(l, at[i], 41, name[i], i != x->sw_at);
+      xg_end();
    }
 }
 static void sure_draw(Extra *x, uint8_t *l) {
@@ -464,9 +471,10 @@ static void songs_draw(Extra *x, uint8_t *l) {
       if (i >= SG_SLOTS) break;
       sg_name(x->songs[i], name);
       snprintf(text, sizeof text, "%02d - %s", i + 1, name);
-      xd_row(l, 24, 20 + 7 * row, 80, text, i == x->song_at && i == x->list_at, i == x->list_at);
-      if (i == x->song_at && i != x->list_at) xf_invert(l, 24, 19 + 7 * row, 80, 7);
+      XGOp *o = xd_row(l, 24, 20 + 7 * row, 80, text, (i == x->song_at ? XR_USED : 0) | (i == x->list_at ? XR_CURSOR : 0) | (strcmp(name, "--") ? 0 : XR_EMPTY));
+      if (o) o->w -= 3;   /* the editor's bar beside it */
    }
+   xd_scroll(l, 103, 19, 35, SG_SLOTS, x->list_top, 5);
 }
 static bool songs_button(Extra *x, int b, bool down) {
    if (b != XB_UP && b != XB_DOWN && b != XB_YES && b != XB_NO) return false;
@@ -668,17 +676,32 @@ static bool sedit_turn(Extra *x, int knob, int clicks) {
 
 static void xtra_frame(Extra *x, uint8_t *l, const char *word) {
    char t[24];
+   snprintf(t, sizeof t, "%s\tROW %03d", word, x->se_row);
+   xg_text(xg_begin(l, XG_WINDOW, 1, 1, 126, 62, 3), t);   /* the editor's: a page, the row in its bar */
    memset(l, 0, XLCD_W * XLCD_H);
    xf_frame(l, 1, 1, 126, 62, 1);
    xf_frame(l, 3, 3, 122, 58, 1);
    snprintf(t, sizeof t, "%s ROW:%03d", word, x->se_row);
    xd_mid(l, XLCD_W, 11, t, XF_FONT_WIDE, 1);
+   xg_end();
 }
 static void xtra_draw(Extra *x, uint8_t *l) {
    static const int help[2] = {XI_LEVEL, XI_TRIGS};
    char t[8];
    const int r = x->se_row;
    xtra_frame(x, l, "SONG XTRA");
+   /* the editor's: the twelve tracks as keys, lit where the row lets them sound, and the row's tempo as one */
+   xg_put(l, XG_GROUP, 9, 24, 87, 25, 0, "SONG MUTE");
+   xg_put(l, XG_GROUP, 100, 24, 23, 25, 0, "BPM");
+   xg_put(l, XG_LABEL, 31, 41, 1, 0, 0, "SYNTH");
+   xg_put(l, XG_LABEL, 73, 41, 1, 0, 0, "MIDI");
+   for (int i = 0; i < 12; ++i) {
+      const char one[2] = {(char)('1' + i % 6), 0};
+      xg_put(l, XG_CHIP, (i < 6 ? 13 : 55) + 6 * (i % 6), 32, 6, 7, !(sg_b(x, r, i < 6 ? R_MUTE : R_MIDI) >> (i % 6) & 1), one);
+   }
+   if (sg_bpm(x, r) == 0xffff) strcpy(t, "-"); else snprintf(t, sizeof t, "%d", sg_bpm(x, r));
+   xg_put(l, XG_SLOT, 102, 30, 19, 12, sg_bpm(x, r) != 0xffff, t);
+   ++xg_quiet;
    xd_dots_h(l, 9, 95, 24); xd_dots_h(l, 9, 95, 48); xd_dots_v(l, 9, 24, 48); xd_dots_v(l, 95, 24, 48);
    xf_fill(l, 12, 21, 56, 7, 0);
    xf_text(l, 13, 22, "SONG MUTE", XF_FONT_WIDE, 1);
@@ -691,8 +714,8 @@ static void xtra_draw(Extra *x, uint8_t *l) {
    xd_dots_h(l, 100, 122, 24); xd_dots_h(l, 100, 122, 48); xd_dots_v(l, 100, 24, 48); xd_dots_v(l, 122, 24, 48);
    xf_fill(l, 102, 21, 19, 7, 0);
    xf_text(l, 103, 22, "BPM", XF_FONT_WIDE, 1);
-   if (sg_bpm(x, r) == 0xffff) strcpy(t, "-"); else snprintf(t, sizeof t, "%d", sg_bpm(x, r));
    xd_mid(l, 222, 33, t, XF_FONT_WIDE, 1);
+   --xg_quiet;
    xd_helps(l, XLCD_W, 53, help, 2);
 }
 static bool xtra_button(Extra *x, int b, bool down) {
@@ -726,16 +749,23 @@ static void strn_draw(Extra *x, uint8_t *l) {
    static const char *const head[7] = {"TRN", "TR1", "TR2", "TR3", "TR4", "TR5", "TR6"};
    const int r = x->se_row;
    xtra_frame(x, l, "SONG TRN");
+   xg_put(l, XG_LABEL, 6, 38, 0, 0, 0, "MIDI");   /* the editor's: a key a transpose, the cursor's ringed */
+   ++xg_quiet;
    xd_tiny(l, 6, 37, "MIDI", 1);
    for (int i = 0; i < 13; ++i) {
       const int cx = i < 7 ? 7 + 17 * i : 24 + 17 * (i - 7), y = i < 7 ? 28 : 37, v = sg_s(x, r, R_TRN + i);
       char t[8];
+      if (v) snprintf(t, sizeof t, "%+03d", v); else strcpy(t, "---");
+      --xg_quiet;
+      if (i < 7) xg_put(l, XG_LABEL, cx + 7, 20, 1, 0, 0, head[i]);
+      xg_put(l, XG_CHIP, cx, i < 7 ? 28 : 38, 15, 7, 4 | (i == x->tr_at ? 2 : 0), t);
+      ++xg_quiet;
       if (i < 7) xd_tiny(l, cx + 1, 18, head[i], 1);
       xd_dots_h(l, cx - 1, cx + 15, y - 3); xd_dots_h(l, cx - 1, cx + 15, y + 6); xd_dots_v(l, cx - 1, y - 3, y + 6); xd_dots_v(l, cx + 15, y - 3, y + 6);
-      if (v) snprintf(t, sizeof t, "%+03d", v); else strcpy(t, "---");
       xd_tiny(l, cx + 1, y, t, 1);
       if (i == x->tr_at) xf_invert(l, cx, y - 1, 13, 7);
    }
+   --xg_quiet;
    xd_helps(l, XLCD_W, 53, help, 2);
 }
 static bool strn_button(Extra *x, int b, bool down) {

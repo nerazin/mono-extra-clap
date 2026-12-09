@@ -794,6 +794,19 @@ static inline XGOp *xg_begin(const uint8_t *lcd, int op, int x, int y, int w, in
    return o;
 }
 static inline void xg_end(void) { --xg_quiet; }
+/* a thing of the editor's alone, which the LCD has as pixels drawn before or after */
+static inline XGOp *xg_put(const uint8_t *lcd, int op, int x, int y, int w, int h, int a, const char *text)
+{
+   XGOp *o = xg_begin(lcd, op, x, y, w, h, a);
+   if (text) xg_text(o, text);
+   xg_end();
+   return o;
+}
+/* the text just listed has a tint (XG_TEXT's a) */
+static inline void xg_tint(const uint8_t *lcd, int tint)
+{
+   if (xg_on && !xg_quiet && lcd == xg_lcd && xg_on->n && xg_on->op[xg_on->n - 1].op == XG_TEXT) xg_on->op[xg_on->n - 1].a = (int16_t)tint;
+}
 /* the text just listed was placed by its middle */
 static inline void xg_centred(const uint8_t *lcd)
 {

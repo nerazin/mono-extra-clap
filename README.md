@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.16.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.17.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -108,6 +108,8 @@ the tempo nudge timed as measured on the unit. 0.15.1: a step's chord is
 what the track's arpeggiator plays out of POLY too (before, only the step's
 own note reached it). 0.16.0: Import SysEx can put the dumps at places of
 your choosing or only verify them, and Export SysEx can send a range.
+0.17.0: the windows the KIT key opens (KIT, SONG and GLOBAL, and everything
+under them) are redrawn in the editor; what they do has not changed.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -218,8 +220,34 @@ LFOs pink, MIDI orange): a dial, its value in the middle while it is being
 turned, and under it the precise value. A locked knob is amber. A list knob
 is a disc with a groove that points at its entry, as the unit's picture
 does, and turns to the next one when the knob is turned. Windows are
-cards over the screen, their title bars and the entry the cursor is on in
-blue. Nothing of what the screen says has changed: the plug-in still draws
+cards over the screen. Since 0.17.0 the windows under the KIT key are laid
+out the plug-in's own way too, on one grid, and say a little more than the
+unit's:
+
+- A window's bar names it at the left, and at the right the track it is
+  for (EDIT KIT, ASSIGN, TRIG). The KIT and SONG menus' bars also name the
+  kit or song, and GLOBAL's pages say where in the menu one is.
+- The KIT, SONG and GLOBAL menus are tiles, each with its picture in a
+  colour of its own; the cursor's tile is lit.
+- In a list the entry in use is full and the cursor is a white ring. KIT and
+  SONG LOAD and SAVE show the place's number faint, an empty place faint, a
+  kit no pattern uses with a star, and a bar at the right for where the list
+  is.
+- A name is written a box a letter, the cursor's box full.
+- EDIT KIT has its three columns as wells, the one with the cursor lit; the
+  families are in their colours, and the three OUT BUS switches are keys
+  (the unit writes AB or --).
+- ASSIGN's captions carry the letter of the DATA ENTRY knob that sets each
+  (A B C the first row, E F G the second, D and H the switches), PAGE is in
+  its page's colour, and ADD's dial has its number, from -64 to +63.
+- TRIG's and GLOBAL's settings are rows of a name, dots and the value, the
+  cursor's value full; an ON or OFF is a switch.
+- SONG XTRA shows the twelve tracks as keys, lit where the row lets them
+  sound; SONG TRN a key a transpose.
+
+![The KIT menu, EDIT KIT, ASSIGN, TRIG, GLOBAL's menu and KIT NAME](docs/windows.png)
+
+Nothing of what the screen says has changed: the plug-in still draws
 the unit's 128 x 64 pixels, the same as 0.3.0, and the editor paints from a
 list of what was drawn there.
 
@@ -578,6 +606,15 @@ own timer; here after 0.48 s, so a rest of 0.47 to 0.49 s may go either way.
 SID's and the DigiPRO machines' lists keep or drop their clicks by the same
 rule now; before, they kept them for ever. An LFO list's lock is stored on its
 entry's middle, as the unit's knob leaves it; before, on the entry's start.
+
+**The windows redrawn (0.17.0).** The 1-bit LCD is 0.16.0's: the 79 key
+scripts print the same screens. What the editor paints was looked at, not
+compared: 52 windows and states of them under the KIT key, and the seven
+FUNCTION windows and TEMPO, each as a picture before and after. The
+editor's test reads the list for the KIT menu and TRIG (entries, the
+cursor's, the switches) and fails with either left out. Not looked at in a
+host. A window's small texts are now set as whole words everywhere, so the
+FUNCTION windows' texts stand a little closer than before.
 
 **The screen in colour (0.4.0).** The 1-bit LCD the plug-in draws is the same
 as 0.3.0's: the 39 key scripts were run with an LCD snapshot after every key,

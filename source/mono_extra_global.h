@@ -64,15 +64,22 @@ static void global_draw(Extra *x, uint8_t *l) {
    xg_begin(l, XG_ICON, 21, 16, 33, 25, XJ_CHIP);
    for (int j = 0; j < 6; ++j) for (int i = 0; i < 8; ++i) xf_pixel(l, 23 + 4 * i, 18 + 4 * j, 1);   /* a chip, in dots */
    xg_end();
+   xg_put(l, XG_LABEL, 38, 42, 1, 0, 0, "MONO EXTRA");   /* the editor's: under the chip's middle, and the slots as eight keys on one grid */
+   xg_put(l, XG_LABEL, 38, 49, 1, 0, 0, MT_VERSION);
+   xg_put(l, XG_LABEL, 64, 17, 0, 0, 0, "SLOT");
+   ++xg_quiet;
    xd_tiny(l, 22, 42, "MONO EXTRA", 1);
    xd_tiny(l, 26, 49, MT_VERSION, 1);
    xd_tiny(l, 66, 17, "SLOT", 1);
+   --xg_quiet;
    for (int i = 0; i < 8; ++i) {
       const int cx = 66 + 10 * (i % 4) + (i % 4 == 3 ? 2 : 0), cy = 25 + 12 * (i / 4);
       const char one[2] = {(char)('1' + i), 0};
+      xg_text(xg_begin(l, XG_SLOT, 64 + 11 * (i % 4), 23 + 12 * (i / 4), 10, 11, (i == x->slot ? 1 : 0) | (i == x->g_at ? 2 : 0)), one);
       if (i == x->slot) xf_fill(l, cx - 2, cy - 2, 9, 11, 1);
       xf_text(l, cx, cy, one, XF_FONT_BOLD, i != x->slot);
       if (i == x->g_at && i != x->slot) xf_frame(l, cx - 2, cy - 2, 9, 11, 1);
+      xg_end();
    }
 }
 static bool global_button(Extra *x, int b, bool down) {
@@ -97,27 +104,34 @@ static const struct { const char *name; int n; int8_t leaf[6]; const char *item[
    {"MIDI SEQ", 1, {GL_MIDI}, {"MIDISEQ SET"}},
 };
 static void gl_frame(Extra *x, uint8_t *l, const char *leaf) {
-   char text[20];
+   char text[20], whole[48];
    snprintf(text, sizeof text, "GLOBAL %d EDIT", x->slot + 1);
+   snprintf(whole, sizeof whole, leaf ? "GLOBAL %d\t%s" : "GLOBAL %d", x->slot + 1, leaf);
+   xg_text(xg_begin(l, XG_WINDOW, 1, 1, 126, 62, 3), whole);   /* the editor's page: where one is, in its bar */
    xf_fill(l, 1, 1, 126, 62, 0);
    xf_fill(l, 1, 1, 126, 8, 1);
    xd_tiny_mid(l, XLCD_W, 2, text, 0);
    if (leaf) { xd_tiny(l, 121 - xd_tiny_w(leaf), 12, leaf, 1); xf_hline(l, 7, 20, 115, 1); }
+   xg_end();
 }
 static void gmenu_draw(Extra *x, uint8_t *l) {
    gl_frame(x, l, NULL);
    for (int i = 0; i < 3; ++i) {
       const int y = 16 + 12 * i;
+      xg_text(xg_begin(l, XG_TILE, 6, y - 3, 61, 11, (XJ_AUDIO + i) | (i != x->gm_row ? 0 : x->gm_col ? XGT_FAINT : XGT_PICKED)), gm_row[i].name);
       xf_frame(l, 10, y - 2, 14, 9, 1);   /* a plain box where the unit has a picture */
       xf_fill(l, 12 + 3 * i, y, 4, 5, 1);
       if (i == x->gm_row) { if (x->gm_col) xf_frame(l, 35, y - 1, xd_label_w(gm_row[i].name) + 4, 7, 1); else xf_fill(l, 35, y - 1, xd_label_w(gm_row[i].name) + 4, 7, 1); }
       xd_label(l, 37, y, gm_row[i].name, !(i == x->gm_row && !x->gm_col));
+      xg_end();
    }
-   for (int y = 14; y < 61; y += 2) xf_pixel(l, 70, y, 1);
+   xd_dots_v(l, 70, 14, 60);
    for (int i = 0; i < gm_row[x->gm_row].n; ++i) {
       const bool at = x->gm_col && i == x->gm_sub;
+      xd_pick(l, 73, 16 + 7 * i, 50, gm_row[x->gm_row].item[i], at ? XR_USED : 0);
       if (at) xf_fill(l, 73, 15 + 7 * i, xd_tiny_w(gm_row[x->gm_row].item[i]) + 2, 7, 1);
       xd_tiny(l, 74, 16 + 7 * i, gm_row[x->gm_row].item[i], !at);
+      xg_end();
    }
 }
 static void gleaf_open(Extra *x, int leaf);
@@ -158,18 +172,25 @@ static void gleaf_draw(Extra *x, uint8_t *l) {
    gl_frame(x, l, title[x->leaf]);
    switch (x->leaf) {
    case GL_TUNE:
+      snprintf(text, sizeof text, "%d.%d HZ", gl_tune(g) / 10, gl_tune(g) % 10);
+      xg_put(l, XG_GROUP, 14, 28, 100, 13, 0, "");
+      xd_field(l, 20, 32, 76, 32, "MASTER FREQ", text, XGF_CURSOR);
+      ++xg_quiet;
       xd_tiny(l, 17, 35, "MASTER FREQ:", 1);
       snprintf(text, sizeof text, "%d.%d", gl_tune(g) / 10, gl_tune(g) % 10);
       xd_value(l, 68, 35, text, true);
       xd_tiny(l, 92, 35, "HZ", 1);
+      --xg_quiet;
       break;
    case GL_ROUTING: {
       static const char *const mode[3] = {"3XSTEREO + AB=MIX", "3XSTEREO", "6XMONO"};
       xd_group(l, 24, 24, 77, 27, "MODE", false);
       for (int i = 0; i < 3; ++i) {
+         xd_pick(l, 26, 30 + 7 * i, 73, mode[i], (i == g[G_ROUTING] ? XR_USED : 0) | (i == x->row[0] ? XR_CURSOR : 0));
          if (i == g[G_ROUTING]) xf_fill(l, 26, 29 + 7 * i, 73, 7, 1);
          xd_tiny(l, 28, 30 + 7 * i, mode[i], i != g[G_ROUTING]);
          if (i == x->row[0] && i != g[G_ROUTING]) xf_frame(l, 26, 29 + 7 * i, 73, 7, 1);
+         xg_end();
       }
    } break;
    case GL_CHANNELS: {
@@ -177,23 +198,33 @@ static void gleaf_draw(Extra *x, uint8_t *l) {
       static const uint8_t at[5] = {G_BASE, G_SPAN, G_TRIG, G_MAP, G_AUTO}, y[5] = {24, 32, 39, 46, 53};
       for (int i = 0; i < 5; ++i) {
          const int v = g[at[i]];
-         xd_tiny(l, 78 - xd_tiny_w(label[i]), y[i], label[i], 1);
          if (i == 1) snprintf(text, sizeof text, "%02d", v); else if (v > 15) strcpy(text, "--"); else snprintf(text, sizeof text, "%02d", v + 1);
+         if (!i) xg_put(l, XG_GROUP, 14, 18, 100, 42, 0, "");   /* the editor's rows stand evenly, in a well */
+         xd_field(l, 20, 22 + 7 * i, 90, 22 + 7 * i, label[i], text, i == x->row[0]);
+         ++xg_quiet;
+         xd_tiny(l, 78 - xd_tiny_w(label[i]), y[i], label[i], 1);
          xd_value(l, 89, y[i], text, i == x->row[0]);
+         --xg_quiet;
       }
    } break;
    case GL_MAP: {
       static const char *const head[6] = {"RANGE", "PAT", "OFS", "LEN", "TRN", "TIM"};
       static const uint8_t hx[6] = {12, 46, 62, 78, 94, 108};
+      xg_put(l, XG_GROUP, 5, 19, 118, 42, 0, "");   /* the editor's table: a well, the column's name lit where the cursor is */
+      xg_put(l, XG_DOTS, 8, 29, 119, 29, 0, NULL);
+      for (int c = 0; c < 6; ++c) xg_put(l, XG_LABEL, hx[c] + (c ? 0 : 6), 23, 0, c == x->col, 0, head[c]);
+      ++xg_quiet;
       xf_frame(l, 7, 25, 115, 35, 1);
       for (int c = 0; c < 6; ++c) { xf_fill(l, hx[c] - 1, 22, xd_tiny_w(head[c]) + 2, 7, c == x->col); xd_tiny(l, hx[c], 23, head[c], c != x->col); }
+      --xg_quiet;
       const int top = x->row[0] > 3 ? x->row[0] - 3 : 0;
       for (int i = 0; i < 4; ++i) {
          const int r = top + i, y = 31 + 7 * i, lo = r ? g[G_MAP_KEY + r - 1] + 1 : 0;
          char a[8], b[8];
          gl_note(lo, a, sizeof a); gl_note(g[G_MAP_KEY + r], b, sizeof b);
          xd_tiny(l, 10, y, a, 1);
-         xf_pixel(l, 23, y + 2, 1);
+         ++xg_quiet; xf_pixel(l, 23, y + 2, 1); --xg_quiet;
+         xg_put(l, XG_LABEL, 22, y, 1, 0, 0, "-");
          xd_value(l, 26, y, b, r == x->row[0] && x->col == 0);
          const int pat = g[G_MAP_PAT + r], ofs = g[G_MAP_OFS + r], trn = (int8_t)g[G_MAP_TRN + r], tim = g[G_MAP_TIM + r];
          if (pat == 0xff) strcpy(text, "CUR"); else snprintf(text, sizeof text, "%c%02d", 'A' + pat / 16, pat % 16 + 1);
@@ -210,8 +241,13 @@ static void gleaf_draw(Extra *x, uint8_t *l) {
    } break;
    case GL_MIDI: {
       static const char *const head[6] = {"TRK", "CH", "CL1", "CL2", "CL3", "CL4"};
+      xg_put(l, XG_GROUP, 9, 19, 110, 42, 0, "");
+      xg_put(l, XG_DOTS, 12, 29, 115, 29, 0, NULL);
+      for (int c = 0; c < 6; ++c) xg_put(l, XG_LABEL, (c ? 16 : 15) + 17 * c, 23, 0, c && c - 1 == x->col, 0, head[c]);
+      ++xg_quiet;
       xf_frame(l, 11, 26, 107, 34, 1);
       for (int c = 0; c < 6; ++c) { xf_fill(l, 15 + 17 * c, 23, xd_tiny_w(head[c]) + 2, 7, 0); xd_tiny(l, 16 + 17 * c, 24, head[c], 1); }
+      --xg_quiet;
       const int top = x->row[0] > 3 ? x->row[0] - 3 : 0;
       for (int i = 0; i < 4; ++i) {
          const int m = top + i, y = 31 + 7 * i;
@@ -220,8 +256,11 @@ static void gleaf_draw(Extra *x, uint8_t *l) {
          for (int c = 0; c < 5; ++c) {
             const int v = c ? g[G_MIDI_CC + 4 * m + c - 1] : g[G_MIDI_CH + m];
             if (!c) snprintf(text, sizeof text, "%02d", v + 1); else if (v == 0xff) strcpy(text, "AFT"); else snprintf(text, sizeof text, "%03d", v);
+            xd_field(l, 33 + 17 * c, y, 33 + 17 * c, y, "", text, m == x->row[0] && c == x->col);
+            ++xg_quiet;
             xd_tiny(l, 33 + 17 * c, y, text, 1);
             if (m == x->row[0] && c == x->col) xf_frame(l, 31 + 17 * c, y - 1, xd_tiny_w(text) + 4, 7, 1);
+            --xg_quiet;
          }
       }
    } break;
@@ -230,10 +269,15 @@ static void gleaf_draw(Extra *x, uint8_t *l) {
       const GItem *it = gl_items(x->leaf, &n);
       for (int i = 0; i < n; ++i) {
          const int y = (x->leaf == GL_MECH ? 25 : 28) + (x->leaf == GL_MECH ? 9 : 8) * i;
+         gl_item_text(&it[i], g[it[i].at], text, sizeof text);
+         if (!i) xg_put(l, XG_GROUP, 14, y - 5, 100, (x->leaf == GL_MECH ? 9 : 8) * (n - 1) + 15, 0, "");
+         xd_field(l, 20, y, x->leaf == GL_MECH ? 88 : 76, y, it[i].label, text, i == x->row[0]);
+         ++xg_quiet;
          snprintf(text, sizeof text, "%s:", it[i].label);
          xd_tiny(l, x->leaf == GL_MECH ? 26 : 24, y, text, 1);
          gl_item_text(&it[i], g[it[i].at], text, sizeof text);
          xd_value(l, x->leaf == GL_MECH ? 98 : 70, y, text, i == x->row[0]);
+         --xg_quiet;
       }
    } }
 }
