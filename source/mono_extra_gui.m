@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_18_3
+#define PanelView MonoExtraPanelView_0_18_4
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -243,9 +243,11 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       const CGFloat y = 14 + 46 * t;
       char s[12];
       snprintf(s, sizeof s, "T%d", t + 1);
-      [self ledL:XL_TRACK1 + t x:990 y:y + 13 w:10 h:10];
-      [self leg:s x:1004 y:y + 12 size:9 align:L_LEFT alpha:1];
-      _route[t] = NSMakeRect(1022, y + 3, 76, 30);   /* the user's (0.18.0) */
+      /* the user's: where a track's sound comes from and goes (0.18.0), since 0.18.4 in the middle between the tracks'
+         border and the LEDs, the LED and the name standing by the key */
+      _route[t] = NSMakeRect(984, y + 3, 82, 30);
+      [self ledL:XL_TRACK1 + t x:1068 y:y + 13 w:10 h:10];
+      [self leg:s x:1082 y:y + 12 size:9 align:L_LEFT alpha:1];
       [self capB:XB_TRACK1 + t x:1100 y:y w:42 h:36];   /* 28 high until 0.8.1, taller for the meters (the user's) */
       _meter[t] = NSMakeRect(1149, y, 18, 36);   /* where the unit has MUTE: the user's (0.7.0) */
    }
@@ -1387,7 +1389,8 @@ static const CGFloat kRouteSize = 9;   /* the legends' */
    const XRoute *r = &_panel.route[t];
    NSFont *f = mono(kRouteSize, NSFontWeightMedium), *bf = mono(kRouteSize, NSFontWeightBold), *af = mono(kRouteSize + 2, NSFontWeightBold);   /* the arrows larger: the font draws them small */
    if (!f || !bf || !af) { textMissed = YES; return; }
-   const CGFloat adv = [@"0" sizeWithAttributes:@{NSFontAttributeName: f}].width, x = _route[t].origin.x, at = x + 9.5;   /* the text after the arrow */
+   const CGFloat adv = [@"0" sizeWithAttributes:@{NSFontAttributeName: f}].width, wide = 9.5 + adv * (r->channel >= 0 ? 5 : 8),   /* an arrow and "AB CD EF", or "CH 10"; 6xMONO's "OUT A" starts where the buses do, for the input's line over it */
+                 x = NSMidX(_route[t]) - wide / 2, at = x + 9.5;   /* that line in the middle, in every row alike: the arrows stand in a column, an input's line starts with it */
    const BOOL two = r->in[0] && r->channel < 0;
    const CGFloat mid = NSMidY(_route[t]) - 0.5 + f.capHeight / 2, up = mid - 6, down = two ? mid + 6 : mid;   /* baselines: one line on the name's, two round it */
    const double a = r->silent ? 0.4 : 1;

@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_3"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_18_4"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -740,7 +740,7 @@ int main(int argc, char **argv) {
          NSBitmapImageRep *rep = render(all);
          int n = 0;
          for (CGFloat y = NSMidY(row) + 2; y < NSMaxY(row) - 2; y += 0.5)
-            for (CGFloat x = NSMinX(row) + 42; x < NSMinX(row) + 54; x += 0.5) n += lumAt(rep, x, y) > 520;   /* past the first two: a faint name is under 300 */
+            for (CGFloat x = NSMinX(row) + 57; x < NSMinX(row) + 68; x += 0.5) n += lumAt(rep, x, y) > 520;   /* past the first two: a faint name is under 300 */
          return n;
       };
       tick();

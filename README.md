@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.18.3. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.18.4. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -118,7 +118,8 @@ where the track's sound comes from and where it goes. 0.18.1: the column
 with MASTER VOLUME is narrower and the tracks' wider, for that text; the
 panel's corner no longer shows the commit, which the menu has. 0.18.2:
 that column and the KIT and PATTERN keys under it start on one line.
-0.18.3: the MASTER VOLUME knob stands just over its name.
+0.18.3: the MASTER VOLUME knob stands just over its name. 0.18.4: a track's
+LED and name stand by its key, its input and outputs left of them.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -174,8 +175,8 @@ top of the meter, which stays lit until the meter is clicked. The meters show
 each track's own output, before the mix buses and MASTER VOLUME, and move
 only while the editor is open.
 
-Between a track's name (T1 to T6) and its key, two short lines say how the
-track is routed, as EDIT KIT and GLOBAL's ROUTING set it (the plug-in's own;
+Left of a track's LED and name (T1 to T6), which stand by its key, two short
+lines say how the track is routed, as EDIT KIT and GLOBAL's ROUTING set it (the plug-in's own;
 the unit shows this only in EDIT KIT):
 
 * `→` and the input, for an effect machine only (a synth machine has none,
