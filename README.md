@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.11.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.12.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -91,7 +91,9 @@ unit's bits; a locked step's LED blinks as the unit's; six tabs in ASSIGN
 keep their full names. 0.11.0 writes the memory out as a SysEx file (Export
 SysEx in the menu: all of it, the kit being played, the pattern playing with
 its kit, or the songs with their patterns and kits) and answers a request
-for a song or a GLOBAL slot over MIDI. Read
+for a song or a GLOBAL slot over MIDI. 0.12.0 takes a user's DigiPRO
+waveforms: their SysEx dumps go into the Digibank's places, DDRW and DENS
+play them, the project keeps them, and they go out again as they came. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -332,6 +334,15 @@ their dials and in the host; the unit's pictures for them are not drawn.
   in use takes effect at once. A setting no window of the unit's can make (a
   damaged file's) is brought to the nearest it can. Where the host has undo,
   the import is one undo step. The same dumps are also taken from MIDI in.
+- **User waveforms.** A DigiPRO waveform's dump (the unit's own, or one made
+  by a program for it) in an imported file, or sent over MIDI, takes the
+  place of the Digibank's 64 it names, in this instance only: DDRW and DENS
+  play it, the knob reads its four letters, and the project keeps it. The
+  dump holds the wave at all ten of its sizes as its maker computed them; the
+  plug-in computes none. Export SysEx > The User Waveforms writes them out
+  again, each dump as it came, and a request over MIDI is answered for a
+  user's waveform, not for a factory one, as on the unit. Erase User
+  Waveforms puts the factory's back in every place.
 - **Export SysEx.** The menu's Export SysEx writes a file as the unit's SYSEX
   SEND makes it, with its four selections: all (128 kits, 128 patterns, 24
   songs, 8 GLOBAL slots, 288 dumps in the unit's order), the kit being
@@ -347,16 +358,18 @@ their dials and in the host; the unit's pictures for them are not drawn.
 
 Left out on purpose:
 
-- **The Digibank is the factory one.** The unit takes a user's own waveforms
-  by SysEx and from the +DRIVE; here the 64 are fixed.
+- **DIGIPRO MGR** is not on the screen. A user's DigiPRO waveforms come in
+  with Import SysEx or over MIDI and go out with Export SysEx (below); they
+  can only be erased all at once, from the menu, and not renamed or moved to
+  another place. There are no Digibanks to switch between (+DRIVE).
 - **SFX-6 only:** its keyboard, joystick and MULTI TRIG key. KIT > ASSIGN has
   the joystick's tabs (since 0.10.0), and MIDI pitch bend moves the stick
   right and left, controller 1 up and controller 2 down.
 - **+DRIVE, SysEx menus and TURBO:** GLOBAL's FILE row is absent. A file of
   dumps is read and written from the editor's menu instead. An import always
-  goes to the dumps' own places (no SPEC position, no VERF), and DigiPRO
-  waveform dumps are passed over and counted. Over MIDI a request for a kit,
-  a pattern, a song or a GLOBAL slot is answered with its dump.
+  goes to the dumps' own places (no SPEC position, no VERF). Over MIDI a
+  request for a kit, a pattern, a song, a GLOBAL slot or a user's waveform is
+  answered with its dump.
 - **The analog output stage** is not modelled; MASTER VOLUME's taper is a
   square law, not measured from a unit.
 - **A knob pressed** is a click on its dial here, and does what the unit's
@@ -442,6 +455,8 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | The note handler in POLY, on each of the six tracks as the poly track: what goes to the voice allocator (note, velocity, source) and the arpeggiators' whole state, with keys, the sequencer's notes, MULTI TRIG, AUTO TRACK and the arpeggiators' clock at random (0.10.1) | 315,000 events, 0 differ; 3 planted mistakes caught |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
+| A DigiPRO waveform's dump against the OS's own receiver and sender: taken or refused, the place, the words, the name, the dump made again (0.12.0) | 1,200 dumps, 0 differ |
+| DDRW's and DENS's whole tracks with user waveforms of any words in half of the Digibank's places, against the firmware (0.12.0) | 150,000 blocks, 0 differ; a planted mistake caught |
 | A song's and a GLOBAL slot's dump against the OS's own senders, byte for byte; the OS's receivers given the plug-in's dumps; the order of Export All against the OS's SYSEX SEND (0.11.0) | 1,800 dumps, 0 differ; a planted mistake caught |
 | Pattern dump, receive and clear | 300 patterns |
 

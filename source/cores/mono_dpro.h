@@ -175,10 +175,12 @@ static int dp_nsnap;
 #else
 #define DP_SNAP()
 #endif
-static inline int32_t dp_bank_at(uint32_t addr) {   /* Y:addr */
+/* user: NULL, or 64 places, each NULL (the factory wave) or a user's waveform as the unit loads one into the place:
+ * 2048 words of three bytes, the high byte first (a dump's 2044 and four the machines never read). */
+static inline int32_t dp_bank_at(const uint8_t *const *user, uint32_t addr) {   /* Y:addr */
    const uint32_t i = (addr - DP_BANK) & 0xffffff;
    if (i >= 64 * 2048) return 0;   /* DENS reads below the slot at its lowest level, at no weight */
-   const uint8_t *p = dp_bank + 3 * i;
+   const uint8_t *own = user ? user[i >> 11] : NULL, *p = own ? own + 3 * (i & 2047) : dp_bank + 3 * i;
    return dp_sx((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]);
 }
 /* The interpolator's kernel (P:$421 reads it at Y:$334..$433 and X:$394, X:$3f4): what one input sample adds to the
@@ -327,7 +329,7 @@ static void dp_half(int32_t *X, int32_t *Y, int32_t *sx, int32_t *sy, int32_t *o
  * +0 its phase step (X and Y), +1..+3 and +4..+6 its two levels (shift, address, length - 1), +9 the phase,
  * +$a the wave it plays (a slot's offset), +$b the one before, +$c how far the fade between them is, +$f the fade's
  * rate; $30/$31 BR's two gains, $32..$36 the half-band filter, Y:$37 MIX smoothed. */
-typedef struct { int32_t x[0x40], y[0x40]; } MonoDdrw;
+typedef struct { int32_t x[0x40], y[0x40]; const uint8_t *const *user; } MonoDdrw;   /* user: the user's waveforms (dp_bank_at), set before each block */
 
 static void dd_init(MonoDdrw *s, const int32_t *syn) {
    s->x[0x19] = s->y[0x19] = s->x[0x29] = s->y[0x29] = 0;
@@ -339,12 +341,12 @@ static void dd_init(MonoDdrw *s, const int32_t *syn) {
 }
 /* P:$3ec: n samples of the wave at cur faded in over the one at prev (fade, a step a sample), to X:$20.., then BR:
  * down by X:$31, clipped, up by X:$30. */
-static void dd_read(int32_t *X, uint32_t cur, uint32_t prev, int32_t mask, ms_acc fade, int32_t step, int n, int32_t down, int32_t up) {
+static void dd_read(const uint8_t *const *user, int32_t *X, uint32_t cur, uint32_t prev, int32_t mask, ms_acc fade, int32_t step, int n, int32_t down, int32_t up) {
    const uint32_t top = ~(uint32_t)mask;
    int r0 = 0x1f, r2 = 0x20;
    ms_acc a = ms_w(X[0x1f]), b;
    for (int i = 0; i < n; ++i) {
-      const int32_t f = ms_sat(fade), c = dp_bank_at(cur), p = dp_bank_at(prev);
+      const int32_t f = ms_sat(fade), c = dp_bank_at(user, cur), p = dp_bank_at(user, prev);
       fade += ms_w(step);
       cur = (cur & top) | ((cur + 1) & (uint32_t)mask); prev = (prev & top) | ((prev + 1) & (uint32_t)mask);
       X[r0++] = ms_sat(a);
@@ -372,7 +374,7 @@ static void dd_level(MonoDdrw *s, int32_t *X, int32_t *Y, int o, int lv, int ste
    dp_positions(X, Y, b, DP_L(step_at));
    const int32_t q = dp_sx((uint32_t)ms_div(ms_w(0x040000), ms_sat(ms_shl(DP_L(step_at), 23))));
    const int32_t fstep = ms_sat(ms_dmul(q, ms_long(s->x[o + 0xf], (uint32_t)s->y[o + 0xf])));   /* the fade's step a sample read */
-   dd_read(X, (uint32_t)(cur + at), (uint32_t)(prev + at), mask, ms_w(s->y[o + 0xc]), fstep, n, s->x[0x31], s->x[0x30]);
+   dd_read(s->user, X, (uint32_t)(cur + at), (uint32_t)(prev + at), mask, ms_w(s->y[o + 0xc]), fstep, n, s->x[0x31], s->x[0x30]);
    dp_interp(X, Y, out);
 }
 /* P:$147c3e: a voice's two levels mixed, the second coming in over the top sixteenth of the first's octave. */
@@ -458,7 +460,7 @@ static void dd_block(MonoDdrw *s, const int32_t *syn, ms_acc freq, int32_t tick,
  * SYN words: PCH2, PCH3, PCH4, WAVE, -, CHRL, CHRW, TUNE. Memory by its offset from r6, four voices from $10, eight
  * words each: +0 the phase step, +1..+3 the level, +4 the phase; Y:$15 the wave's slot; Y:$39..$3b voices 2-4's
  * gains; $3c..$40 the half-band filter. The chorus it hangs on the track (P:$145c48) is ENS's: ms_chorus. */
-typedef struct { int32_t x[0x44], y[0x44]; } MonoDens;
+typedef struct { int32_t x[0x44], y[0x44]; const uint8_t *const *user; } MonoDens;
 
 #define DP_DENS_LEVEL 0x280000   /* X:(r6-$1d), which its audio routine writes */
 static void de_init(MonoDens *s) {
@@ -466,14 +468,14 @@ static void de_init(MonoDens *s) {
    for (int i = 0x3c; i < 0x41; ++i) s->x[i] = s->y[i] = 0;
 }
 /* P:$408: n samples of the level at r4 and of its brighter copy (the low bytes of the pairs at r5), mixed, to X:$20.. */
-static void de_read(int32_t *X, uint32_t r4, uint32_t r5, int32_t mask, int32_t bright, int32_t plain, int n) {
+static void de_read(const uint8_t *const *user, int32_t *X, uint32_t r4, uint32_t r5, int32_t mask, int32_t bright, int32_t plain, int n) {
    const uint32_t top4 = ~(uint32_t)mask, m5 = 2 * (uint32_t)mask + 1, top5 = ~m5;
    int r0 = 0x1f;
    for (int i = 0; i <= n; ++i) {
-      const uint32_t hi = (uint32_t)dp_bank_at(r5) & 0xff, lo = (uint32_t)dp_bank_at((r5 & top5) | ((r5 + 1) & m5)) & 0xff;
+      const uint32_t hi = (uint32_t)dp_bank_at(user, r5) & 0xff, lo = (uint32_t)dp_bank_at(user, (r5 & top5) | ((r5 + 1) & m5)) & 0xff;
       const int32_t two = dp_sx(hi << 16 | lo << 8);
       r5 = (r5 & top5) | ((r5 + 2) & m5);
-      X[++r0] = ms_sat(ms_mpy(two, bright) + ms_mpy(dp_bank_at(r4), plain));
+      X[++r0] = ms_sat(ms_mpy(two, bright) + ms_mpy(dp_bank_at(user, r4), plain));
       r4 = (r4 & top4) | ((r4 + 1) & (uint32_t)mask);
    }
 }
@@ -494,7 +496,7 @@ static void de_voice(MonoDens *s, int32_t *X, int32_t *Y, int o, int step_at, in
    a = ms_shl(a, 4);
    b = ms_w(0x7fffff) - a;
    if (b < 0) b = 0;
-   de_read(X, (uint32_t)(wave + at), r5, mask, ms_sat(a), ms_sat(b), 0x24);
+   de_read(s->user, X, (uint32_t)(wave + at), r5, mask, ms_sat(a), ms_sat(b), 0x24);
    dp_interp(X, Y, out);
    b = dp_and1(ms_long(s->x[o + 4], (uint32_t)s->y[o + 4]) + ms_shl(ms_long(s->x[o], (uint32_t)s->y[o]), 5), 0x3ff);
    s->x[o + 4] = ms_hi(b); s->y[o + 4] = dp_sx(ms_lo(b));

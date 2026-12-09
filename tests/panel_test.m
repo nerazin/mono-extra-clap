@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_11_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_12_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -947,11 +947,11 @@ int main(int argc, char **argv) {
       NSMenu *menu = [V valueForKey:@"sizeMenu"];
       int lines = 0;
       for (NSMenuItem *i in menu.itemArray) lines += !i.isSeparatorItem;
-      CHECK(lines == 12, "the menu has %d lines", lines);
+      CHECK(lines == 13, "the menu has %d lines", lines);
       {  /* 0.11.0: Export SysEx, the unit's four selections; a file written and read back */
          NSMenuItem *ex = nil;
          for (NSMenuItem *i in menu.itemArray) if ([i.title isEqual:@"Export SysEx"]) ex = i;
-         CHECK(ex.submenu.numberOfItems == 4 && ex.submenu.itemArray[2].tag == 2 && ex.submenu.itemArray[3].target == V, "Export SysEx's four selections: %d", (int)ex.submenu.numberOfItems);
+         CHECK(ex.submenu.numberOfItems == 5 && ex.submenu.itemArray[2].tag == 2 && ex.submenu.itemArray[3].target == V && !ex.submenu.itemArray[4].enabled, "Export SysEx's selections, the waveforms' gray with none: %d", (int)ex.submenu.numberOfItems);
          NSURL *to = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/mx_export.syx", home]];
          NSString *said = ((NSString *(*)(id, SEL, int, id))objc_msgSend)(V, sel_registerName("exportSysex:to:"), 2, to);
          NSData *file = [NSData dataWithContentsOfURL:to];
@@ -1025,14 +1025,14 @@ int main(int argc, char **argv) {
       memcpy(image, "FROM FILE", 10);
       image[0x0b] = 41;
       int n = mx_dump(MX_KIT, MX_KIT_VERSION, 5, image, MX_KIT_SIZE, msg, runs);
-      memcpy(msg + n, "\xf0\x00\x20\x3c\x03\x00\x5d\x00\xf7", 9);
+      memcpy(msg + n, "\xf0\x00\x20\x3c\x03\x00\x70\x00\xf7", 9);   /* a status request: not a dump */
       NSString *said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData dataWithBytes:msg length:(NSUInteger)n + 9]];
-      CHECK([said isEqual:@"Taken into the memory: 1 kit.\n1 other message of the unit's (DigiPRO waveforms and the like) is not read."], "the import said: %s", said.UTF8String);
+      CHECK([said isEqual:@"Taken into the memory: 1 kit.\n1 other message of the unit's is not read."], "the import said: %s", said.UTF8String);
       X->memory(P, 0x700028, MX_KIT_SIZE, m);
       CHECK(m[0] == 'F' && m[0x0b] == 41 && item(@"Load Kit… (playing kit 6)"), "the file's kit is played: %c, level %d", m[0], m[0x0b]);
       msg[n - 4] ^= 1;
       said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData dataWithBytes:msg length:(NSUInteger)n]];
-      CHECK([said isEqual:@"No kit, pattern, song or global slot of a Monomachine was taken from this file.\n1 dump was refused: damaged, or of a version the unit does not take either."], "a damaged file: %s", said.UTF8String);
+      CHECK([said isEqual:@"No kit, pattern, song, global slot or waveform of a Monomachine was taken from this file.\n1 dump was refused: damaged, or of a version the unit does not take either."], "a damaged file: %s", said.UTF8String);
       said = [V performSelector:NSSelectorFromString(@"importSysexData:") withObject:[NSData data]];
       CHECK([said hasPrefix:@"No kit"] && ![said containsString:@"\n"], "an empty file: %s", said.UTF8String);
       /* the kit memory by number, 1 to 128 */

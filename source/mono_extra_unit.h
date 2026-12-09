@@ -74,6 +74,10 @@ typedef struct Extra {
    int8_t key_step[16];               /* the step each TRIG key holds (0x26b784), -1 none */
    int held_step;                     /* the step the knobs lock and the arrows move (0x2579f0), -1 none */
    double held_since;                 /* when it was pressed: held 600 ms, its trig stays at the release */
+   /* the user's DigiPRO waveforms (the unit's flash 0x10200000): a place's 2048 words as the DSPs get them, or NULL for the
+      factory's; wave_mem is what was ever made room for (a place erased keeps its room, the audio thread may still read it) */
+   uint8_t *wave[64], *wave_mem[64];
+   char wave_name[64][4];
    bool stop_offs;                    /* this block's stop has sent the sequencers' note-offs to MIDI out already */
    bool kb_open;                      /* the held trig's small keyboard is shown (0x26b79c): held 600 ms, or a knob, LEFT, RIGHT, or a first UP or DOWN (0x21a326) */
    int note_oct, note_n;              /* the note a new trig gets, the last one set (0x257a38, 0x26b7d8) */
@@ -547,6 +551,8 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    uint32_t size = MX_PART;
    for (int i = 0; i < SG_SLOTS; ++i) if (x->songs[i][0] != 0xff) size += SG_SIZE;
    size += ms_state_size(x);
+   for (int k = 0; k < 64; ++k) if (x->wave[k]) size += 5 + MX_WAVE_BYTES;   /* the user's waveforms: the place, the name, the words; then 0xff */
+   size += 1;
    uint8_t *b = calloc(1, 8 + size);
    if (!b) return false;
    memcpy(b, "MXTR", 4);
@@ -576,7 +582,15 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
       *w++ = x->songs[i][0] != 0xff;
       if (w[-1]) { memcpy(w, x->songs[i], SG_SIZE); w += SG_SIZE; }
    }
-   ms_state_put(x, w);
+   w = ms_state_put(x, w);
+   for (int k = 0; k < 64; ++k) {
+      if (!x->wave[k]) continue;
+      *w++ = (uint8_t)k;
+      memcpy(w, x->wave_name[k], 4);
+      memcpy(w + 4, x->wave[k], MX_WAVE_BYTES);
+      w += 4 + MX_WAVE_BYTES;
+   }
+   *w = 0xff;
    const bool ok = put(st, b, 8 + size) && su_save_for(p, st, context);
    free(b);
    return ok;
@@ -636,6 +650,18 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
          if (has) r += SG_SIZE;
       }
       ms_state_take(x, r);
+      /* the user's waveforms follow the MIDI tracks' end, since 0.12.0; a state without them has the factory's */
+      while (*r != 0xff) r += MS_RECORD;
+      ++r;
+      for (int k = 0; k < 64; ++k) x->wave[k] = NULL;
+      while (r < d + size && *r < 64 && r + 5 + MX_WAVE_BYTES <= d + size) {
+         const int k = *r;
+         if (!x->wave_mem[k] && !(x->wave_mem[k] = calloc(2048, 3))) break;
+         memcpy(x->wave_name[k], r + 1, 4);
+         memcpy(x->wave_mem[k], r + 5, MX_WAVE_BYTES);
+         x->wave[k] = x->wave_mem[k];
+         r += 5 + MX_WAVE_BYTES;
+      }
    }
    x->song_at = d[13];
    x->midi = d[14] & 1;
@@ -713,7 +739,7 @@ static void mx_ui_as_unit(const clap_plugin_t *p) {
    atomic_store(&u->changed, false);
    atomic_store(&x->tempo, 2893);
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export, mx_ui_waves, mx_ui_waves_erase};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
@@ -734,6 +760,7 @@ static void mx_destroy(const clap_plugin_t *p) {
 #endif
    su_destroy(p);
    cc_free(x);
+   for (int i = 0; i < 64; ++i) free(x->wave_mem[i]);
    free(x->mpat);
    free(x->mcpu);
    free(x);
@@ -765,6 +792,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    if (!x->mpat || !x->mcpu) { free(x->mpat); free(x->mcpu); su_destroy(p); free(x); return NULL; }
    m6_host_reset(x->mcpu);
    x->ms_pat = -1;
+   for (int t = 0; t < SU_TRACKS; ++t) { u->track[t]->waves = (const uint8_t *const *)x->wave; u->track[t]->wave_names = (const char (*)[4])x->wave_name; }
    for (int m = 0; m < SU_TRACKS; ++m) {
       for (int k = 0; k < UI_PATTERNS; ++k) {
          pat_clear(&x->mpat[m][k]);

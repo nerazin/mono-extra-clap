@@ -1277,7 +1277,7 @@ int main(void) {
       uint32_t d = 2166136261u;
       for (int k = 0; k < 4096; ++k) d = st_fnv(d, sid_mix[k]);
       for (int k = 0; k < DP_ROM_WORDS; ++k) d = st_fnv(d, dp_rom_at(DP_ROM + (uint32_t)k));
-      for (int k = 0; k < 64 * 2048; ++k) d = st_fnv(d, dp_bank_at(DP_BANK + (uint32_t)k));
+      for (int k = 0; k < 64 * 2048; ++k) d = st_fnv(d, dp_bank_at(NULL, DP_BANK + (uint32_t)k));
       for (int r = 0; r < 10; ++r) for (int k = 0; k < 32; ++k) d = st_fnv(d, dp_fir[r][k]);
       for (int r = 0; r < 3; ++r) for (int k = 0; k < 129; ++k) d = st_fnv(d, dp_ratio[r][k]);
       for (int k = 0; k < 128; ++k) d = st_fnv(d, dp_rate[k]);

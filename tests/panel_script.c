@@ -200,26 +200,27 @@ int main(int argc, char **argv) {
       else if (!strcmp(a, "sysex")) {
          static uint8_t file[1 << 23];
          FILE *s = fopen(b, "rb");
-         int t[6];
+         int t[7];
          if (!s) DIE("cannot open %s", b);
          const size_t got = fread(file, 1, sizeof file, s);
          fclose(s);
          px->sysex(p, file, got, t);
          printf("sysex: %d kits, %d patterns, %d songs, %d slots, %d refused, %d other\n", t[0], t[1], t[2], t[3], t[4], t[5]);
+         if (t[6]) printf("sysex: %d waveforms\n", t[6]);
          run(64);
       }
       else if (!strcmp(a, "export")) {   /* export all|kit|pat|songs FILE: the editor's Export SysEx */
          char what[16] = "", name[512] = "";
-         int c[4];
+         int c[5];
          size_t size = 0;
          if (sscanf(rest, "%15s %511s", what, name) != 2) DIE("export all|kit|pat|songs FILE");
-         uint8_t *bytes = px->sysex_out(p, !strcmp(what, "kit") ? XE_KIT : !strcmp(what, "pat") ? XE_PAT_KIT : !strcmp(what, "songs") ? XE_SONGS : XE_ALL, &size, c);
+         uint8_t *bytes = px->sysex_out(p, !strcmp(what, "kit") ? XE_KIT : !strcmp(what, "pat") ? XE_PAT_KIT : !strcmp(what, "songs") ? XE_SONGS : !strcmp(what, "waves") ? XE_WAVES : XE_ALL, &size, c);
          FILE *s = fopen(name, "wb");
          if (!bytes || !s) DIE("cannot write %s", name);
          fwrite(bytes, 1, size, s);
          fclose(s);
          free(bytes);
-         printf("export: %d kits, %d patterns, %d songs, %d slots\n", c[0], c[1], c[2], c[3]);
+         printf("export: %d kits, %d patterns, %d songs, %d slots, %d waveforms\n", c[0], c[1], c[2], c[3], c[4]);
          run(64);
       }
       else if (!strcmp(a, "ram")) {   /* as the lab's harness prints it: 32 bytes a line, ?? where the plug-in has nothing */

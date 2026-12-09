@@ -1537,7 +1537,7 @@ int main(int argc, char **argv) {
       /* a file: each dump to its place, the others counted; the playing pattern's kit is loaded */
       CHECK(get(p, T(0, LEVEL)) == 127, "track 1's level before (the plug-in's own start, 0.6.0): %g", get(p, T(0, LEVEL)));
       kit_of(p, 0, kit);
-      int n = 0, taken[6];
+      int n = 0, taken[7];
       memcpy(file + n, "junk\xf0\x7e\x00\xf7", 8); n += 8;                                       /* not the unit's: not counted */
       kit[0x0b] = 55; n += mx_dump(MX_KIT, MX_KIT_VERSION, 0, kit, MX_KIT_SIZE, file + n, runs);
       kit[0x0b] = 33; n += mx_dump(MX_KIT, MX_KIT_VERSION, 3, kit, MX_KIT_SIZE, file + n, runs);
@@ -1546,10 +1546,10 @@ int main(int argc, char **argv) {
       n += pat_make(0, MX_PATTERN_VERSION, b, file + n);
       n += mx_dump(MX_SONG, 2, 11, song, SONG, file + n, runs);
       slot[1] = 6; n += mx_dump(MX_GLOBAL, 3, 5, slot, SLOT, file + n, runs);
-      memcpy(file + n, "\xf0\x00\x20\x3c\x03\x00\x5d\x01\x02\xf7", 10); n += 10;                  /* a DigiPRO waveform's */
+      memcpy(file + n, "\xf0\x00\x20\x3c\x03\x00\x5d\x01\x02\xf7", 10); n += 10;                  /* a DigiPRO waveform's, cut short: refused since 0.12.0 (before, passed over) */
       px->sysex(p, file, (size_t)n, taken);
       if (callbacks) { callbacks = 0; p->on_main_thread(p); }
-      CHECK(taken[0] == 2 && taken[1] == 1 && taken[2] == 1 && taken[3] == 1 && taken[4] == 1 && taken[5] == 1, "a file's dumps: %d %d %d %d, refused %d, other %d", taken[0], taken[1], taken[2], taken[3], taken[4], taken[5]);
+      CHECK(taken[0] == 2 && taken[1] == 1 && taken[2] == 1 && taken[3] == 1 && taken[4] == 2 && taken[5] == 0, "a file's dumps: %d %d %d %d, refused %d, other %d", taken[0], taken[1], taken[2], taken[3], taken[4], taken[5]);
       CHECK(get(p, T(0, LEVEL)) == 33, "the playing pattern's kit is loaded: track 1's level %g", get(p, T(0, LEVEL)));
       px->memory(p, PATTERNS, MX_PATTERN_SIZE, m);
       CHECK(m[XP_LENGTH] == 48 && m[XP_KIT] == 3, "the pattern from the file: length %d, kit %d", m[XP_LENGTH], m[XP_KIT]);
@@ -1572,7 +1572,7 @@ int main(int argc, char **argv) {
       px->sysex(p, file, 20, taken);   /* a file cut short */
       CHECK(!taken[0] && !taken[4] && !taken[5] && get(p, T(0, LEVEL)) == 77, "a file cut short: %d %d %d", taken[0], taken[4], taken[5]);
       {  /* 0.11.0: Export All is every place of the four memories, and an instance that imports it then exports the same bytes */
-         int c[4], d[4];
+         int c[5], d[5];
          size_t size = 0, size2 = 0;
          uint8_t *all = px->sysex_out(p, XE_ALL, &size, c);
          CHECK(all && c[0] == 128 && c[1] == 128 && c[2] == 24 && c[3] == 8 && size > 100000, "Export All: %d kits, %d patterns, %d songs, %d slots, %zu bytes", c[0], c[1], c[2], c[3], size);
@@ -1591,6 +1591,75 @@ int main(int argc, char **argv) {
          CHECK(one && c[0] == 1 && c[1] == 1 && !c[2] && !c[3] && one[6] == MX_KIT, "the pattern playing and its kit, the kit first: %d %d %d %d", c[0], c[1], c[2], c[3]);
          free(one);
          done(q);
+      }
+      {  /* 0.12.0: a user's DigiPRO waveform. Its dump is taken into the Digibank's place, DDRW plays and names it, the state
+            keeps it, it goes out again as the same bytes, and erased the factory's wave is back */
+         enum { PACKED = 2044 * 3 / 7 * 8, WHOLE = 14 + PACKED + 5 };
+         static uint8_t w[2044 * 3], msg[WHOLE];
+         static const uint8_t head[10] = {0xf0, 0x00, 0x20, 0x3c, 0x03, 0x00, 0x5d, 1, 1, 5};   /* place 6 */
+         const clap_plugin_t *host_p = p;   /* a new instance for this, as it starts */
+         const clap_plugin_t *p = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         (void)host_p;
+         CHECK(p && p->init(p) && p->activate(p, 44100, 1, 4096), "create Mono Extra for the waveforms");
+         const mx_panel_ext_t *px = p->get_extension(p, MX_PANEL_EXT);
+         const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
+         const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+         char text[64];
+         int c[5], at = 0;
+         size_t size = 0;
+         unsigned sum = 0;
+         for (int len = 1024; len >= 4; len /= 2) for (int i = 0; i < len; ++i, ++at) w[3 * at] = i < len / 2 ? 0x30 : 0xd0;   /* a square, at each of the ten levels */
+         memcpy(msg, head, 10);
+         memcpy(msg + 10, "TEST", 4);
+         for (int i = 0; i < 2044 * 3; i += 7) {
+            uint8_t *g = msg + 14 + i / 7 * 8;
+            g[0] = 0;
+            for (int j = 0; j < 7; ++j) { g[0] |= (uint8_t)((w[i + j] >> 7) << (6 - j)); g[1 + j] = w[i + j] & 0x7f; }
+         }
+         for (int i = 10; i < 14 + PACKED; ++i) sum += msg[i];
+         msg[14 + PACKED] = (uint8_t)(sum >> 7 & 0x7f); msg[15 + PACKED] = (uint8_t)(sum & 0x7f);
+         msg[16 + PACKED] = 0x1b69 >> 7; msg[17 + PACKED] = 0x1b69 & 0x7f; msg[18 + PACKED] = 0xf7;
+         set(p, OWN + ROUTING, 2);
+         set(p, OWN + AUTO, 0);
+         set(p, O(0, MACHINE), DDRW);
+         set(p, T(0, 0), 2 * 5);   /* WAV1: the sixth place */
+         set(p, T(0, 1), 0);       /* MIX: the first voice alone */
+         set(p, T(0, AMP_DEC), 127);
+         note_now(p, 0, 60, 1);
+         render(p, 0, -1, 0);
+         render(p, 0, -1, 0);
+         const double factory = rms(0);
+         CHECK(px->waves && px->waves(p) == 0 && params->value_to_text(p, T(0, 0), 2 * 5, text, sizeof text) && strcmp(text, "TEST"), "the factory's wave in place 6: %s", text);
+         px->sysex(p, msg, WHOLE, taken);
+         CHECK(taken[6] == 1 && !taken[4] && px->waves(p) == 1, "a waveform's dump taken: %d, %d refused", taken[6], taken[4]);
+         CHECK(params->value_to_text(p, T(0, 0), 2 * 5, text, sizeof text) && !strcmp(text, "TEST"), "the place reads its name: %s", text);
+         render(p, 0, -1, 0);
+         const double own = rms(0);
+         CHECK(own > 1e-3 && fabs(own - factory) > 0.05 * factory, "DDRW plays the user's wave: rms %g, the factory's %g", own, factory);
+         msg[20] ^= 1;
+         px->sysex(p, msg, WHOLE, taken);
+         CHECK(!taken[6] && taken[4] == 1, "a damaged one is refused: %d %d", taken[6], taken[4]);
+         msg[20] ^= 1;
+         uint8_t *back = px->sysex_out(p, XE_WAVES, &size, c);
+         CHECK(back && c[4] == 1 && size == WHOLE && !memcmp(back, msg, WHOLE), "exported: the dump as it came, %zu bytes", size);
+         free(back);
+         Buffer a = {0};
+         clap_ostream_t os = {&a, buf_write};
+         clap_istream_t is = {&a, buf_read};
+         const clap_plugin_t *q = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         q->init(q);
+         q->activate(q, 44100, 1, 4096);
+         const mx_panel_ext_t *qx = q->get_extension(q, MX_PANEL_EXT);
+         CHECK(state->save(p, &os) && state->load(q, &is) && qx->waves(q) == 1, "the state brings the waveform: %d", qx->waves(q));
+         back = qx->sysex_out(q, XE_WAVES, &size, c);
+         CHECK(back && size == WHOLE && !memcmp(back, msg, WHOLE), "the same bytes from the instance that loaded it");
+         free(back);
+         done(q);
+         px->waves_erase(p);
+         CHECK(px->waves(p) == 0 && params->value_to_text(p, T(0, 0), 2 * 5, text, sizeof text) && strcmp(text, "TEST"), "erased: the factory's name again: %s", text);
+         render(p, 0, -1, 0);
+         CHECK(fabs(rms(0) - factory) < 0.02 * factory, "and its sound: %g, was %g", rms(0), factory);
+         done(p);
       }
       done(p);
    }

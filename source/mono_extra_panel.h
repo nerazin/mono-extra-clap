@@ -53,14 +53,17 @@ bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the 
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
 bool mx_ui_close(const clap_plugin_t *p);                           /* asks the host to close the editor; false if it won't */
 bool mx_ui_close_by_window(const clap_plugin_t *p);                 /* the host's request_hide leaves its window button lit (Bitwig): close the window itself */
-/* A .syx file's bytes: every kit, pattern, song and GLOBAL slot dump of the unit's in it goes to its own place in the
-   memory. taken: how many kits, patterns, songs and slots; then how many such dumps were refused, and how many other
-   messages of the unit's were passed over. */
-void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);
-/* The memory as a .syx file's bytes, which the caller frees: the unit's SYSEX SEND and its four selections. count: how
-   many kits, patterns, songs and slots went. NULL: no memory for it. */
-enum { XE_ALL, XE_KIT, XE_PAT_KIT, XE_SONGS };
-uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[4]);
+/* A .syx file's bytes: every kit, pattern, song, GLOBAL slot and DigiPRO waveform dump of the unit's in it goes to its
+   own place. taken: how many kits, patterns, songs and slots; then how many such dumps were refused, how many other
+   messages of the unit's were passed over, and how many waveforms were taken. */
+void mx_ui_sysex_import(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[7]);
+int mx_ui_waves(const clap_plugin_t *p);                            /* how many of the 64 Digibank places hold a user's waveform */
+void mx_ui_waves_erase(const clap_plugin_t *p);                     /* all of them go: the factory's waveforms again */
+/* The memory as a .syx file's bytes, which the caller frees: the unit's SYSEX SEND and its four selections, and the user's
+   DigiPRO waveforms (its DIGIPRO MGR's SEND ALL). count: how many kits, patterns, songs, slots and waveforms went. NULL:
+   no memory for it. */
+enum { XE_ALL, XE_KIT, XE_PAT_KIT, XE_SONGS, XE_WAVES };
+uint8_t *mx_ui_sysex_export(const clap_plugin_t *p, int what, size_t *size, int count[5]);
 int mx_ui_kit(const clap_plugin_t *p);                              /* the kit being played, 0-127 */
 bool mx_ui_kit_load(const clap_plugin_t *p, int n);                 /* kit n of the memory is played, as KIT > LOAD; false: no such number */
 bool mx_ui_kit_save(const clap_plugin_t *p, int n);                 /* the kit being played is saved as kit n under the name it has */
@@ -83,11 +86,13 @@ typedef struct {
       (the tempo 0x700000, the kit being played 0x700028, the kit memory 0x70059c, the patterns 0x716ae4). Each byte 0-255,
       or -1 where there is nothing of the plug-in's. For the lab's comparison with the unit. */
    void (*memory)(const clap_plugin_t *p, uint32_t address, uint32_t n, int16_t *out);
-   void (*sysex)(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[6]);   /* mx_ui_sysex_import */
+   void (*sysex)(const clap_plugin_t *p, const uint8_t *bytes, size_t n, int taken[7]);   /* mx_ui_sysex_import */
    void (*touch)(const clap_plugin_t *p, bool held);                                      /* mx_ui_touch */
    void (*knob_click)(const clap_plugin_t *p, int knob);                                  /* mx_ui_knob_click */
    void (*as_unit)(const clap_plugin_t *p);   /* start as the unit's EMPTY RESET leaves it (120.5 BPM, LEVEL 90), not the plug-in's 120.0 and 127; before anything runs */
-   uint8_t *(*sysex_out)(const clap_plugin_t *p, int what, size_t *size, int count[4]);   /* mx_ui_sysex_export */
+   uint8_t *(*sysex_out)(const clap_plugin_t *p, int what, size_t *size, int count[5]);   /* mx_ui_sysex_export */
+   int (*waves)(const clap_plugin_t *p);                                                  /* mx_ui_waves */
+   void (*waves_erase)(const clap_plugin_t *p);                                           /* mx_ui_waves_erase */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

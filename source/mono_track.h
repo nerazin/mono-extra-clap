@@ -105,6 +105,7 @@ typedef struct {
    int32_t mono[MT_FRAMES];     /* the last block's (L + R) / 2, the kernel's 6xMONO buffer */
    int32_t yad[3];              /* Y:$ad..$af as another track's RINGMOD or FLANGER left them (zeros on a track alone) */
    int32_t fade;                /* Y:$4ff, the kernel's MULTI ENV: full on a track alone */
+   const uint8_t *const *waves; /* the user's DigiPRO waveforms for DDRW and DENS (dp_bank_at), or NULL; kept across mt_reset */
 } MonoTrack;
 
 static int32_t mt_fdecay[129];  /* the filter envelope's fall per block (Y:$141a00) */
@@ -134,7 +135,9 @@ static void mt_dpro_init(MonoTrack *t) {
 
 /* A machine just assigned, its note at `word`. */
 static void mt_reset(MonoTrack *t, int machine, int32_t word) {
+   const uint8_t *const *waves = t->waves;
    memset(t, 0, sizeof *t);
+   t->waves = waves;
    t->machine = machine;
    mono_core_reset(&t->filter);
    md_reset(&t->delay);
@@ -356,8 +359,8 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
    case MT_SID: if (trig) sid_trig(&t->sid, syn); sid_block(&t->sid, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;
    case MT_WAVE: if (trig) dw_trig(&t->wave, syn); dw_block(&t->wave, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;
    case MT_BBOX: if (trig) db_trig(&t->bbox, syn, w[W_PITCH]); db_block(&t->bbox, syn, w[W_PMOD], x[0]); break;   /* its own pitch: the note at the trig, and word 30 */
-   case MT_DDRW: if (t->init) { dd_init(&t->ddrw, syn); t->init = 0; } dd_block(&t->ddrw, syn, ms_freq(pitch), w[W_TICK], x[0]); break;
-   default: de_block(&t->dens, syn, ms_freq(pitch), x[0]); break;
+   case MT_DDRW: if (t->init) { dd_init(&t->ddrw, syn); t->init = 0; } t->ddrw.user = t->waves; dd_block(&t->ddrw, syn, ms_freq(pitch), w[W_TICK], x[0]); break;
+   default: t->dens.user = t->waves; de_block(&t->dens, syn, ms_freq(pitch), x[0]); break;
    }
    else if (m >= MT_STAT) mf_block(&t->fm, syn, pitch, trig, x[0]);
    else if (m >= MT_SAW) ms_block(&t->sw, syn, pitch, trig, x[0]);

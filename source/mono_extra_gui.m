@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_11_0
+#define PanelView MonoExtraPanelView_0_12_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -1467,14 +1467,20 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:@"Import SysEx…" action:@selector(importSysex:) keyEquivalent:@""].target = self;
    {  /* the unit's SYSEX SEND, into a file: its four selections */
-      static NSString *const pick[4] = {@"All…", @"The Kit Being Played…", @"The Pattern Playing and Its Kit…", @"The Songs, Their Patterns and Kits…"};
+      static NSString *const pick[5] = {@"All…", @"The Kit Being Played…", @"The Pattern Playing and Its Kit…", @"The Songs, Their Patterns and Kits…", @"The User Waveforms…"};
+      const int waves = mx_ui_waves(_p);
       NSMenu *sub = [NSMenu new];
-      for (int k = 0; k < 4; ++k) {
+      sub.autoenablesItems = NO;
+      for (int k = 0; k < 5; ++k) {
          NSMenuItem *e = [sub addItemWithTitle:pick[k] action:@selector(exportSysex:) keyEquivalent:@""];
          e.target = self;
          e.tag = k;
+         if (k == 4) e.enabled = waves > 0;
       }
       [menu addItemWithTitle:@"Export SysEx" action:nil keyEquivalent:@""].submenu = sub;
+      NSMenuItem *erase = [menu addItemWithTitle:waves ? [NSString stringWithFormat:@"Erase User Waveforms (%d)", waves] : @"Erase User Waveforms" action:@selector(eraseWaves:) keyEquivalent:@""];
+      erase.target = self;
+      erase.enabled = waves > 0;
    }
    [menu addItem:NSMenuItem.separatorItem];
    [menu addItemWithTitle:[NSString stringWithFormat:@"Load Kit… (playing kit %d)", mx_ui_kit(_p) + 1] action:@selector(askKit:) keyEquivalent:@""].target = self;
@@ -1519,14 +1525,15 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 /* A file of the unit's SysEx dumps into its memory; what was taken, in words. */
 - (NSString *)importSysexData:(NSData *)d {
    static NSString *const what[4] = {@"kit", @"pattern", @"song", @"global slot"};
-   int n[6] = {0};
+   int n[7] = {0};
    if (d.length) mx_ui_sysex_import(_p, d.bytes, d.length, n);
    NSMutableArray<NSString *> *parts = [NSMutableArray new];
    for (int k = 0; k < 4; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], what[k], n[k] == 1 ? "" : "s"]];
+   if (n[6]) [parts addObject:[NSString stringWithFormat:@"%d DigiPRO waveform%s", n[6], n[6] == 1 ? "" : "s"]];
    NSMutableString *s = [NSMutableString stringWithString:parts.count ? [NSString stringWithFormat:@"Taken into the memory: %@.", [parts componentsJoinedByString:@", "]]
-                                                                     : @"No kit, pattern, song or global slot of a Monomachine was taken from this file."];
+                                                                     : @"No kit, pattern, song, global slot or waveform of a Monomachine was taken from this file."];
    if (n[4]) [s appendFormat:@"\n%d dump%s refused: damaged, or of a version the unit does not take either.", n[4], n[4] == 1 ? " was" : "s were"];
-   if (n[5]) [s appendFormat:@"\n%d other message%s of the unit's (DigiPRO waveforms and the like) %s not read.", n[5], n[5] == 1 ? "" : "s", n[5] == 1 ? "is" : "are"];
+   if (n[5]) [s appendFormat:@"\n%d other message%s of the unit's %s not read.", n[5], n[5] == 1 ? "" : "s", n[5] == 1 ? "is" : "are"];
    return s;
 }
 - (void)importSysex:(NSMenuItem *)m {
@@ -1545,16 +1552,27 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 }
 /* The memory as a file of the unit's SysEx dumps (what: XE_..); what went, in words, or nil if it could not be written. */
 - (NSString *)exportSysex:(int)what to:(NSURL *)url {
-   static NSString *const name[4] = {@"kit", @"pattern", @"song", @"global slot"};
-   int n[4] = {0};
+   static NSString *const name[5] = {@"kit", @"pattern", @"song", @"global slot", @"DigiPRO waveform"};
+   int n[5] = {0};
    size_t size = 0;
    uint8_t *bytes = mx_ui_sysex_export(_p, what, &size, n);
    if (!bytes) return nil;
    const BOOL ok = [[NSData dataWithBytesNoCopy:bytes length:size freeWhenDone:YES] writeToURL:url atomically:YES];
    if (!ok) return nil;
    NSMutableArray<NSString *> *parts = [NSMutableArray new];
-   for (int k = 0; k < 4; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], name[k], n[k] == 1 ? "" : "s"]];
+   for (int k = 0; k < 5; ++k) if (n[k]) [parts addObject:[NSString stringWithFormat:@"%d %@%s", n[k], name[k], n[k] == 1 ? "" : "s"]];
+   if (what == XE_WAVES) return [NSString stringWithFormat:@"Written: %@.", [parts componentsJoinedByString:@", "]];
    return [NSString stringWithFormat:@"Written: %@.\nA kit and a song go as they were last saved; the kit being played was saved at its place first. The song being edited is not in the file unless it was saved (SONG, SAVE).", [parts componentsJoinedByString:@", "]];
+}
+- (void)eraseWaves:(NSMenuItem *)m {   /* the unit's ERASE ALL: the factory's waveforms again, after a question */
+   (void)m;
+   NSAlert *a = [NSAlert new];
+   a.messageText = @"Erase User Waveforms";
+   a.informativeText = @"Every DigiPRO waveform that was imported goes, and the factory's play in their places.";
+   [a addButtonWithTitle:@"Erase"];
+   [a addButtonWithTitle:@"Cancel"];
+   PanelView *me = self;
+   if ([a runModal] == NSAlertFirstButtonReturn && me.superview) mx_ui_waves_erase(_p);
 }
 - (void)exportSysex:(NSMenuItem *)m {
    NSSavePanel *panel = [NSSavePanel savePanel];
