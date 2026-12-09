@@ -181,37 +181,37 @@ static inline int32_t dp_bank_at(uint32_t addr) {   /* Y:addr */
    const uint8_t *p = dp_bank + 3 * i;
    return dp_sx((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]);
 }
-/* The interpolator's table (P:$421 reads it at Y:$334..$433 and X:$394, X:$3f4): for each of five taps and 32 phases
- * the tap's weight and half the step to the next phase's. The firmware's is one symmetric lowpass kernel, 2.5 samples a
- * side; it is not copied here. What it was designed as can be read from it: a sinc of cutoff 0.22 under a Kaiser window
- * a little longer than five samples, scaled so that the four taps at fraction 0 sum to one. The cutoff is plain in it;
- * the window's length and beta are fitted (least rms). The firmware's kernel departs from that design by 217 LSB rms of
- * its 4,940,365 at the middle (650 at most, 1300 at its two end taps), in a pattern no rule was found for, so DDRW and
- * DENS are not bit-exact here: with this table their tracks come out 89 to 95 dB below the signal away from what the
- * firmware's table gives, and 66 to 77 dB with DIST and the filter's resonance driven hard. */
-#define DP_FIR_CUTOFF 0.22              /* cycles a sample */
-#define DP_FIR_HALF (81.75 / 32)        /* the Kaiser window's half length, samples */
-#define DP_FIR_BETA 9.6145
+/* The interpolator's kernel (P:$421 reads it at Y:$334..$433 and X:$394, X:$3f4): what one input sample adds to the
+ * output d samples away, at d = -2.5 + m / 32 for m = 0..80, x 2^23; it is the same on the other side. A lowpass of
+ * five taps and 32 phases, near a sinc of cutoff 0.22 under a Kaiser window (beta 9.6, 2.55 samples a side), which it
+ * departs from by up to 650 LSB (1300 at its end taps) in a pattern no rule was found for. So these 81 words are copied
+ * from the firmware, with the user's OK (2026-12-09; from 0.2.0 until then that formula stood here and DDRW and DENS
+ * were not bit-exact). The DSP's table has each tap twice: its value at a phase and half the step to the next phase,
+ * which was rounded from the kernel before its own rounding: dp_step says where that came out a half higher. */
+static const int32_t dp_kern[81] = {
+         0,   -1922,    -600,    -877,    -822,    -776,    -562,    -192,
+       417,    1303,    2552,    4218,    6413,    9198,   12716,   17037,
+     22336,   28688,   36308,   45270,   55830,   68058,   82253,   98472,
+    117062,  138054,  161851,  188436,  218284,  251309,  288037,  328785,
+    372955,  421844,  473365,  531010,  592358,  658846,  729699,  805650,
+    886196,  971828, 1062106, 1157380, 1257199, 1361811, 1470718, 1584085,
+   1701344, 1822592, 1947174, 2075135, 2205721, 2338945, 2473936, 2610708,
+   2748248, 2886620, 3024629, 3162468, 3298664, 3433715, 3565591, 3695137,
+   3821349, 3943274, 4061278, 4172460, 4279060, 4378574, 4471887, 4557404,
+   4635601, 4705265, 4766738, 4819040, 4862490, 4896288, 4920789, 4935337,
+   4940365,
+};
+static const uint32_t dp_step[5] = {0x11490240, 0x20152028, 0x85040240, 0x02204063, 0x14204804};
 static int32_t dp_fir[10][32];   /* rows as the code reads them: Y:$334 + $20 x 0..7, then X:$394 and X:$3f4 */
-static double dp_i0(double x) {   /* the modified Bessel function of order 0, by its series */
-   const double q = x * x / 4;
-   double t = 1, s = 1;
-   for (int k = 1; k < 80 && t > s * 1e-18; ++k) { t *= q / ((double)k * k); s += t; }
-   return s;
-}
+static int32_t dp_kern_at(int n) { n = n < 0 ? -n : n; return n > 80 ? 0 : dp_kern[80 - n]; }   /* at d = n / 32 */
 static void dp_fir_make(void) {
    static const int8_t base[5] = {1, 8, 4, 6, 7}, step[5] = {0, 2, 3, 5, 9};   /* each tap's two rows */
-   double h[161];   /* the kernel at d = (m - 80) / 32 samples */
-   for (int m = 0; m <= 160; ++m) {
-      const double d = (m - 80) / 32.0, u = d / DP_FIR_HALF, x = 3.14159265358979323846 * 2 * DP_FIR_CUTOFF * d;
-      h[m] = m == 0 || m == 160 ? 0 : (m == 80 ? 1 : sin(x) / x) * dp_i0(DP_FIR_BETA * sqrt(1 - u * u));   /* five taps: none at the very ends */
-   }
-   const double one = 8388608.0 / (h[32] + h[64] + h[96] + h[128]);
    for (int k = 0; k < 5; ++k)
-      for (int j = 0; j < 32; ++j) {   /* the position's fraction j / 32: tap k is k - 1.5 - j / 32 away; the code's phase is turned by a half */
-         const int m = 32 * k + 32 - j, p = (j + 16) & 31;
-         dp_fir[base[k]][p] = (int32_t)-floor(one * h[m] + 0.5);
-         dp_fir[step[k]][p] = (int32_t)floor(one * (h[m] - h[m - 1]) / 2 + 0.5);
+      for (int j = 0; j < 32; ++j) {   /* the position's fraction j / 32: tap k is k - 1.5 - j / 32 away */
+         const int n = 32 * k - 48 - j, p = (j + 16) & 31;
+         const int32_t b = -dp_kern_at(n), by = -dp_kern_at(n - 1) - b + (int32_t)(dp_step[k] >> j & 1);
+         dp_fir[base[k]][p] = b;
+         dp_fir[step[k]][p] = by >= 0 ? by / 2 : -((1 - by) / 2);   /* halved, down */
       }
 }
 static int32_t dp_ratio[3][129];   /* DENS's intervals X:$101afb; DDRW's detune down X:$101bfb and up X:$101cfb */

@@ -102,7 +102,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.9.2"
+#define MT_VERSION "0.9.3"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -2276,7 +2276,7 @@ static const clap_plugin_gui_t gui_ext = {
 /* ---- factory and entry ----------------------------------------------------- */
 
 #ifdef MT_CHECK
-/* The lab's harnesses put the firmware's own interpolator table here, to compare the rest of DDRW and DENS bit for bit. */
+/* The lab's harnesses can put another interpolator table here (the firmware's dump, while the core's was a formula's; a planted one). */
 void mt_check_fir(const int32_t t[10][32]) { mt_tables(); memcpy(dp_fir, t, sizeof dp_fir); }
 #endif
 static uint32_t factory_count(const clap_plugin_factory_t *f) { (void)f; return MT_MACHINES + 1; }

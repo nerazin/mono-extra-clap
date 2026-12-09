@@ -157,11 +157,10 @@ static uint32_t note_hash(void) {
 
 static const uint32_t expect_track[MT_MACHINES] = {0xa26f567au, 0x8180bae7u, 0xb5c3f419u, 0xcafa0803u, 0x4ce5591du, 0xb9032731u, 0x6fc356dau, 0x99005988u,
    0x7ffe5b3bu, 0xb27d9859u, 0xd5df00b7u, 0x269ef810u, 0x3013359au, 0xe2667fceu, 0x88c4c553u, 0x4278f15eu,
-   0xfa80274au, 0xc99a9c14u, 0x4d41862cu, 0xa93000dbu, 0xb64eafcbu};   /* SID, WAVE, BBOX from the firmware (lab/dpro/golden.cpp). DDRW and DENS are not
-   * the firmware's: their interpolator's table is a formula's here, and these two are the core's own output, kept against a change. With the
-   * firmware's table in its place the firmware gives 0x4b75ab11 and 0x4c6452e1, and so does this code in the lab. */
-#define EXPECT_DPRO 0x3c9b8106u   /* the copied and generated tables of SID and the DigiPRO machines; lab/dpro/tabs.c compares them with the firmware's
-                                   * (all the same but the interpolator's, which is a formula's and near the firmware's) */
+   0xfa80274au, 0xc99a9c14u, 0x4d41862cu, 0x4b75ab11u, 0x4c6452e1u};   /* SID and the DigiPRO machines from the firmware (lab/dpro/golden.cpp). Until 0.9.3 DDRW's and DENS's
+   * were the core's own (0xa93000db, 0xb64eafcb): their interpolator's table was a formula's then. */
+#define EXPECT_DPRO 0x4746c93bu   /* the copied and generated tables of SID and the DigiPRO machines; lab/dpro/tabs.c compares them with the firmware's
+                                   * (all the same) */
 #define EXPECT_TABLE 0x00e321fau
 #define EXPECT_HOST 0xe67ee683u
 #define EXPECT_HOST_ASSIGN 0xa3b94baau
@@ -1419,6 +1418,6 @@ int main(void) {
    efx_syn();
    more_values();
    bad |= units_bad;
-   puts(bad ? "FAILED" : "PASS: tables, main CPU and nineteen tracks match the firmware's hashes and DDRW and DENS their own; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
+   puts(bad ? "FAILED" : "PASS: tables, main CPU and twenty-one tracks match the firmware's hashes; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
    return bad;
 }

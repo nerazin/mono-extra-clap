@@ -26,21 +26,22 @@ the unit:
 - DPRO WAVE's waveform memory and BBOX's 24 drum samples (71,520 words,
   `source/cores/mono_dpro_rom.h`);
 - the factory Digibank, the 64 waveforms DDRW and DENS play (131,072 words,
-  `source/cores/mono_dpro_bank.h`).
-
-One table is a formula's and not the firmware's: the interpolator DDRW and
-DENS read their waves through (five taps, 32 phases). The firmware's is a sinc
-of cutoff 0.22 under a Kaiser window, cut to five samples, with a remainder of
-some hundred parts in five million that no rule was found for. Here it is
-that design alone, its window's length and beta fitted to the firmware's
-table. So **DDRW and DENS are not bit-exact**; see Accuracy for how far they
-are.
+  `source/cores/mono_dpro_bank.h`);
+- the interpolator DDRW and DENS read their waves through (five taps, 32
+  phases; 81 words, one half of its symmetric kernel, and five words that say
+  how its steps were rounded: `dp_kern`, `dp_step` in
+  `source/cores/mono_dpro.h`). It is near a sinc of cutoff 0.22 under a Kaiser
+  window, with a remainder of some hundred parts in five million that no rule
+  was found for. From 0.2.0 to 0.9.2 that design alone stood here, and DDRW
+  and DENS were not bit-exact (89 to 95 dB below the signal away from the
+  unit at ordinary settings, 66 to 77 dB with DIST and resonance driven
+  hard). Since 0.9.3 they are.
 
 The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.9.2. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.9.3. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -70,7 +71,9 @@ and the meters quicker. 0.9.0 writes on each TRIG key what it stands for:
 the step's trigs, locks, notes, slide and swing, the step playing, and in the
 windows the arpeggiator's steps, the tracks, the patterns or the lengths.
 0.9.1 makes the TRIG keys round, with the trigs and locks on a ring round
-each. Read
+each. 0.9.3 makes DDRW and DENS bit-exact: their interpolator's table is
+the firmware's now, not a formula's, so a project with those two machines
+sounds minutely different from before. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -324,9 +327,6 @@ Left out on purpose:
 
 Different by design:
 
-- DDRW's and DENS's interpolator table is a formula's, not the firmware's;
-  the two machines are not bit-exact (see Accuracy).
-
 - A new instance starts at 120.0 BPM with every track at LEVEL 127, and a new
   kit (an empty place of the kit memory loaded) has its tracks at 127; the
   unit's EMPTY RESET leaves 120.5 and 90. The key scripts start as the unit
@@ -389,11 +389,11 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | What | How much |
 |---|---|
 | The plug-in's six tracks against both kernels, every block word | 360,000 blocks, 6 seeds |
-| A single track's audio, each of the 21 machines (DDRW and DENS with the firmware's table) | 15,000 blocks each; SID and the DigiPRO machines 95,000 each |
+| A single track's audio, each of the 21 machines | 15,000 blocks each; SID and the DigiPRO machines 95,000 each; DDRW and DENS as they are since 0.9.3 160,000 each |
 | SID, WAVE and BBOX alone: every output sample and every word of their memory | 600,000 blocks |
 | Their whole tracks (filter, AMP, SRR, delay), any block words | 300,000 blocks |
-| DDRW and DENS the same ways, **with the firmware's interpolator table put in place of the formula's** (in the lab; that table is not in this repository) | 400,000 blocks alone, 200,000 as whole tracks |
-| The six tracks with those machines among them, SID and WAVE following the track before; DDRW and DENS with the firmware's table | 276,000 blocks, 9 seeds |
+| DDRW and DENS the same ways | 400,000 blocks alone, 200,000 as whole tracks, on 0.9.3 as it is (and as many before it, with the firmware's interpolator table put in place of the formula's) |
+| The six tracks with those machines among them, SID and WAVE following the track before | 276,000 blocks, 9 seeds (DDRW and DENS then with the firmware's table put in); 240,000 blocks, 6 seeds on 0.9.3 as it is |
 | The note handler (0x24c3fa) | 30,000 events |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
@@ -403,23 +403,8 @@ The other DSP cores, the six-track mix and the main-CPU host model are Mono
 Super's files (the track and the mix changed only to take the new machines),
 whose own checks (kernel level, LFOs, slew, swing, slide) were not run again.
 
-**DDRW and DENS as they are here**, with the formula's table, against the
-firmware. The formula's weights are within 650 LSB of the firmware's (1,300 at
-the kernel's two end taps; the largest weight is 4,940,365), 217 rms. What
-that does to the sound, as the difference's level below the signal:
-
-| Where | DDRW | DENS |
-|---|---|---|
-| The machine's own output, random settings | 93 dB | 92 dB |
-| The whole track at a kit's defaults, and with other waves, detune, intervals and chorus | 93 to 95 dB | 89 to 92 dB |
-| The whole track with DIST, resonance and a long echo turned up | 77 dB | 69 dB |
-| The plug-in's single track, every knob moving at random | 67 to 79 dB | 66 to 77 dB |
-| The whole track with every block word at random, the extremes included | 69 to 90 dB | 58 to 72 dB |
-
-The clipper and a resonating filter enlarge a small difference, which is why
-the last three rows are lower. Everything else in the two machines (the levels'
-choice, the wave fades, the clipper of BR, the half-band filter, DENS's
-chorus) is the code that was bit-exact with the firmware's table.
+The interpolator's table as the plug-in builds it at start-up was compared
+with the firmware's word by word: all 320 the same.
 
 About the new machines, not verified:
 
