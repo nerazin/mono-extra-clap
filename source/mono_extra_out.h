@@ -38,8 +38,22 @@ static bool mx_out_note(Super *u, int channel, int key, int vel, int src) {
 }
 /* A MIDI clock of the unit's own (its timer, 0x23ae4e). */
 static void ms_arp_tick(Super *u);   /* in mono_extra_mseq.h */
+/* The arpeggiators' notes that go out (CONTROL OUT1's ARP at OUT or INT+OUT), as the handler listed them. */
+static void mx_arp_out(Super *u) {
+   MonoSixHost *c = &u->cpu;
+   if (u->extra) for (int i = 0; i < c->midi_n; ++i) mx_out(u, 3, 0x90 | ((c->base + c->midi[i].track) & 15), c->midi[i].key & 127, c->midi[i].vel);
+   c->midi_n = 0;
+}
 static void mx_out_tick(Super *u) {
    Extra *x = u->extra;
+   if (x) {   /* CONTROL OUT1 for the arpeggiators' clock */
+      const int arp = atomic_load_explicit(&x->out_arp, memory_order_relaxed), seq = atomic_load_explicit(&x->out_seq, memory_order_relaxed);
+      u->cpu.arp_int = arp != 1;
+      u->cpu.arp_out = arp != 0;
+      u->cpu.seq_int = seq != 1;
+      u->cpu.seq_out = seq != 0;
+      u->cpu.span = atomic_load_explicit(&x->span, memory_order_relaxed);
+   }
    if (x && !x->follow && atomic_load_explicit(&x->out_clock, memory_order_relaxed)) mx_out(u, 1, 0xf8, 0, 0);
    ms_arp_tick(u);   /* the MIDI tracks' arpeggiators count the same clocks */
 }

@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.10.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.10.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -77,7 +77,11 @@ sounds minutely different from before. 0.10.0 adds four things of the unit's:
 GND GND, the machine that makes no sound; the joystick's tabs in KIT >
 ASSIGN (JOY RL, JOY U, JOY D, with MIRR); TRACK PAGE COPY of a MIDI track;
 and a click on a knob with a trig held locks it at the kit's value where it
-had no lock. Read
+had no lock. 0.10.1 mends the arpeggiator in POLY, where a key went past it
+and sounded as one held note: it takes the keys and plays into the voices
+now, as on the unit. With it, the arpeggiators' notes go to MIDI out when
+CONTROL OUT1's ARP says so (they never did), and a track's sequencer is
+silent while a key is held on that track, as the unit's is. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -288,6 +292,12 @@ their dials and in the host; the unit's pictures for them are not drawn.
   the parameters' controllers and NRPN as the manual's appendix B lists them;
   pitch bend and controllers 1 and 2 as the joystick; controller 3 as a
   track's mute; program change as a pattern.
+- **Keys over a sequence.** While a key from outside is held on a track
+  (MIDI, a TRIG key), that track's sequencer plays no notes and sets no trigs,
+  as on the unit; its locks still apply. Not in POLY, where keys and the
+  sequence share the voices.
+- **The arpeggiator in POLY** takes the keys and the sequencer's notes on its
+  track's channel as ever; the poly track's own plays into the six voices.
 - **MIDI out.** A MIDI output port carries the MIDI tracks, and by CONTROL
   OUT1 and OUT2 the sequencer's, arpeggiators' and TRIG keys' notes, start,
   continue, stop, the clock, a pattern's program change, and a knob turned as
@@ -368,6 +378,13 @@ Not built or simplified:
 - **An LFO's MIDI page** (an LFO moving PB or a CC of a MIDI track).
 - **A lock on a list knob** is taken to turn as the knob does (four clicks
   an entry); that was not compared.
+- **The sequencer's pitch, trigs and release alone** (a step with not all
+  three trigs, a NOTE OFF with nothing held) do not go to MIDI out; the unit
+  sends them as NRPNs. The same for an arpeggiator with a trig switch off.
+- **UP and DOWN on a held trig** move its note at the first press; on the
+  unit the first press moved nothing in one comparison. Not looked into.
+- **At STOP** the last note's note-off goes out after the stop message; the
+  unit sends it before.
 - **A knob the track's machine does not use** (GND SIN's first seven of SYN,
   say) takes no lock; the unit makes one for it, which does nothing but
   count among the pattern's 62.
@@ -413,6 +430,7 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | GND GND's whole track: from power-on, and assigned over SIN, NOIS, SAW, PULS, ENS and the three FM+ machines while they sound, the filter's and the delay's tails ringing out under it | 580,000 blocks, 28 runs |
 | GND GND in the plug-in's code: a single track; among the six tracks; and assigned over any machine while the six play (464 times) | 40,000 blocks; 90,000; 180,000 |
 | The note handler (0x24c3fa) | 30,000 events |
+| The note handler in POLY, on each of the six tracks as the poly track: what goes to the voice allocator (note, velocity, source) and the arpeggiators' whole state, with keys, the sequencer's notes, MULTI TRIG, AUTO TRACK and the arpeggiators' clock at random (0.10.1) | 315,000 events, 0 differ; 3 planted mistakes caught |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
 | Pattern dump, receive and clear | 300 patterns |
@@ -510,6 +528,8 @@ MIDI track's value shows none.
 | MULTI MAP, at once and timed | same |
 | MIDI out: TRIG keys, knob controllers, start, continue, stop | same messages |
 | MIDI tracks: grid editing, locks, playback, slide, transposes, swing, one arpeggiator case | same memory and messages |
+| An arpeggiator's notes to MIDI out while the sequencer runs: a chord and single keys, and the sequencer's notes fed to it with a key played over them; each in POLY and not | same messages, window by window (0.10.1) |
+| A key held over a playing sequence: the sequencer's notes stop, the note it held is let go | same messages (0.10.1), but for the release NRPN and the order at STOP listed above |
 
 "Same" leaves out the stale bytes listed above, samples taken exactly on a
 step's boundary, and LED flashes, whose phase could not be compared.

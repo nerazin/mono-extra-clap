@@ -1100,6 +1100,23 @@ int main(int argc, char **argv) {
       render(p, 0, -1, 0);
       render(p, 0, -1, 0);
       CHECK(rms(0) < 1e-6, "KEY: the keys gone, it stops: %g", rms(0));
+      {  /* 0.10.1: in POLY the arpeggiator takes the keys as ever and plays into the voices (before, the key went past it and sounded as one held note) */
+         set(p, OWN + POLY, 1);
+         set(p, OWN + ARP + 4, 1);   /* two octaves: one key is two notes in turn, each on the next voice */
+         render(p, 0, -1, 0);
+         note_now(p, 0, 60, 1);
+         render(p, 0, -1, 0);
+         int voices = 0;
+         for (int b = loud(); b; b >>= 1) voices += b & 1;
+         CHECK(voices >= 2, "POLY, KEY, two octaves, one key held: its two notes play on voices in turn: outputs %x", loud());
+         note_off(p, 0, 60);
+         render(p, 0, -1, 0);
+         render(p, 0, -1, 0);
+         CHECK(loud() == 0, "POLY: the key gone, the arpeggiator stops: outputs %x", loud());
+         set(p, OWN + ARP + 4, 0);
+         set(p, OWN + POLY, 0);
+         render(p, 0, -1, 0);
+      }
       set(p, OWN + ARP + 0, 2);   /* SID */
       note_now(p, 0, 60, 1); note_now(p, 0, 64, 1); note_now(p, 0, 67, 1);
       render(p, 0, -1, 0);

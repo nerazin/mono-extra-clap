@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.10.0"
+#define MT_VERSION "0.10.1"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -625,6 +625,7 @@ static void voice_release(Voice *v) {
 static int su_voice_on(void *super, const Plugin *s, const Voice *v, int *key);   /* in Mono Super: the unit's own list of a track's held notes */
 static int su_voice_off(void *super, const Plugin *s, const Voice *v, int key, int *back);
 static bool su_muted(void *super, const Plugin *s);
+static bool su_keys_held(void *super, const Plugin *s);
 /* Mono Extra's song (mono_extra_song.h): found by the host's place; moved on at a pattern's end; its row's steps. */
 static void mx_song_place(void *super, const Plugin *s, int64_t c);
 static bool mx_song_end(void *super, const Plugin *s, int64_t c);
@@ -855,8 +856,15 @@ static void seq_step(Plugin *s, int step) {
       for (int i = 0; i < s->seq_nheld; ++i) midi[s->seq_held[i]] = 0;
    }
    MtMsg msg[4 * MT_HELD];
-   const int n = mt_step_msgs(bits, atomic_load_explicit(&q->pitch[step], memory_order_relaxed), chord, s->poly, midi, s->seq_held, &s->seq_nheld, msg);
-   for (int i = 0; i < n; ++i) seq_msg(s, msg[i]);
+   const int pitch = atomic_load_explicit(&q->pitch[step], memory_order_relaxed);
+   const int n = mt_step_msgs(bits, pitch, chord, s->poly, midi, s->seq_held, &s->seq_nheld, msg);
+   if (s->super && su_keys_held(s->super, s)) {
+      /* While a key from outside is held on the track, the clock routine sends none of the step's messages (0x23901e reads
+         0x2c02aa): the keys have the track. A step with a note or a NOTE OFF still empties the list of what the sequencer
+         holds, with no note-offs. */
+      if ((pitch != 0xff && (bits & 7) == 7) || (bits & MT_TRIG_OFF)) s->seq_nheld = 0;
+   } else
+      for (int i = 0; i < n; ++i) seq_msg(s, msg[i]);
    s->seq_step = step;
    atomic_store_explicit(&s->ui.step, step, memory_order_relaxed);
 }

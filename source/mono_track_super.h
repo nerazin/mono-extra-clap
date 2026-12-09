@@ -1019,6 +1019,7 @@ static void su_plug_reset(const clap_plugin_t *p) { su_reset(p->plugin_data); }
 
 /* A note through the unit's handler, then what it makes of it to the tracks: a note from outside as a host's note to a
  * track alone (the editor learns it), one passed on by TRIG POS with the track's MIDI TRIGS, the sequencer's with all three. */
+static void mx_arp_out(Super *u);   /* in mono_extra_out.h */
 static void su_deliver(Super *u, const M6Msg *m, int n) {
    if (n > M6_OUT) n = M6_OUT;
    for (int i = 0; i < n; ++i) {
@@ -1039,6 +1040,7 @@ static void su_deliver(Super *u, const M6Msg *m, int n) {
       else note_off(s, m[i].raw);
    }
    u->msg = NULL;
+   mx_arp_out(u);   /* Mono Extra: what the arpeggiators sent to MIDI out meanwhile */
 }
 static bool mx_note_in(Super *u, int channel, int key, int vel, int src);   /* in mono_extra_rec.h */
 static void su_note(Super *u, int channel, int key, int vel, int src) {
@@ -1058,10 +1060,12 @@ static int su_list(const Plugin *s, const Voice *v) { return s->poly ? (int)(v -
 static int su_voice_on(void *super, const Plugin *s, const Voice *v, int *key) {
    Super *u = super;
    if (u->msg && u->msg->r != M6_LATER) { *key = u->msg->key; return u->msg->r; }
-   const int note = m6_moved(&u->cpu, su_list(s, v), *key);   /* POLY: each voice transposes, as the allocator's replay does */
+   const int list = su_list(s, v), note = m6_moved(&u->cpu, list, *key);   /* POLY: each voice transposes, as the allocator's replay does */
    if (note < 0) return 0;
+   /* and takes the played sequence's transpose (word 34) with the sequencer's note, or an arpeggiator's that the sequencer fed; any other ends it */
+   if (u->msg) u->cpu.trn[list] = u->msg->src == M6_SRC_SEQ || (u->msg->src == M6_SRC_ARP && u->cpu.arp_seq) ? u->cpu.seq_tr[list] * 2048 / 12 : 0;
    *key = note;
-   return m6_voice_on(&u->cpu, su_list(s, v), note);
+   return m6_voice_on(&u->cpu, list, note);
 }
 static int su_voice_off(void *super, const Plugin *s, const Voice *v, int key, int *back) {
    Super *u = super;
@@ -1095,6 +1099,8 @@ static void su_page_filled(void *super, const Plugin *s, int src, int dst) {
 }
 static int su_seq_pitch(void *super, const Plugin *s, int note) { return m6_moved(&((Super *)super)->cpu, s->base / SU_STRIDE, note); }
 static bool mx_song_muted(const Super *u, int t);   /* Mono Extra: a song row's mutes (mono_extra_song.h) */
+/* Keys from outside are down on the track (0x2c02aa): its sequencer's notes and trigs wait (seq_step). */
+static bool su_keys_held(void *super, const Plugin *s) { return ((Super *)super)->cpu.keys[s->base / SU_STRIDE] != 0; }
 static bool su_muted(void *super, const Plugin *s) { return ((Super *)super)->cpu.mute[s->base / SU_STRIDE] != 0 || mx_song_muted(super, s->base / SU_STRIDE); }
 
 /* A parameter event goes to its track with the track's own id; a note where the unit's handler sends it. */

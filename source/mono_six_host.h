@@ -17,7 +17,9 @@
  * 0x243122, 0x2431aa).
  * In POLY the poly track's notes pass through to its voice allocator.
  * TRANSPOSE is here too: what moves each track's notes, and its scales.
- * The arpeggiators are here too (but not in POLY, and not the MIDI tracks').
+ * The arpeggiators are here too (not the MIDI tracks'). In POLY they take
+ * the keys and the sequencer's notes as ever, and the poly track's own plays
+ * into the voice allocator.
  * Not here yet: recording, the MIDI tracks, the song's transposes, MULTI MAP
  * and the SEQ modes of MULTI TRIG.
  * C99. SPDX-License-Identifier: GPL-3.0-only */
@@ -67,6 +69,13 @@ typedef struct {
    int mode, split_key, split_track;
    int shown;               /* the track selected (0x224800) */
    int poly, poly_track;    /* POLY (0x2bff12, 0x2bff16): the poly track's notes go to its own voices, the others' nowhere */
+   int arp_seq;             /* POLY (0x29bd00): the last note into an arpeggiator came from the sequencer, not from a key */
+   /* CONTROL OUT1 as the arpeggiators' clock reads it: its notes to the track (0x2c02f6), to MIDI out (0x2c02fa) for the
+      tracks that have a channel (0x2c02c6), and the sequencer's to the track (0x2c02ee), which gates the note-off when an
+      arpeggiator's list is empty or its settings are taken. What goes out waits in midi[] for the wrapper. */
+   int arp_int, arp_out, seq_int, seq_out, span;   /* seq_out: 0x2c02f2, the sequencer's notes to MIDI out */
+   struct { uint8_t track, key, vel; } midi[32];
+   int midi_n;
    int mute[M6_TRACKS];     /* 0x2bfeaa: 0 open, 2 just muted, 1 muted and MULTI TRIG's note-offs have emptied its list */
    /* TRIG POS */
    int8_t pos[M6_TRACKS];             /* the kit's bytes (0x7002d5): the track a track's notes go on to, -1 none */
@@ -116,6 +125,8 @@ typedef struct {
 
 static void m6_host_reset(MonoSixHost *c) {
    memset(c, 0, sizeof *c);
+   c->arp_int = c->seq_int = 1;
+   c->span = M6_TRACKS;
    c->multi_ch = c->auto_ch = -1;
    c->split_key = 60;
    c->split_track = 3;
@@ -256,7 +267,12 @@ static int m6_note(MonoSixHost *c, int ch, int key, int vel, int src, M6Msg *out
 
 /* Every note a track's sequencer still holds gets its note-off. */
 static int m6_seq_off(MonoSixHost *c, int t, M6Msg *out, int n) {
-   while (c->seq_n[t] && *c->seq_n[t]) n = m6_note(c, c->base + t, c->seq_held[t][--*c->seq_n[t]], 0, M6_SRC_SEQ, out, n);
+   while (c->seq_n[t] && *c->seq_n[t]) {
+      const int key = c->seq_held[t][--*c->seq_n[t]];
+      if (c->seq_int) n = m6_note(c, c->base + t, key, 0, M6_SRC_SEQ, out, n);
+      /* and to MIDI out, as the sequencer's own note-offs go (not while the track's arpeggiator plays them out) */
+      if (c->seq_out && t < c->span && !(c->arp_out && c->arp[t].mode) && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n++].vel = 0; }
+   }
    return n;
 }
 
@@ -276,13 +292,21 @@ static void m6_arp_reset(MonoSixHost *c, int t) {
    c->rnd_a = 0x12d3d16;
    c->rnd_b = 0x27b35ea9;
 }
-/* Its note sounding ends. */
-static int m6_arp_quiet(MonoSixHost *c, int t, M6Msg *out, int n) {
+/* An arpeggiator's own note, on or off, as its clock sends it (0x232386): to the track through the handler if that is on
+ * (internal), and to MIDI out if CONTROL OUT1's ARP has OUT and the track has a channel. */
+static int m6_arp_send(MonoSixHost *c, int t, int key, int vel, int internal, M6Msg *out, int n) {
+   if (c->arp_out && t < c->span && c->midi_n < 32) { c->midi[c->midi_n].track = (uint8_t)t; c->midi[c->midi_n].key = (uint8_t)key; c->midi[c->midi_n++].vel = (uint8_t)vel; }
+   return internal ? m6_note(c, c->base + t, key, vel, M6_SRC_ARP, out, n) : n;
+}
+/* Its note sounding ends: before its next note (own), by the ARP setting; with its list empty or its settings taken, by
+ * the SEQUENCER's (the OS reads 0x2c02ee there). */
+static int m6_arp_quiet_by(MonoSixHost *c, int t, int own, M6Msg *out, int n) {
    M6Arp *a = &c->arp[t];
    if (!a->sounding) return n;
    a->sounding = 0;
-   return m6_note(c, c->base + t, a->last, 0, M6_SRC_ARP, out, n);
+   return m6_arp_send(c, t, a->last, 0, own ? c->arp_int : c->seq_int, out, n);
 }
+static int m6_arp_quiet(MonoSixHost *c, int t, M6Msg *out, int n) { return m6_arp_quiet_by(c, t, 0, out, n); }
 /* The pattern's settings are taken (0x232b04): the MODE and trig switches in use, the pattern the clock reads, all else
  * as after a stop. */
 static int m6_arp_take(MonoSixHost *c, int t, M6Msg *out, int n) {
@@ -430,7 +454,7 @@ static int m6_arp_clock(MonoSixHost *c, int t, M6Msg *out, int n) {
    const int from = (play == M6_PLAY_TRUE ? a->played : a->sorted)[a->pos & 31];
    if (a->oct < 0) ++a->oct;
    const int note = (int8_t)(step + (int8_t)a->oct * 12 - 64 + from);
-   n = m6_arp_quiet(c, t, out, n);
+   n = m6_arp_quiet_by(c, t, 1, out, n);
    int trigs = a->trigs;
    if (a->first) {
       a->first = 0;
@@ -440,8 +464,8 @@ static int m6_arp_clock(MonoSixHost *c, int t, M6Msg *out, int n) {
    if (a->trigs == 7) {
       a->last = (int8_t)note;
       ++a->sounding;
-      n = m6_note(c, c->base + t, note, 100, M6_SRC_ARP, out, n);
-   } else {
+      n = m6_arp_send(c, t, note, 100, c->arp_int, out, n);
+   } else {   /* shortcut: with a trig switch off the OS sends the pitch and the trigs out as NRPNs too; not built */
       const int pitch = m6_moved(c, t, note);
       if (pitch >= 0) n = m6_put(c, out, n, M6_PITCH, t, pitch, 0, M6_SRC_ARP, note);
       if (trigs) n = m6_put(c, out, n, M6_TRIGS, t, trigs, 0, M6_SRC_ARP, 0);
@@ -458,8 +482,7 @@ static int m6_arp_clock(MonoSixHost *c, int t, M6Msg *out, int n) {
  * track's sequencer holds. */
 static int m6_track(MonoSixHost *c, int t, int key, int vel, int src, M6Msg *out, int n) {
    const int outside = (src & 7) == 0;
-   if (c->poly) return t == c->poly_track ? m6_put(c, out, n, vel != 0, t, key, vel, src, key) : n;   /* its allocator takes it from there */
-   if (c->pos_on[t] && (outside || src == M6_SRC_SEQ))
+   if (!c->poly && c->pos_on[t] && (outside || src == M6_SRC_SEQ))
       for (int i = 0; i < M6_TRACKS; ++i) {
          if (c->to[t][i] == -1) continue;
          if (src == M6_SRC_SEQ && c->mute[i]) continue;
@@ -478,15 +501,24 @@ static int m6_track(MonoSixHost *c, int t, int key, int vel, int src, M6Msg *out
    /* the arpeggiator takes the keys and the sequencer's notes; what it plays comes back as M6_SRC_ARP */
    if (vel && outside && c->arp_set[c->pattern][t].mode) {
       if (!c->keys[t]) n = m6_seq_off(c, t, out, n);
+      if (c->poly) c->arp_seq = 0;
       n = m6_arp_on(c, t, key, 0, out, n);
       ++c->keys[t];
       return n;
    }
-   if (vel && (src & 5) == 1 && c->arp_set[c->pattern][t].mode) return m6_arp_on(c, t, key, 1, out, n);
+   if (vel && (src & 5) == 1 && c->arp_set[c->pattern][t].mode) {
+      if (c->poly) c->arp_seq = 1;
+      return m6_arp_on(c, t, key, 1, out, n);
+   }
    if (!vel && c->arp[t].mode && (outside || (src & 1))) {
       if (outside && --c->keys[t] < 0) c->keys[t] = 0;
       return m6_arp_off(c, t, key, out, n);
    }
+   /* POLY (the handler's branches on 0x2bff12): what the arpeggiators did not take goes to the poly track's voice allocator
+      (0x2449ba, 0x2448e2), if it is the poly track's: a key on its channel, its sequencer's note, its arpeggiator's. A note
+      on another track's channel goes nowhere; one sent on by AUTO TRACK or MULTI TRIG (source 8) is the allocator's whatever
+      its track. */
+   if (c->poly) return src == M6_SRC_AUTO || t == c->poly_track ? m6_put(c, out, n, vel != 0, c->poly_track, key, vel, src, key) : n;
    if (vel && outside) n = m6_seq_off(c, t, out, n);
    if (vel) c->trn[t] = src & 1 ? c->seq_tr[t] * 2048 / 12 : 0;   /* a note of the sequencer keeps the sequence's transpose; any other ends it */
    const int note = m6_moved(c, t, key);   /* TRIG POS passed the note on as it came; from here on it is the track's */
