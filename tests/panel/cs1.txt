@@ -1,0 +1,43 @@
+press REC
+tap STOP
+release REC
+midi 90 3c 64
+run 4000
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap RIGHT
+tap UP
+tap NO
+tap YES
+echo held
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8
+midi 80 3c 00
+run 4000
+echo let go
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8
+ram 2bc284 4
+tap RIGHT
+midi 90 40 64
+run 3000
+midi 90 43 64
+run 3000
+midi 90 47 64
+run 3000
+tap DOWN
+tap DOWN
+tap NO
+midi 80 40 00
+midi 80 43 00
+midi 80 47 00
+run 4000
+echo second
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8

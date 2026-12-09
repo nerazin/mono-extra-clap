@@ -34,9 +34,18 @@ static void ms_notes_off(Extra *x, Super *u, int m) {
    MsTrack *t = &x->ms[m];
    M6Msg msg[M6_OUT];
    int k = 0;
-   for (int n = 0; n < 128; ++n) {
+   uint8_t order[128];
+   int held = 0;
+   for (int n = 0; n < 128; ++n) {   /* in the order they began */
+      if (!t->on[n]) continue;
+      int at = held++;
+      for (; at > 0 && t->since[order[at - 1]] > t->since[n]; --at) order[at] = order[at - 1];
+      order[at] = (uint8_t)n;
+   }
+   for (int i = 0; i < held; ++i) {
+      const int n = order[i];
       if (t->on[n] == 1) mx_out(u, 3, 0x90 | ms_ch(x, m), n, 0);
-      else if (t->on[n] == 2) { k = m6_note(x->mcpu, m, n, 0, M6_SRC_SEQ, msg, k); if (k > M6_OUT - 8) { ms_deliver(x, u, msg, k); k = 0; } }
+      else { k = m6_note(x->mcpu, m, n, 0, M6_SRC_SEQ, msg, k); if (k > M6_OUT - 8) { ms_deliver(x, u, msg, k); k = 0; } }
       t->on[n] = 0;
    }
    ms_deliver(x, u, msg, k);
@@ -119,6 +128,18 @@ static int ms_moved(const Extra *x, const Super *u, int k, int m, int note) {
    }
    return n < 0 || n > 127 ? -1 : n;
 }
+/* A step's notes in their order, into out[MS_STEP_NOTES]: its six cells, then what the pattern's list has past them. */
+enum { MS_STEP_NOTES = 1 + UI_CHORD + MS_MORE };
+static int ms_notes(const Extra *x, int k, int m, int s, uint8_t *out) {
+   const MtPattern *q = &x->mpat[m][k];
+   MsMore *o = (MsMore *)&x->mmore[k];
+   int n = 0;
+   while (n <= UI_CHORD && gr_cell(q, s, n) != UI_NO_PITCH) { out[n] = (uint8_t)gr_cell(q, s, n); ++n; }
+   if (n <= UI_CHORD || !mo_lock(o)) return n;
+   for (int j = 0; j < o->n; ++j) if ((o->e[j] & 0x1ff) == (s | m << 6)) out[n++] = (uint8_t)(o->e[j] >> 9);
+   mo_unlock(o);
+   return n;
+}
 /* A step of MIDI track m in pattern k. */
 static void ms_step(Extra *x, Super *u, int m, int k, int step) {
    MsTrack *t = &x->ms[m];
@@ -138,10 +159,10 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
    }
    if (bits & MT_TRIG_AMP) {
       const int vel = (t->state[MS_VEL] == -2 ? t->cur[MS_VEL] : ms_kit(u, m, MS_VEL)) | 1, len = t->state[MS_LEN] == -2 ? t->cur[MS_LEN] : ms_kit(u, m, MS_LEN);
-      for (int c = 0; c <= UI_CHORD; ++c) {
-         const int raw = c ? atomic_load_explicit(&q->chord[step][c - 1], memory_order_relaxed) : atomic_load_explicit(&q->pitch[step], memory_order_relaxed);
-         if (raw == UI_NO_PITCH) break;
-         const int n = ms_moved(x, u, k, m, raw);
+      uint8_t notes[MS_STEP_NOTES];
+      const int count = ms_notes(x, k, m, step, notes);
+      for (int c = 0; c < count; ++c) {
+         const int n = ms_moved(x, u, k, m, notes[c]);
          if (n < 0) break;
          if (x->mcpu->arp_set[k][m].mode) {   /* into the arpeggiator's list, which plays it */
             M6Msg msg[M6_OUT];
@@ -149,11 +170,13 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
             if (t->on[n] != 2) ms_deliver(x, u, msg, m6_note(x->mcpu, m, n, vel, M6_SRC_SEQ, msg, 0));
             x->mcpu->arp[m].div = div;
             t->on[n] = 2;
+            t->since[n] = ++t->stamp;
             continue;
          }
          if (t->on[n]) mx_out(u, 3, 0x90 | ms_ch(x, m), n, 0);   /* a note still sounding is let go first */
          mx_out(u, 3, 0x90 | ms_ch(x, m), n, vel);
          t->on[n] = 1;
+         t->since[n] = ++t->stamp;
       }
       t->len = (int8_t)(len + 1);   /* a count of clocks; LEN 127 gives -128, which never ends */
    } else if (bits & MT_TRIG_OFF) ms_notes_off(x, u, m);
@@ -185,7 +208,9 @@ static void ms_stop(Extra *x, Super *u) {
 static void ms_key(Extra *x, Super *u, int m, int key, int vel) {
    M6Msg msg[M6_OUT];
    const Plugin *lead = ss_lead(u);
-   if (x->mcpu->arp_set[lead->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
+   /* a held trig of this track takes the key in GRID RECORDING: it is not sent on, nor to the arpeggiator (0x24c3fa) */
+   if (atomic_load_explicit(&x->grid_takes, memory_order_relaxed) == m + 1) {}
+   else if (x->mcpu->arp_set[lead->seq.pat][m].mode || x->mcpu->arp[m].mode) ms_deliver(x, u, msg, m6_note(x->mcpu, m, key, vel, M6_SRC_MIDI, msg, 0));
    else mx_out(u, 3, 0x90 | ms_ch(x, m), key, vel);
    const uint32_t head = atomic_load_explicit(&x->in_head, memory_order_relaxed);
    if (head - atomic_load_explicit(&x->in_tail, memory_order_acquire) < MX_QUEUE) {
@@ -199,11 +224,11 @@ static void ms_key(Extra *x, Super *u, int m, int key, int vel) {
    if (!vel) return;
    gr_add(q, step, GR_ALL);
    gr_remove(q, step, GR_OFF);
-   if (x->live_fresh) { x->live_fresh = false; gr_no_notes(q, step); gr_set(q, step, 0, key); }
+   if (x->live_fresh) { x->live_fresh = false; gr_no_notes(x, q, step); gr_set(x, q, step, 0, key); }
    else {
       bool there = false;
-      for (int k = 0; gr_note(q, step, k) >= 0; ++k) there |= gr_note(q, step, k) == key;
-      if (!there) gr_append(q, step, key);
+      for (int k = 0; gr_note(x, q, step, k) >= 0; ++k) there |= gr_note(x, q, step, k) == key;
+      if (!there) gr_append(x, q, step, key);
    }
 }
 static bool ms_note_in(Super *u, int channel, int key, int vel) {
@@ -211,8 +236,10 @@ static bool ms_note_in(Super *u, int channel, int key, int vel) {
    for (int m = 0; m < SU_TRACKS; ++m) if (ms_ch(x, m) == channel) { ms_key(x, u, m, key, vel); return true; }
    return false;
 }
-/* Each clock of the first of the tracks (seq_run): the notes' lengths run down; step: the step that begins, -1 none.
- * A step in the track's swing track waits the pattern's amount, as a track's does. */
+/* Each clock of the first of the tracks (seq_run); step: the step that begins, -1 none. A step in the track's swing
+ * track waits the pattern's amount, as a track's does. After a track's step its notes' length runs down, a new one
+ * too, so a note lasts LEN clocks; the notes that end go out behind the step's notes and ahead of its parameters
+ * (measured on the unit: MIDI out with its clock ticks, LEN 0, 2, 6 and 14). */
 static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step) {
    Super *u = super;
    Extra *x = u->extra;
@@ -220,7 +247,6 @@ static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step) {
    const int k = s->seq.pat, amount = atomic_load_explicit(&u->scene[k][SU_SCENE_V10 - 1], memory_order_relaxed);
    for (int m = 0; m < SU_TRACKS; ++m) {
       MsTrack *t = &x->ms[m];
-      if (t->len && --t->len == 0) ms_notes_off(x, u, m);
       for (int i = 0; i < MS_PARAMS; ++i) {   /* the slides move a clock */
          const int v = mt_slide_clock(&t->slide[i]);
          if (v < 0) continue;
@@ -228,10 +254,23 @@ static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step) {
          t->state[i] = -2;
          ms_param(x, u, m, i);
       }
-      if (step < 0) continue;
-      if (t->late >= 0) { const int was = t->late; t->late = -1; ms_step(x, u, m, k, was); }
-      if (amount && (atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed) >> step & 1)) { t->late = step; t->late_at = (double)c + amount / 50.0 * mt_clocks[s->seq.speed]; }
-      else ms_step(x, u, m, k, step);
+      int at = x->mo_n;
+      if (step >= 0) {
+         if (t->late >= 0) { const int was = t->late; t->late = -1; ms_step(x, u, m, k, was); }
+         if (amount && (atomic_load_explicit(&x->mswing[k][m], memory_order_relaxed) >> step & 1)) { t->late = step; t->late_at = (double)c + amount / 50.0 * mt_clocks[s->seq.speed]; }
+         else ms_step(x, u, m, k, step);
+      }
+      if (!t->len || --t->len) continue;
+      const int end = x->mo_n;
+      ms_notes_off(x, u, m);
+      const int ends = x->mo_n - end;
+      while (at < end && (x->mo[at].b[0] & 0xf0) == 0x90) ++at;   /* past the step's notes */
+      if (at < end && ends) {
+         MxOut was[MX_OUT];
+         memcpy(was, x->mo + at, (size_t)(end - at) * sizeof *was);
+         memmove(x->mo + at, x->mo + end, (size_t)ends * sizeof *was);
+         memcpy(x->mo + at + ends, was, (size_t)(end - at) * sizeof *was);
+      }
    }
 }
 static void mx_ms_late(void *super, const Plugin *s, double pos) {
@@ -262,7 +301,7 @@ static void ms_turn(Extra *x, int k, int clicks) {
       const int now = atomic_load_explicit(&q->lock[x->held_step][k], memory_order_relaxed);
       atomic_store_explicit(&q->lock[x->held_step][k], (int8_t)clamp((now >= 0 ? now : *ms_byte(x, m, k)) + clicks, 0, 127), memory_order_relaxed);
       x->drop = 0;
-      x->kb_open = true;
+      if (!x->kb_open) gr_show(x);
       gr_changed(x, "Lock");
       return;
    }
@@ -346,11 +385,11 @@ static void ms_image(const Extra *x, int k, uint8_t *b) {
    for (int s = 0; s < MT_STEPS; ++s)
       for (int m = 0; m < SU_TRACKS; ++m) {
          const MtPattern *q = &x->mpat[m][k];
+         uint8_t notes[MS_STEP_NOTES];
          if (!(pat_mask(q, 0) >> s & 1)) continue;
-         for (int c = 0; c <= UI_CHORD && n < 400; ++c) {
-            const int raw = c ? atomic_load_explicit(&q->chord[s][c - 1], memory_order_relaxed) : atomic_load_explicit(&q->pitch[s], memory_order_relaxed);
-            if (raw == UI_NO_PITCH) break;
-            const int e = s | m << 6 | raw << 9;
+         const int count = ms_notes(x, k, m, s, notes);
+         for (int c = 0; c < count && n < 400; ++c) {
+            const int e = s | m << 6 | notes[c] << 9;
             b[0x14d8 + 2 * n] = (uint8_t)(e >> 8);
             b[0x14d8 + 2 * n++ + 1] = (uint8_t)e;
          }
@@ -400,6 +439,7 @@ static void ms_track_get(const Extra *x, int k, int m, uint8_t *w) {
 }
 static void ms_track_put(Extra *x, int k, int m, const uint8_t *r) {
    MtPattern *q = &x->mpat[m][k];
+   mo_push(x, k, m, NULL, 0);   /* its notes past a step's sixth are not part of these bytes: gone, until they are put too */
    if (!r) {
       pat_clear(q);
       atomic_store(&x->mswing[k][m], 0xaaaaaaaaull);
@@ -444,9 +484,10 @@ static void ms_state_take(Extra *x, const uint8_t *r) {
    for (; *r != 0xff; r += MS_RECORD) ms_track_put(x, r[0], r[1], r + 2);
 }
 
-/* The reverse: a pattern's MIDI tracks out of its image (a pattern pasted or put back). A step keeps six notes. */
+/* The reverse: a pattern's MIDI tracks out of its image (a pattern pasted or put back). */
 static void ms_take(Extra *x, int k, const uint8_t *b) {
    int slot = 0;
+   for (int m = 0; m < SU_TRACKS; ++m) mo_push(x, k, m, NULL, 0);
    for (int m = 0; m < SU_TRACKS; ++m) {
       MtPattern *q = &x->mpat[m][k];
       const uint64_t note = mx_mask(b + 0xc0 + 8 * m);
@@ -480,7 +521,9 @@ static void ms_take(Extra *x, int k, const uint8_t *b) {
       const int e = b[0x14d8 + 2 * i] << 8 | b[0x14d8 + 2 * i + 1], s = e & 63, m = e >> 6 & 7;
       if (m >= SU_TRACKS) continue;
       MtPattern *q = &x->mpat[m][k];
-      if (atomic_load(&q->pitch[s]) == UI_NO_PITCH) { atomic_store(&q->pitch[s], (uint8_t)(e >> 9)); continue; }
-      for (int c = 0; c < UI_CHORD; ++c) if (atomic_load(&q->chord[s][c]) == UI_NO_PITCH) { atomic_store(&q->chord[s][c], (uint8_t)(e >> 9)); break; }
+      int c = 0;
+      while (c <= UI_CHORD && gr_cell(q, s, c) != UI_NO_PITCH) ++c;
+      if (c <= UI_CHORD) gr_set(x, q, s, c, e >> 9);
+      else if (mo_lock(&x->mmore[k])) { mo_insert(&x->mmore[k], m, s, e >> 9); mo_unlock(&x->mmore[k]); }
    }
 }

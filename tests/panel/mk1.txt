@@ -1,0 +1,33 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+tap TRIG2
+tap TRIG5
+tap TRACK2
+tap TRIG2
+tap REC
+tap TRACK1
+enc A -6
+midiout
+tap PLAY
+run 30000
+tap STOP
+run 3000
+echo length 0
+midiout all
+enc A 2
+tap PLAY
+run 30000
+tap STOP
+run 3000
+echo length 2
+midiout all
+enc A 12
+tap PLAY
+run 30000
+tap STOP
+run 3000
+echo length 14, past the next trig
+midiout all

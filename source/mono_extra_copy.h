@@ -11,7 +11,8 @@ enum { XO_NOTE, XO_PAGE, XO_MACHINE, XO_MELODY, XO_TRACK, XO_PATTERN, XO_ARP, XO
        XO_KIT, XO_ASSIGN, XO_GLOBAL, XO_SONG_ROW, XO_SONG, XO_MTRACK, XO_COUNT };
 _Static_assert(XO_COUNT <= 16, "Extra.clip and Extra.undo hold sixteen objects");
 enum { XA_COPY, XA_CLEAR, XA_PASTE };
-enum { XO_MTRACK_SIZE = 8 * (UI_MASKS + 2) + MS_SET + MT_STEPS * (1 + UI_CHORD + MS_PARAMS) };   /* a MIDI track of a pattern (ms_track_get) */
+enum { XO_MTRACK_CELLS = 8 * (UI_MASKS + 2) + MS_SET + MT_STEPS * (1 + UI_CHORD + MS_PARAMS),   /* a MIDI track of a pattern (ms_track_get) */
+       XO_MTRACK_SIZE = XO_MTRACK_CELLS + sizeof(uint16_t) * (1 + MS_MORE) };                 /* and its notes past a step's sixth (mo_pull) */
 static void ms_track_get(const Extra *x, int k, int m, uint8_t *w);   /* in mono_extra_mseq.h */
 static void ms_track_put(Extra *x, int k, int m, const uint8_t *r);
 static const char *const xo_name[XO_COUNT] = {"NOTE", "PAGE", "MACHINE", "MELODY", "TRACK", "PATTERN", "ARPEGGIO", "TRANSPOSE", "SWING TRACK", "SLIDE TRACK",
@@ -23,10 +24,11 @@ typedef struct {
    uint8_t pitch[MT_STEPS], chord[MT_STEPS][UI_CHORD];
    int8_t lock[MT_STEPS][MT_LOCKS];
    int8_t transpose[3], arp[SU_ARP_PER], rhythm[16];   /* TRACK transpose, SCALE, KEY; the arpeggiator and its rhythm track */
+   uint16_t more_n, more[MS_MORE];                     /* a MIDI track's notes past a step's sixth, step | note << 9 (mo_pull) */
 } XSeq;
 /* A track's machine with its pages, its KIT ASSIGN rows and its trig settings. */
 typedef struct { uint8_t machine, page[P_LEVEL], assign[12], joy[SU_JOY_PER], trig[5]; } XMachine;
-typedef struct { uint64_t mask[UI_MASKS]; uint8_t pitch, chord[UI_CHORD]; int8_t lock[MT_LOCKS]; } XNote;
+typedef struct { uint64_t mask[UI_MASKS]; uint8_t pitch, chord[UI_CHORD]; int8_t lock[MT_LOCKS]; uint16_t more_n; uint8_t more[MS_MORE]; } XNote;
 typedef struct { XSeq seq; XMachine machine; } XTrack;
 static const size_t xo_size[XO_COUNT] = {sizeof(XNote), sizeof(XSeq), sizeof(XMachine), sizeof(XSeq), sizeof(XTrack), MX_PATTERN_SIZE, SU_ARP_PER + 16, 3, 8, 8,
                                          MX_KIT_SIZE + 1, 12 + SU_JOY_PER, MX_SLOT, SG_ROW, SG_SIZE, XO_MTRACK_SIZE};
@@ -44,6 +46,7 @@ static void cc_seq_get(Extra *x, int t, XSeq *q) {
    su_scene_sync(u);   /* what the parameters say of the playing pattern first */
    const int k = mx_pattern_now(x);
    const MtPattern *p = &mx_tr(x, t)->ui.pat[k];
+   q->more_n = 0;
    for (int m = 0; m < UI_MASKS; ++m) q->mask[m] = pat_mask(p, m);
    q->swing = atomic_load(&u->swing[k][t]);
    q->slide = atomic_load(&u->slide[k][t]);
@@ -107,6 +110,7 @@ static void cc_mseq_get(Extra *x, int m, XSeq *q) {
       for (int c = 0; c < UI_CHORD; ++c) q->chord[s][c] = atomic_load_explicit(&p->chord[s][c], memory_order_relaxed);
       for (int i = 0; i < MS_PARAMS; ++i) q->lock[s][i] = atomic_load_explicit(&p->lock[s][i], memory_order_relaxed);
    }
+   q->more_n = (uint16_t)mo_pull(x, k, m, q->more);
 }
 static void cc_mseq_put(Extra *x, int m, const XSeq *q) {
    const int k = mx_pattern_now(x);
@@ -123,6 +127,7 @@ static void cc_mseq_put(Extra *x, int m, const XSeq *q) {
       for (int c = 0; c < UI_CHORD; ++c) atomic_store(&p->chord[s][c], q->chord[s][c]);
       for (int i = 0; i < MS_PARAMS; ++i) atomic_store(&p->lock[s][i], q->lock[s][i]);
    }
+   mo_push(x, k, m, q->more, q->more_n);
 }
 
 static void cc_machine_get(Extra *x, int t, XMachine *m) {
@@ -162,6 +167,8 @@ static void cc_note_get(Extra *x, int s, XNote *n) {
    n->pitch = atomic_load_explicit(&p->pitch[s], memory_order_relaxed);
    for (int c = 0; c < UI_CHORD; ++c) n->chord[c] = atomic_load_explicit(&p->chord[s][c], memory_order_relaxed);
    for (int i = 0; i < MT_LOCKS; ++i) n->lock[i] = atomic_load_explicit(&p->lock[s][i], memory_order_relaxed);
+   n->more_n = 0;
+   for (int note; n->more_n < MS_MORE && (note = mo_note(x, p, s, n->more_n, -1, false)) >= 0;) n->more[n->more_n++] = (uint8_t)note;
 }
 static void cc_note_put(Extra *x, int s, const XNote *n) {
    MtPattern *p = gr_pat(x);
@@ -172,6 +179,13 @@ static void cc_note_put(Extra *x, int s, const XNote *n) {
    atomic_store_explicit(&p->pitch[s], n->pitch, memory_order_relaxed);
    for (int c = 0; c < UI_CHORD; ++c) atomic_store_explicit(&p->chord[s][c], n->chord[c], memory_order_relaxed);
    for (int i = 0; i < MT_LOCKS; ++i) atomic_store_explicit(&p->lock[s][i], n->lock[i], memory_order_relaxed);
+   int m, k;
+   MsMore *o = mo_of(x, p, &m, &k);
+   while (mo_note(x, p, s, 0, -1, true) >= 0) {}
+   if (o && n->chord[UI_CHORD - 1] != UI_NO_PITCH && mo_lock(o)) {
+      for (int i = 0; i < n->more_n; ++i) mo_insert(o, m, s, n->more[i]);
+      mo_unlock(o);
+   }
 }
 
 static void ms_image(const Extra *x, int k, uint8_t *b);   /* the MIDI tracks' part of a pattern (mono_extra_mseq.h) */
@@ -188,7 +202,12 @@ static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    case XO_GLOBAL: memcpy(b, x->glob[where], MX_SLOT); break;
    case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) b[f] = (uint8_t)sg_b(x, where, f); break;
    case XO_SONG: if (where < 0) sg_out(x, b); else memcpy(b, x->songs[where], SG_SIZE); break;   /* -1: the active song */
-   case XO_MTRACK: ms_track_get(x, k, t, b); break;
+   case XO_MTRACK: {
+      uint16_t more[1 + MS_MORE];
+      ms_track_get(x, k, t, b);
+      more[0] = (uint16_t)mo_pull(x, k, t, more + 1);
+      memcpy(b + XO_MTRACK_CELLS, more, sizeof more);
+   } break;
    case XO_NOTE: cc_note_get(x, where, (XNote *)(void *)b); break;
    case XO_PAGE: if (x->midi) { cc_mseq_get(x, t, (XSeq *)(void *)b); break; }   /* fall through */
    case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
@@ -213,7 +232,12 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
    case XO_ASSIGN: cc_machine_get(x, t, &m); memcpy(m.assign, b, 12); memcpy(m.joy, b + 12, SU_JOY_PER); cc_machine_put(x, t, &m); break;
    case XO_GLOBAL: memcpy(x->glob[where], b, MX_SLOT); if (where == x->slot) gl_apply(x); break;
    case XO_SONG_ROW: for (int f = 0; f < SG_ROW; ++f) sg_w(x, where, f, b[f]); break;
-   case XO_MTRACK: ms_track_put(x, k, t, b); break;
+   case XO_MTRACK: {
+      uint16_t more[1 + MS_MORE];
+      memcpy(more, b + XO_MTRACK_CELLS, sizeof more);
+      ms_track_put(x, k, t, b);
+      mo_push(x, k, t, more + 1, more[0] > MS_MORE ? MS_MORE : more[0]);
+   } break;
    case XO_SONG:   /* the active song only while it is stopped (0x249f06) */
       if (where >= 0) memcpy(x->songs[where], b, SG_SIZE); else if (sg_stopped(x)) sg_in(x, b);
       break;
@@ -230,6 +254,12 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
          q.pitch[s] = from->pitch[s];
          memcpy(q.chord[s], from->chord[s], UI_CHORD);
          if (cross) memset(q.lock[s], -1, MT_LOCKS); else memcpy(q.lock[s], from->lock[s], MT_LOCKS);
+      }
+      if (x->midi) {   /* the page's notes past a step's sixth: its own go, the copied page's come (a track's page has none) */
+         int n = 0;
+         for (int i = 0; i < q.more_n; ++i) if ((q.more[i] & 63) / 16 != where) q.more[n++] = q.more[i];
+         for (int i = 0; i < from->more_n && n < MS_MORE; ++i) if ((from->more[i] & 63) / 16 == where) q.more[n++] = from->more[i];
+         q.more_n = (uint16_t)n;
       }
       if (x->midi) cc_mseq_put(x, t, &q); else cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS | CS_SWING | CS_SLIDE);
    } break;
@@ -266,7 +296,7 @@ static void cc_clear(Extra *x, int o, int where, uint8_t *b) {
       b[1] = b[R_REP] = 0;
       b[R_BPM] = b[R_BPM + 1] = 0xff;
       break;
-   case XO_MTRACK: ms_track_put(x, mx_pattern_now(x), x->track, NULL); ms_track_get(x, mx_pattern_now(x), x->track, b); return;
+   case XO_MTRACK: ms_track_put(x, mx_pattern_now(x), x->track, NULL); cc_get(x, XO_MTRACK, where, b); return;
    case XO_SONG: {   /* a place of the memory keeps its name's letters after the first (0x23d6b4) */
       uint8_t name[SG_NAME];
       memcpy(name, b, SG_NAME);

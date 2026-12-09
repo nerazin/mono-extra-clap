@@ -1,0 +1,38 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+press REC
+tap PLAY
+release REC
+run 12000
+midi 99 30 64
+midi 99 34 64
+midi 99 37 64
+midi 99 3b 64
+midi 99 3e 64
+midi 99 41 64
+midi 99 45 64
+midi 99 48 64
+run 9000
+midi 89 30 00
+midi 89 34 00
+midi 89 37 00
+midi 89 3b 00
+midi 89 3e 00
+midi 89 41 00
+midi 89 45 00
+midi 89 48 00
+run 30000
+tap STOP
+run 3000
+echo eight keys in LIVE RECORDING
+ram 717036 2
+ram 717fbc 0x20
+ram 716ba4 0x10
+midiout
+tap PLAY
+run 60000
+tap STOP
+run 3000
+echo played back
+midiout

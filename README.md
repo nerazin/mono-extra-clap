@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.13.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.14.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -96,6 +96,10 @@ waveforms: their SysEx dumps go into the Digibank's places, DDRW and DENS
 play them, the project keeps them, and they go out again as they came.
 0.13.0 has an LFO's MIDI page: with PAGE at MIDI an LFO moves the pitch
 bend, the program or a controller of the MIDI track with its track's number.
+0.14.0 lets a MIDI track's step hold as many notes as the pattern's list of
+400 has room for (six before), and in STEP RECORDING the arrows edit the
+step's chord while a key or a TRIG key is held, as with a held trig in GRID
+RECORDING. It also fixes a MIDI track's note lasting a clock too long.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -415,10 +419,19 @@ Not built or simplified:
   an entry); that was not compared.
 - **At STOP the MIDI tracks' notes** end after the stop message; where the
   unit ends them was not compared.
-- **A MIDI track's step holds six notes at most**; the unit's list holds 400
-  for the pattern.
-- **STEP RECORDING's chord list** cannot be edited with the arrows while a
-  key is held.
+- **A track's step holds six notes** (its own and five of its chord); the
+  unit's chord list has room for 192 over the pattern's six tracks. A MIDI
+  track's step is not limited so: its pattern holds 400 notes, as the unit's.
+- **In STEP RECORDING a MIDI track takes the notes that come on its MIDI
+  channel.** On the emulated unit those are sent on but not written; there
+  only the SFX-6's keyboard enters a MIDI track's steps, and it is not built
+  here. The chord editing of such a step could therefore not be compared; it
+  is the same code as a track's.
+- **The MIDI clock's tick** goes out after the notes of its step; the unit
+  sends the tick first.
+- **A note played from outside while a trig is held** in GRID RECORDING is
+  written on the step. A MIDI track's is then not sent on (as the unit); a
+  track's still sounds here, which was not compared.
 - **Song Position Pointer in** is the host's position; none is read from
   MIDI.
 - **A row's tempo** applies when the row begins; the unit already takes it
@@ -457,6 +470,9 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | The note handler in POLY, on each of the six tracks as the poly track: what goes to the voice allocator (note, velocity, source) and the arpeggiators' whole state, with keys, the sequencer's notes, MULTI TRIG, AUTO TRACK and the arpeggiators' clock at random (0.10.1) | 315,000 events, 0 differ; 3 planted mistakes caught |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
+| STEP RECORDING's chord editing on a track (a key held, then the arrows, ENTER/YES and EXIT/NO; a TRIG key held), and EXIT/NO on a held trig with the small keyboard there: the pattern's memory and the screens against the emulated unit (0.14.0) | the same notes and chord list; the small keyboard's window the same size and lines in every screen looked at |
+| A MIDI track's step with nine notes, entered on a held trig, edited, page-copied, rotated and played; eight keys in LIVE RECORDING and played back: the pattern's note list and MIDI out against the emulated unit (0.14.0) | the same |
+| A MIDI track's note lengths 0, 2, 6 and 14 clocks, on two tracks: MIDI out with the clock's ticks against the emulated unit (0.14.0) | the same messages in the same order between the same ticks (the tick itself a message late, see above) |
 | An LFO on the MIDI page: the pitch bend, program change and controller messages against the emulated unit's MIDI out, the sequencer running (0.13.0) | the same messages at rest; while a knob is being turned a message can come a clock apart (11 of 330) |
 | A DigiPRO waveform's dump against the OS's own receiver and sender: taken or refused, the place, the words, the name, the dump made again (0.12.0) | 1,200 dumps, 0 differ |
 | DDRW's and DENS's whole tracks with user waveforms of any words in half of the Digibank's places, against the firmware (0.12.0) | 150,000 blocks, 0 differ; a planted mistake caught |

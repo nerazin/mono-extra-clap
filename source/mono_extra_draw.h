@@ -79,7 +79,7 @@ typedef struct {
    int16_t bpm, tenth;         /* the tempo as shown, its tenths */
    uint8_t ext;                /* the tempo is the host's or MIDI's: "EXT" */
    int8_t beat;                /* the beat of the bar playing, 0-3 (four to the bar from the start); -1 stopped */
-   uint8_t rec, run, lit;      /* recording; 0 stopped, 1 playing, 2 paused; the beat's flash */
+   uint8_t rec, run, lit;      /* recording (2: STEP RECORDING); 0 stopped, 1 playing, 2 paused; the beat's flash */
    uint8_t level;              /* the track's LEVEL, 0-127 */
    uint8_t midi, song, page, track, poly;
    uint8_t kit;                /* 0-127 */

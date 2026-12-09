@@ -36,12 +36,19 @@ typedef struct {
    int16_t sent[MS_PARAMS];   /* what was last sent, -1 nothing yet (0x259236) */
    int8_t lfo[MS_PARAMS];     /* what an LFO of the same-numbered track adds, PAGE at MIDI (0x29b9d0, the second layer) */
    uint8_t on[128];           /* the notes sounding: 1 on MIDI out, 2 in the arpeggiator's list */
+   uint32_t since[128], stamp; /* when each began: they end in that order (seen on the unit) */
    int len;                   /* clocks until they end, 0 none (0x26d058) */
    MtSlide slide[MS_PARAMS];  /* locks sliding to their next value (0x2bca96) */
    int late;                  /* a step that waits for its swing, -1 none */
    double late_at;
 } MsTrack;
 enum { MXQ_NOTE = 1, MXQ_PLAY, MXQ_STOP, MXQ_RESTART, MXQ_START, MXQ_GOTO, MXQ_SONG, MXQ_MODE, MXQ_FREE, MXQ_CHAIN, MXQ_UNCHAIN, MXQ_MIDI, MXQ_MPARAM, MXQ_MNOTE };   /* what the main thread asks of the audio thread */
+
+/* The MIDI tracks' notes past the six a step's cells hold: one list for a pattern, as the unit's own (+0x14d8, 400 for
+ * the six tracks): an entry is step | track << 6 | note << 9, by step, then track, in the order the notes were put.
+ * `busy` guards it, for the editor and the audio thread (the player, LIVE RECORDING) both come here. */
+enum { MS_MORE = 400 };
+typedef struct { atomic_flag busy; uint16_t n, e[MS_MORE]; } MsMore;
 
 typedef struct Extra {
    const clap_plugin_t *p;
@@ -83,11 +90,13 @@ typedef struct Extra {
    bool kb_open;                      /* the held trig's small keyboard is shown (0x26b79c): held 600 ms, or a knob, LEFT, RIGHT, or a first UP or DOWN (0x21a326) */
    int note_oct, note_n;              /* the note a new trig gets, the last one set (0x257a38, 0x26b7d8) */
    int chord_at;                      /* the chord list's cursor (0x26b7dc): 0 the step's own note */
+   int kb_rows, kb_top;               /* the list's lines under the small keyboard, 0 to 3 (0x2b28a6), and the first one's entry (0x26b7dd) */
    int spage;                         /* the track page the TRIG keys edit (0x26b870) */
    bool scale_alone;                  /* SCALE went down by itself (0x26b87c): its release turns the page */
    /* STEP and LIVE RECORDING (mono_extra_rec.h) */
    int cursor;                        /* STEP RECORDING's step (0x2bff06) */
    int st_keys, st_trigs;             /* keys down while a step is entered (0x2bff0a), TRIG keys held (0x2bff0e) */
+   bool st_open;                      /* STEP RECORDING shows the small keyboard of the cursor's step: a key is down, or a TRIG key still is (0x21d6a6, 0x21c848) */
    int in_down[SU_TRACKS];            /* keys down from outside, a track */
    int erase_from;                    /* LIVE RECORDING with EXIT/NO held: the last step emptied, -1 none */
    /* the KIT menu (mono_extra_kit.h) */
@@ -113,6 +122,7 @@ typedef struct Extra {
    bool kit_undo_full;
    /* the MIDI tracks (mono_extra_mseq.h) */
    MtPattern (*mpat)[UI_PATTERNS];    /* their steps, [track][pattern] */
+   MsMore mmore[UI_PATTERNS];         /* and a step's notes past its sixth */
    _Atomic uint64_t mswing[UI_PATTERNS][SU_TRACKS], mslide[UI_PATTERNS][SU_TRACKS];   /* a pattern's swing and slide tracks of them (+0x240, +0x210) */
    _Atomic int8_t mset[UI_PATTERNS][SU_TRACKS][MS_SET];   /* a pattern's transpose, scale and key of each (+0x43a, +0x440, +0x446) */
    /* GLOBAL (mono_extra_global.h) */
@@ -146,6 +156,7 @@ typedef struct Extra {
    double tap_at, tap[15];
    /* between the threads */
    _Atomic uint32_t q[MX_QUEUE], q_head, q_tail;   /* main to audio: notes and transport keys */
+   _Atomic int grid_takes;            /* main to audio: the MIDI track + 1 whose keys a held trig takes in GRID RECORDING, 0 none: they are not sent on */
    _Atomic uint32_t in[MX_QUEUE], in_head, in_tail;   /* audio to main: the notes that came from outside, track << 16 | key << 8 | velocity */
    _Atomic int trigsel_pub;           /* TRIG SELECT for the audio thread's recording */
    _Atomic int timing;                /* MULTI TRIG's TIMING (the kit's byte 0x2b7): 0 DIRECT, else 1/16 << (n - 1) */
@@ -554,8 +565,19 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
    size += ms_state_size(x);
    for (int k = 0; k < 64; ++k) if (x->wave[k]) size += 5 + MX_WAVE_BYTES;   /* the user's waveforms: the place, the name, the words; then 0xff */
    size += 1;
+   uint16_t (*more)[1 + MS_MORE] = calloc(UI_PATTERNS, sizeof *more);   /* the MIDI tracks' notes past a step's sixth: the pattern, how many, the entries; then 0xff */
+   if (!more) return false;
+   for (int k = 0; k < UI_PATTERNS; ++k) {
+      MsMore *o = (MsMore *)&x->mmore[k];
+      if (!mo_lock(o)) continue;
+      more[k][0] = o->n;
+      memcpy(more[k] + 1, o->e, o->n * sizeof *o->e);
+      mo_unlock(o);
+      if (more[k][0]) size += 3 + 2 * more[k][0];
+   }
+   size += 1;
    uint8_t *b = calloc(1, 8 + size);
-   if (!b) return false;
+   if (!b) { free(more); return false; }
    memcpy(b, "MXTR", 4);
    b[4] = MX_STATE;
    b[5] = (uint8_t)(size >> 16); b[6] = (uint8_t)(size >> 8); b[7] = (uint8_t)size;   /* the part's size, big-endian over three bytes */
@@ -591,7 +613,16 @@ static bool mx_save_for(const clap_plugin_t *p, const clap_ostream_t *st, uint32
       memcpy(w + 4, x->wave[k], MX_WAVE_BYTES);
       w += 4 + MX_WAVE_BYTES;
    }
+   *w++ = 0xff;
+   for (int k = 0; k < UI_PATTERNS; ++k) {
+      if (!more[k][0]) continue;
+      *w++ = (uint8_t)k;
+      *w++ = (uint8_t)(more[k][0] >> 8);
+      *w++ = (uint8_t)more[k][0];
+      for (int i = 1; i <= more[k][0]; ++i) { *w++ = (uint8_t)(more[k][i] >> 8); *w++ = (uint8_t)more[k][i]; }
+   }
    *w = 0xff;
+   free(more);
    const bool ok = put(st, b, 8 + size) && su_save_for(p, st, context);
    free(b);
    return ok;
@@ -662,6 +693,21 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
          memcpy(x->wave_mem[k], r + 5, MX_WAVE_BYTES);
          x->wave[k] = x->wave_mem[k];
          r += 5 + MX_WAVE_BYTES;
+      }
+      /* then, since 0.14.0, the MIDI tracks' notes past a step's sixth (ms_state_take has emptied the lists) */
+      if (r < d + size && *r == 0xff) ++r;
+      while (r + 3 <= d + size && *r < UI_PATTERNS) {
+         const int k = r[0], n = r[1] << 8 | r[2];
+         MsMore *o = &x->mmore[k];
+         if (n > MS_MORE || r + 3 + 2 * n > d + size) break;
+         if (mo_lock(o)) {
+            for (int i = 0; i < n; ++i) {
+               const int e = r[3 + 2 * i] << 8 | r[4 + 2 * i];
+               if ((e >> 6 & 7) < SU_TRACKS) mo_insert(o, e >> 6 & 7, e & 63, e >> 9);
+            }
+            mo_unlock(o);
+         }
+         r += 3 + 2 * n;
       }
    }
    x->song_at = d[13];

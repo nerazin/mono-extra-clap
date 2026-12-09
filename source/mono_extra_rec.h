@@ -54,13 +54,13 @@ static bool mx_note_in(Super *u, int channel, int key, int vel, int src) {
       gr_remove(q, step, GR_OFF);
       if (x->live_fresh) {
          x->live_fresh = false;
-         gr_no_notes(q, step);
-         gr_set(q, step, 0, key);
+         gr_no_notes(x, q, step);
+         gr_set(x, q, step, 0, key);
          while (s->seq_nheld) su_seq_note(u, s, s->seq_held[--s->seq_nheld], 0);
       } else {
          bool there = false;
-         for (int k = 0; gr_note(q, step, k) >= 0; ++k) there |= gr_note(q, step, k) == key;
-         if (!there) gr_append(q, step, key);
+         for (int k = 0; gr_note(x, q, step, k) >= 0; ++k) there |= gr_note(x, q, step, k) == key;
+         if (!there) gr_append(x, q, step, key);
       }
       if (s->seq_nheld < MT_HELD) s->seq_held[s->seq_nheld++] = (uint8_t)key;
       su_seq_note(u, s, key, vel);
@@ -88,6 +88,7 @@ static void xr_grid(Extra *x, bool on) {   /* 0x224e20 */
 }
 static void xr_step(Extra *x, bool on) {   /* 0x247390 */
    if (on && !(x->rec & XR_STEP)) { x->cursor = 0; x->st_keys = x->st_trigs = 0; }
+   if (!on) x->st_open = false;
    x->rec = on ? x->rec | XR_STEP : x->rec & ~XR_STEP;
 }
 /* REC, PLAY and STOP pressed with no trig held, SCALE up and FUNCTION up. */
@@ -127,24 +128,26 @@ static void st_note(Extra *x, int t, int key, bool on) {   /* t from 8 up: a MID
    if (!on) {
       if (x->st_keys > 0) --x->st_keys;
       if (x->st_keys) return;
-      if (x->st_trigs) x->st_trigs = -1; else st_move(x, 1);
+      if (x->st_trigs) x->st_trigs = -1; else { x->st_open = false; x->chord_at = 0; st_move(x, 1); }   /* 0x21c848 */
       return;
    }
    if (!x->st_keys) {
-      const bool pitched = gr_note(q, s, 0) >= 0;
-      gr_no_notes(q, s);
+      x->st_open = false;   /* the first key: the cursor's step on the small keyboard, anew (0x21c848, 0x21d6a6) */
+      const bool pitched = gr_note(x, q, s, 0) >= 0;
+      gr_no_notes(x, q, s);
       if (!x->st_trigs) { gr_no_locks(q, s); gr_add(q, s, GR_ALL); gr_remove(q, s, GR_OFF); }
       else if (!pitched && !(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);
    }
-   if (!gr_append(q, s, key)) mx_message(x, "NOTE MEMORY FULL");
+   if (!gr_append(x, q, s, key)) mx_message(x, x->midi ? "MIDI-NOTE MEMORY FULL" : "NOTE MEMORY FULL");
    ++x->st_keys;
+   gr_show(x);
    if (t >= 8) su_state_changed(mx_su(x), "Step"); else mt_ui_pattern_changed(&mx_tr(x, t)->plugin, "Step");
 }
 /* ENTER/YES empties the cursor's step, EXIT/NO makes it a NOTE OFF; the cursor moves on (0x24771c, 0x247826). */
 static void st_clear(Extra *x, bool off) {
    MtPattern *q = gr_pat(x);
    const int s = x->cursor;
-   gr_no_notes(q, s);
+   gr_no_notes(x, q, s);
    gr_no_locks(q, s);
    gr_remove(q, s, GR_ANY);
    if (off) gr_add(q, s, GR_OFF);
@@ -153,18 +156,30 @@ static void st_clear(Extra *x, bool off) {
 }
 /* A TRIG key in STEP RECORDING puts the cursor on its step (0x2436b2); with FUNCTION it plays its note. */
 static void st_trig(Extra *x, int key, bool down) {
-   if (!down) { if (x->st_trigs > 0) --x->st_trigs; else x->st_trigs = 0; return; }
+   if (!down) {
+      if (x->st_trigs > 0) --x->st_trigs; else x->st_trigs = 0;
+      if (!x->st_trigs && !x->st_keys) { x->st_open = false; x->chord_at = 0; }   /* the last one, with no key down: the small keyboard goes (0x247332; seen on the unit) */
+      return;
+   }
    const int n = pat_length(gr_pat(x)), s = 16 * x->spage + key;
    x->cursor = s < n ? s : n - 1;
    ++x->st_trigs;
 }
 static bool st_button(Extra *x, int b, bool down) {
    if (!(x->rec & XR_STEP) || x->held_step >= 0) return false;
-   if (b != XB_LEFT && b != XB_RIGHT && b != XB_YES && b != XB_NO) return false;
+   /* With a key down or a TRIG key held (0x243710) the arrows edit the cursor's step as a held trig's: LEFT and RIGHT its
+    * note or the chord list's entry (0x21cdac), and with the small keyboard there UP and DOWN the row or the list's
+    * cursor (0x21cbe6), ENTER/YES into the list (0x21cad8), EXIT/NO the entry out (0x21d714). */
+   const bool edit = x->st_keys || x->st_trigs, list = edit && x->st_open;
+   if (b != XB_LEFT && b != XB_RIGHT && b != XB_YES && b != XB_NO && !(list && (b == XB_UP || b == XB_DOWN))) return false;
    if (!down) return true;
-   if (x->st_keys) return true;   /* shortcut: with a key held the unit edits the step's chord list here (0x21d714); not built */
-   if (b == XB_LEFT || b == XB_RIGHT) st_move(x, b == XB_RIGHT ? 1 : -1);
+   if (edit && (b == XB_LEFT || b == XB_RIGHT)) { if (!x->st_open) gr_show(x); gr_sideways(x, b == XB_RIGHT ? 1 : -1); gr_show(x); }
+   else if (list && (b == XB_UP || b == XB_DOWN)) gr_updown(x, b == XB_UP ? 1 : -1);
+   else if (list && b == XB_YES) gr_yes(x);
+   else if (list) gr_no(x, true);
+   else if (b == XB_LEFT || b == XB_RIGHT) st_move(x, b == XB_RIGHT ? 1 : -1);
    else st_clear(x, b == XB_NO);
+   if (list) gr_show(x);
    return true;
 }
 static void st_leds(const Extra *x, uint8_t *led) {
@@ -193,10 +208,10 @@ static void xr_tick(Extra *x) {
       if (at >= 8 && (x->rec & XR_LIVE)) su_state_changed(mx_su(x), "Record");
       if ((x->rec & XR_GRID) && x->held_step >= 0 && t == x->track && vel) {   /* a held trig takes the note (0x24c3fa) */
          MtPattern *q = gr_pat(x);
-         if (!before) gr_no_notes(q, x->held_step);
-         if (!gr_append(q, x->held_step, key)) mx_message(x, "NOTE MEMORY FULL");
+         if (!before) gr_no_notes(x, q, x->held_step);
+         if (!gr_append(x, q, x->held_step, key)) mx_message(x, x->midi ? "MIDI-NOTE MEMORY FULL" : "NOTE MEMORY FULL");
          x->drop = 0;
-         x->kb_open = true;
+         gr_show(x);
          gr_changed(x, "Note");
       } else if (x->rec & XR_STEP) st_note(x, at, key, vel != 0);
    }

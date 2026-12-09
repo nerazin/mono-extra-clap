@@ -1592,6 +1592,40 @@ int main(int argc, char **argv) {
          free(one);
          done(q);
       }
+      {  /* 0.14.0: a MIDI track's step holds more than six notes. A pattern's dump with twenty on one step, nine on another
+            track's and one more elsewhere is taken, goes out again as it came, and the state keeps all of them */
+         const clap_plugin_t *p = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         CHECK(p && p->init(p) && p->activate(p, 44100, 1, 4096), "create Mono Extra for the MIDI notes");
+         const clap_plugin_state_t *state = p->get_extension(p, CLAP_EXT_STATE);
+         static uint8_t pat[MX_PATTERN_SIZE], back[MX_PATTERN_SIZE];
+         int n = 0;
+         pat_of(p, 4, pat);
+         pat[0xc0 + 7] = 0x09;        /* MIDI track 1: NOTE trigs on steps 1 and 4 */
+         pat[0xc0 + 8 * 2 + 7] = 0x08;   /* MIDI track 3: one on step 4 */
+         #define NOTE(step, track, note) (pat[0x14d8 + 2 * n] = (uint8_t)(((step) | (track) << 6 | (note) << 9) >> 8), pat[0x14d8 + 2 * n + 1] = (uint8_t)((step) | (track) << 6), ++n)
+         for (int i = 0; i < 20; ++i) NOTE(0, 0, 100 - 3 * i);   /* in no order of pitch: the order they were put in is kept */
+         NOTE(3, 0, 60);
+         for (int i = 0; i < 9; ++i) NOTE(3, 2, 40 + 5 * i);
+         #undef NOTE
+         pat[0x552] = 0; pat[0x553] = (uint8_t)n;
+         pat_send(p, 4, pat);
+         pat_of(p, 4, back);
+         CHECK(!memcmp(pat + 0x14d8, back + 0x14d8, 800) && back[0x553] == 30 && !memcmp(pat + 0xc0, back + 0xc0, 48), "thirty notes on three steps of the MIDI tracks come back as sent: %d", back[0x553]);
+         Buffer a = {0};
+         clap_ostream_t os = {&a, buf_write};
+         clap_istream_t is = {&a, buf_read};
+         const clap_plugin_t *q = listed->create_plugin(listed, &host, "works.reconstruction.monoextra");
+         q->init(q);
+         q->activate(q, 44100, 1, 4096);
+         CHECK(state->save(p, &os) && state->load(q, &is), "the state with them");
+         memset(back, 0, sizeof back);
+         pat_of(q, 4, back);
+         CHECK(!memcmp(pat + 0x14d8, back + 0x14d8, 800) && back[0x553] == 30, "the instance that loaded it has all thirty: %d", back[0x553]);
+         pat_of(q, 5, back);
+         CHECK(back[0x553] == 0, "and none in another pattern: %d", back[0x553]);
+         done(q);
+         done(p);
+      }
       {  /* 0.12.0: a user's DigiPRO waveform. Its dump is taken into the Digibank's place, DDRW plays and names it, the state
             keeps it, it goes out again as the same bytes, and erased the factory's wave is back */
          enum { PACKED = 2044 * 3 / 7 * 8, WHOLE = 14 + PACKED + 5 };

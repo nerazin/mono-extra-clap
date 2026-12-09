@@ -9,7 +9,7 @@
  *   lcd [FILE.pgm]          the LCD as 64 lines of # and ., or a PGM (a lit pixel black, as the lab's)
  *   leds                    every LED that is lit
  *   midi B0 B1 [B2]         a MIDI message in (hex)
- *   midiout                 the MIDI it sent since the last one (hex)
+ *   midiout [all]           the MIDI it sent since the last one (hex); all: with the clock's ticks
  *   host play|stop [BPM]    the host's transport
  *   get ID / set ID VALUE   a parameter
  *   level                   the peak of each output since the last one, in 24-bit units
@@ -33,11 +33,11 @@ static uint32_t in_n;
 static uint32_t ev_size(const clap_input_events_t *e) { (void)e; return in_n; }
 static const clap_event_header_t *ev_get(const clap_input_events_t *e, uint32_t i) { (void)e; return &in_ev[i].h; }
 static const clap_input_events_t in_events = {NULL, ev_size, ev_get};
-static uint8_t midi_out[4096][3];
+static uint8_t midi_out[65536][3];
 static int midi_n;
 static bool out_push(const clap_output_events_t *o, const clap_event_header_t *h) {
    (void)o;
-   if (h->type == CLAP_EVENT_MIDI && ((const clap_event_midi_t *)h)->data[0] != 0xf8 && midi_n < 4096) memcpy(midi_out[midi_n++], ((const clap_event_midi_t *)h)->data, 3);   /* the clock is left out, as the unit's harness leaves it */
+   if (h->type == CLAP_EVENT_MIDI && midi_n < 65536) memcpy(midi_out[midi_n++], ((const clap_event_midi_t *)h)->data, 3);   /* the clock is left out, as the unit's harness leaves it */
    return true;
 }
 static const clap_output_events_t out_events = {NULL, out_push};
@@ -174,7 +174,7 @@ int main(int argc, char **argv) {
          if (in_n == 64) run(64);
          in_ev[in_n++].m = (clap_event_midi_t){{sizeof(clap_event_midi_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {(uint8_t)m[0], (uint8_t)m[1], (uint8_t)m[2]}};
       }
-      else if (!strcmp(a, "midiout")) { for (int i = 0; i < midi_n; ++i) printf("%02x %02x %02x\n", midi_out[i][0], midi_out[i][1], midi_out[i][2]); midi_n = 0; }
+      else if (!strcmp(a, "midiout")) { for (int i = 0; i < midi_n; ++i) if (midi_out[i][0] != 0xf8 || strstr(rest, "all")) printf("%02x %02x %02x\n", midi_out[i][0], midi_out[i][1], midi_out[i][2]); midi_n = 0; }
       else if (!strcmp(a, "host")) { host_playing = !strcmp(b, "play"); if (host_playing) host_beat = 0; if (sscanf(rest, "%*s %lf", &x) == 1) host_bpm = x; run(64); }
       else if (!strcmp(a, "get") && sscanf(rest, "%d", &n) == 1) { if (!params->get_value(p, (clap_id)n, &x)) DIE("no parameter %d", n); printf("%d = %g\n", n, x); }
       else if (!strcmp(a, "set") && sscanf(rest, "%d %lf", &n, &x) == 2) {

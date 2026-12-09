@@ -271,6 +271,11 @@ static void scale_length(Extra *x, int n) {   /* all six tracks' (0x23d004): a p
          MtPattern *q = &x->mpat[m][k];
          if (!page_empty(q, dst)) continue;
          pat_fill_page(q, src, dst);
+         uint16_t more[MS_MORE];   /* with the notes past a step's sixth */
+         int count = mo_pull(x, k, m, more);
+         for (int i = 0, was = count; i < was && count < MS_MORE; ++i)
+            if ((more[i] & 63) / 16 == src) more[count++] = (uint16_t)((more[i] & ~63) | ((more[i] & 63) % 16 + 16 * dst));
+         mo_push(x, k, m, more, count);
          atomic_fetch_or(&x->mswing[k][m], (atomic_load(&x->mswing[k][m]) >> (16 * src) & 0xffff) << (16 * dst));
          atomic_fetch_or(&x->mslide[k][m], (atomic_load(&x->mslide[k][m]) >> (16 * src) & 0xffff) << (16 * dst));
       }

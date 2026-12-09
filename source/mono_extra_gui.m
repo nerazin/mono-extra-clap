@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_13_0
+#define PanelView MonoExtraPanelView_0_14_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -896,11 +896,14 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    const NSRect trk = px(2.4, rowY - 3, 12, 6);
    fillRound(trk, 3 * S, C(m->poly ? 0xc4a3ff : 0x26313d, 1));
    sayAt(m->poly ? @"POLY" : [NSString stringWithFormat:@"T%d", m->track + 1], mono(S * 3, NSFontWeightBold), C(m->poly ? ON : VALUE, 1), 8.4, rowY, 1);
-   if (m->rec) { [C(RECR, 1) setFill]; CGContextFillEllipseInRect(g, px(15.6, rowY - 2.5, 5, 5)); }
-   const NSRect sign = px(22.4, rowY - 3, 6, 6);
-   if (m->run == 1) tri(NSInsetRect(sign, 0.6, 0), 0, C(PLAYG, m->lit ? 1 : 0.4), NO);
-   else if (m->run == 2) { fillRound(NSMakeRect(NSMinX(sign) + 1.5, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); fillRound(NSMakeRect(NSMaxX(sign) - 6, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); }
-   else fillRound(NSInsetRect(sign, 1.2, 1.2), 2.5, C(0x6b7684, 1));
+   if (m->rec == 2) sayAt(@"STEP", mono(S * 3, NSFontWeightBold), C(RECR, 1), 22, rowY, 1);   /* STEP RECORDING: the word, as the unit has it there */
+   else {
+      if (m->rec) { [C(RECR, 1) setFill]; CGContextFillEllipseInRect(g, px(15.6, rowY - 2.5, 5, 5)); }
+      const NSRect sign = px(22.4, rowY - 3, 6, 6);
+      if (m->run == 1) tri(NSInsetRect(sign, 0.6, 0), 0, C(PLAYG, m->lit ? 1 : 0.4), NO);
+      else if (m->run == 2) { fillRound(NSMakeRect(NSMinX(sign) + 1.5, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); fillRound(NSMakeRect(NSMaxX(sign) - 6, NSMinY(sign) + 1, 4.5, sign.size.height - 2), 1.5, C(INK, 1)); }
+      else fillRound(NSInsetRect(sign, 1.2, 1.2), 2.5, C(0x6b7684, 1));
+   }
    [dim setFill];
    NSRectFill(NSMakeRect(pt(30.6, 0).x - 0.5, pt(0, top + 1.2).y, 1, (kTileH - 2.4) * S));
    /* the level of the track in focus */

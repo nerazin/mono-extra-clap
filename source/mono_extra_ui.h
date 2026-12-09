@@ -362,8 +362,8 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
                 || (b >= XB_TRIG1 && b <= XB_TRIG16 && (x->rec & (XR_GRID | XR_STEP))))) mx_knobs_fresh(x);
    if (!down && b == XB_FUNCTION && x->tempo_wait) { mx_tempo(x, x->tempo_wait); x->tempo_wait = 0; }   /* a tempo that waited for FUNCTION to go */
    const int w = mx_top(x);
-   if (w && mx_win[w].button && mx_win[w].button(x, b, down)) return;
-   mx_main_button(x, b, down);
+   if (!(w && mx_win[w].button && mx_win[w].button(x, b, down))) mx_main_button(x, b, down);
+   atomic_store(&x->grid_takes, x->midi && (x->rec & XR_GRID) && x->held_step >= 0 ? x->track + 1 : 0);
 }
 void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    Extra *x = mx_of(p);
@@ -403,7 +403,7 @@ void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
    }
    x->knob_acc[k] = 0;
    x->drop = 0;
-   x->kb_open = true;
+   if (!x->kb_open) gr_show(x);
    x->shown_until[k] = x->now + 3.0;
    gr_changed(x, locked ? "Clear Lock" : "Lock");
 }
@@ -547,7 +547,7 @@ static void mx_main_values(Extra *x, XGMain *m) {
    const int run = atomic_load(&x->run_pub);
    m->run = (uint8_t)run;
    m->beat = (int8_t)(run ? (long)(atomic_load(&x->clock_pub) / 24) % 4 : -1);   /* 24 clocks a beat */
-   m->rec = x->rec != 0;
+   m->rec = x->rec & XR_STEP ? 2 : x->rec != 0;
    m->lit = fmod(atomic_load(&x->clock_pub), 48.0) < 24.0;
    m->level = (uint8_t)lrint(value(s, P_LEVEL));
    m->midi = x->midi;
@@ -596,10 +596,19 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
       xf_frame(l, 4 + 6 * i, 14, 5, 3, 1);
       if (run && step >= 0 && step / 16 == i) xf_hline(l, 5 + 6 * i, 15, 3, 1);
    }
-   if (x->rec) xd_sign(l, 5, 21, XS_REC);
    const bool lit = fmod(atomic_load(&x->clock_pub), 48.0) < 24.0;   /* what flashes while playing: a beat on, a beat off (seen on the unit) */
-   if (run != 1) xd_sign(l, 21, 21, run == 2 ? XS_PAUSE : XS_STOP);
-   else if (lit) for (int i = 0; i < 7; ++i) xf_hline(l, 14, 20 + i, i < 4 ? i + 2 : 8 - i, 1);
+   if (x->rec & XR_STEP) {   /* STEP RECORDING: the word in place of the signs (seen on the unit; its short blinks are left out) */
+      static const uint8_t glyph[4][5] = {{0x1f, 0x10, 0x1f, 0x01, 0x1f}, {0x1f, 0x04, 0x04, 0x04, 0x04}, {0x1f, 0x10, 0x1f, 0x10, 0x1f}, {0x1f, 0x11, 0x1f, 0x10, 0x10}};
+      XGOp *o = xg_add(l, XG_TEXT, 4, 21, 6, 6, 1);
+      if (o) { o->font = XG_FONT_LABEL; xg_text(o, "STEP"); }
+      ++xg_quiet;
+      for (int g = 0; g < 4; ++g) for (int r = 0; r < 5; ++r) for (int c = 0; c < 5; ++c) if (glyph[g][r] >> (4 - c) & 1) xf_pixel(l, 4 + 6 * g + c, 21 + r, 1);
+      --xg_quiet;
+   } else {
+      if (x->rec) xd_sign(l, 5, 21, XS_REC);
+      if (run != 1) xd_sign(l, 21, 21, run == 2 ? XS_PAUSE : XS_STOP);
+      else if (lit) for (int i = 0; i < 7; ++i) xf_hline(l, 14, 20 + i, i < 4 ? i + 2 : 8 - i, 1);
+   }
    /* the level of the track in focus */
    xd_tiny(l, 33, 2, "LEV", 1);
    xd_dots_h(l, 31, 46, 8);
@@ -655,7 +664,7 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    xg_role = XC_SONG;
    if (x->song) song_panel(x, l);
    xg_role = XC_NOTE;
-   if (x->held_step >= 0 && x->kb_open) gr_draw(x, l);
+   if (x->held_step >= 0 ? x->kb_open : (x->rec & XR_STEP) && x->st_open) gr_draw(x, l);
    xg_role = XC_SCREEN;
 }
 
@@ -732,10 +741,10 @@ static void mx_pads(Extra *x, XPad *pd, int run, int step) {
       d->flags = (uint8_t)((s >= n ? XTF_DIM : 0) | (run == 1 && step == s ? XTF_PLAY : 0) | ((x->rec & XR_STEP) && s == x->cursor ? XTF_LIT : 0)
                            | (slide >> s & 1 ? XTF_SLIDE : 0) | (swing >> s & 1 ? XTF_SWING : 0));
       snprintf(d->label, sizeof d->label, "%d", s + 1);
-      const int notes = gr_count(q, s);
+      const int notes = gr_count(x, q, s);
       if (notes && (d->trigs & GR_ALL)) {   /* the note, and how many more the chord has */
          char name[8];
-         gr_note_name(gr_note(q, s, 0), name, sizeof name);
+         gr_note_name(gr_note(x, q, s, 0), name, sizeof name);
          if (notes > 1) snprintf(d->text, sizeof d->text, "%s+%d", name, notes - 1); else snprintf(d->text, sizeof d->text, "%s", name);
       }
    }
@@ -746,7 +755,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    const Plugin *s = mx_tr(x, x->track);
    x->now = now;
    if (mx_top(x) == W_OCTAVE && now >= x->popup_until) mx_win_close(x);
-   if (x->held && now - x->held_since >= 0.6) { x->drop = 0; x->kb_open = true; }   /* held long: the trigs stay, the small keyboard comes */
+   if (x->held && now - x->held_since >= 0.6) { x->drop = 0; if (!x->kb_open) gr_show(x); }   /* held long: the trigs stay, the small keyboard comes */
    xr_tick(x);
    if (x->song) song_follow(x);
    if (x->nudge_from && (x->down[XB_LEFT] || x->down[XB_RIGHT]) && abs(x->nudge_by) < 10 && now - x->nudge_at >= 0.1) {   /* a held nudge goes on */

@@ -1,0 +1,12 @@
+== no at once
+00716d88: ff ff ff ff
+== no with the keyboard, one note
+00716d88: 30 ff ff ff
+== the first of three out
+00716d88: 31 ff ff ff
+00717038: 01
+007182dc: 64 00 00 00 00 00 00 00
+== all but one
+00716d88: 32 ff ff ff
+00717038: 00
+007182dc: 00 00 00 00 00 00 00 00

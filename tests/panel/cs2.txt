@@ -1,0 +1,33 @@
+press REC
+tap STOP
+release REC
+midi 90 3c 64
+run 3000
+midi 80 3c 00
+run 3000
+tap LEFT
+press TRIG1
+run 3000
+tap RIGHT
+tap DOWN
+tap YES
+tap NO
+release TRIG1
+run 3000
+echo trig held
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8
+ram 716ae4 0x30
+midi 90 40 64
+run 3000
+press TRIG3
+run 3000
+midi 80 40 00
+run 3000
+tap RIGHT
+release TRIG3
+run 3000
+echo key then trig
+ram 716d88 4
+ram 716ae4 0x30

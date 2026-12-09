@@ -1,0 +1,29 @@
+tap REC
+tap TRIG1
+press TRIG1
+tap NO
+echo no at once
+ram 716d88 4
+tap RIGHT
+tap NO
+echo no with the keyboard, one note
+ram 716d88 4
+tap DOWN
+tap RIGHT
+tap DOWN
+tap RIGHT
+tap UP
+tap UP
+tap NO
+echo the first of three out
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8
+tap NO
+tap NO
+tap NO
+release TRIG1
+echo all but one
+ram 716d88 4
+ram 717038 1
+ram 7182dc 8

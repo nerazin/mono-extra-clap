@@ -1,0 +1,104 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+press TRIG1
+midi 99 30 64
+run 2000
+midi 99 32 64
+run 2000
+midi 99 34 64
+run 2000
+midi 99 35 64
+run 2000
+midi 99 37 64
+run 2000
+midi 99 39 64
+run 2000
+midi 99 3b 64
+run 2000
+midi 99 3c 64
+run 2000
+midi 99 3e 64
+run 2000
+midi 89 30 00
+run 1000
+midi 89 32 00
+run 1000
+midi 89 34 00
+run 1000
+midi 89 35 00
+run 1000
+midi 89 37 00
+run 1000
+midi 89 39 00
+run 1000
+midi 89 3b 00
+run 1000
+midi 89 3c 00
+run 1000
+midi 89 3e 00
+run 1000
+echo nine keys
+ram 717036 2
+ram 717fbc 0x20
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap DOWN
+tap NO
+tap UP
+tap UP
+tap UP
+tap UP
+tap NO
+tap RIGHT
+release TRIG1
+echo edited
+ram 717036 2
+ram 717fbc 0x20
+tap TRIG5
+press TRIG5
+midi 99 40 64
+run 2000
+midi 99 43 64
+run 2000
+midi 99 40 64
+run 2000
+midi 89 40 00
+midi 89 43 00
+midi 89 40 00
+run 2000
+release TRIG5
+echo twice the same
+ram 717036 2
+ram 717fbc 0x20
+press SCALE
+tap REC
+release SCALE
+tap TRACK2
+press SCALE
+tap STOP
+release SCALE
+echo pasted
+ram 717036 2
+ram 717fbc 0x30
+press FUNCTION
+tap RIGHT
+release FUNCTION
+echo rotated
+ram 717036 2
+ram 717fbc 0x30
+tap REC
+midiout
+tap PLAY
+run 30000
+tap STOP
+run 3000
+echo played
+midiout

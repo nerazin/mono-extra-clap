@@ -1,0 +1,1680 @@
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+press TRIG1
+midi 99 00 64
+run 300
+midi 99 01 64
+run 300
+midi 99 02 64
+run 300
+midi 99 03 64
+run 300
+midi 99 04 64
+run 300
+midi 99 05 64
+run 300
+midi 99 06 64
+run 300
+midi 99 07 64
+run 300
+midi 99 08 64
+run 300
+midi 99 09 64
+run 300
+midi 99 0a 64
+run 300
+midi 99 0b 64
+run 300
+midi 99 0c 64
+run 300
+midi 99 0d 64
+run 300
+midi 99 0e 64
+run 300
+midi 99 0f 64
+run 300
+midi 99 10 64
+run 300
+midi 99 11 64
+run 300
+midi 99 12 64
+run 300
+midi 99 13 64
+run 300
+midi 99 14 64
+run 300
+midi 99 15 64
+run 300
+midi 99 16 64
+run 300
+midi 99 17 64
+run 300
+midi 99 18 64
+run 300
+midi 99 19 64
+run 300
+midi 99 1a 64
+run 300
+midi 99 1b 64
+run 300
+midi 99 1c 64
+run 300
+midi 99 1d 64
+run 300
+midi 99 1e 64
+run 300
+midi 99 1f 64
+run 300
+midi 99 20 64
+run 300
+midi 99 21 64
+run 300
+midi 99 22 64
+run 300
+midi 99 23 64
+run 300
+midi 99 24 64
+run 300
+midi 99 25 64
+run 300
+midi 99 26 64
+run 300
+midi 99 27 64
+run 300
+midi 99 28 64
+run 300
+midi 99 29 64
+run 300
+midi 99 2a 64
+run 300
+midi 99 2b 64
+run 300
+midi 99 2c 64
+run 300
+midi 99 2d 64
+run 300
+midi 99 2e 64
+run 300
+midi 99 2f 64
+run 300
+midi 99 30 64
+run 300
+midi 99 31 64
+run 300
+midi 99 32 64
+run 300
+midi 99 33 64
+run 300
+midi 99 34 64
+run 300
+midi 99 35 64
+run 300
+midi 99 36 64
+run 300
+midi 99 37 64
+run 300
+midi 99 38 64
+run 300
+midi 99 39 64
+run 300
+midi 99 3a 64
+run 300
+midi 99 3b 64
+run 300
+midi 99 3c 64
+run 300
+midi 99 3d 64
+run 300
+midi 99 3e 64
+run 300
+midi 99 3f 64
+run 300
+midi 99 40 64
+run 300
+midi 99 41 64
+run 300
+midi 99 42 64
+run 300
+midi 99 43 64
+run 300
+midi 99 44 64
+run 300
+midi 99 45 64
+run 300
+midi 99 46 64
+run 300
+midi 99 47 64
+run 300
+midi 99 48 64
+run 300
+midi 99 49 64
+run 300
+midi 99 4a 64
+run 300
+midi 99 4b 64
+run 300
+midi 99 4c 64
+run 300
+midi 99 4d 64
+run 300
+midi 99 4e 64
+run 300
+midi 99 4f 64
+run 300
+midi 99 50 64
+run 300
+midi 99 51 64
+run 300
+midi 99 52 64
+run 300
+midi 99 53 64
+run 300
+midi 99 54 64
+run 300
+midi 99 55 64
+run 300
+midi 99 56 64
+run 300
+midi 99 57 64
+run 300
+midi 99 58 64
+run 300
+midi 99 59 64
+run 300
+midi 99 5a 64
+run 300
+midi 99 5b 64
+run 300
+midi 99 5c 64
+run 300
+midi 99 5d 64
+run 300
+midi 99 5e 64
+run 300
+midi 99 5f 64
+run 300
+midi 99 60 64
+run 300
+midi 99 61 64
+run 300
+midi 99 62 64
+run 300
+midi 99 63 64
+run 300
+midi 99 64 64
+run 300
+midi 99 65 64
+run 300
+midi 99 66 64
+run 300
+midi 99 67 64
+run 300
+midi 99 68 64
+run 300
+midi 99 69 64
+run 300
+midi 99 6a 64
+run 300
+midi 99 6b 64
+run 300
+midi 99 6c 64
+run 300
+midi 99 6d 64
+run 300
+midi 99 6e 64
+run 300
+midi 99 6f 64
+run 300
+midi 99 70 64
+run 300
+midi 99 71 64
+run 300
+midi 99 72 64
+run 300
+midi 99 73 64
+run 300
+midi 99 74 64
+run 300
+midi 99 75 64
+run 300
+midi 99 76 64
+run 300
+midi 99 77 64
+run 300
+midi 99 78 64
+run 300
+midi 99 79 64
+run 300
+midi 99 7a 64
+run 300
+midi 99 7b 64
+run 300
+midi 99 7c 64
+run 300
+midi 99 7d 64
+run 300
+midi 99 7e 64
+run 300
+midi 99 7f 64
+run 300
+midi 89 00 00
+run 100
+midi 89 01 00
+run 100
+midi 89 02 00
+run 100
+midi 89 03 00
+run 100
+midi 89 04 00
+run 100
+midi 89 05 00
+run 100
+midi 89 06 00
+run 100
+midi 89 07 00
+run 100
+midi 89 08 00
+run 100
+midi 89 09 00
+run 100
+midi 89 0a 00
+run 100
+midi 89 0b 00
+run 100
+midi 89 0c 00
+run 100
+midi 89 0d 00
+run 100
+midi 89 0e 00
+run 100
+midi 89 0f 00
+run 100
+midi 89 10 00
+run 100
+midi 89 11 00
+run 100
+midi 89 12 00
+run 100
+midi 89 13 00
+run 100
+midi 89 14 00
+run 100
+midi 89 15 00
+run 100
+midi 89 16 00
+run 100
+midi 89 17 00
+run 100
+midi 89 18 00
+run 100
+midi 89 19 00
+run 100
+midi 89 1a 00
+run 100
+midi 89 1b 00
+run 100
+midi 89 1c 00
+run 100
+midi 89 1d 00
+run 100
+midi 89 1e 00
+run 100
+midi 89 1f 00
+run 100
+midi 89 20 00
+run 100
+midi 89 21 00
+run 100
+midi 89 22 00
+run 100
+midi 89 23 00
+run 100
+midi 89 24 00
+run 100
+midi 89 25 00
+run 100
+midi 89 26 00
+run 100
+midi 89 27 00
+run 100
+midi 89 28 00
+run 100
+midi 89 29 00
+run 100
+midi 89 2a 00
+run 100
+midi 89 2b 00
+run 100
+midi 89 2c 00
+run 100
+midi 89 2d 00
+run 100
+midi 89 2e 00
+run 100
+midi 89 2f 00
+run 100
+midi 89 30 00
+run 100
+midi 89 31 00
+run 100
+midi 89 32 00
+run 100
+midi 89 33 00
+run 100
+midi 89 34 00
+run 100
+midi 89 35 00
+run 100
+midi 89 36 00
+run 100
+midi 89 37 00
+run 100
+midi 89 38 00
+run 100
+midi 89 39 00
+run 100
+midi 89 3a 00
+run 100
+midi 89 3b 00
+run 100
+midi 89 3c 00
+run 100
+midi 89 3d 00
+run 100
+midi 89 3e 00
+run 100
+midi 89 3f 00
+run 100
+midi 89 40 00
+run 100
+midi 89 41 00
+run 100
+midi 89 42 00
+run 100
+midi 89 43 00
+run 100
+midi 89 44 00
+run 100
+midi 89 45 00
+run 100
+midi 89 46 00
+run 100
+midi 89 47 00
+run 100
+midi 89 48 00
+run 100
+midi 89 49 00
+run 100
+midi 89 4a 00
+run 100
+midi 89 4b 00
+run 100
+midi 89 4c 00
+run 100
+midi 89 4d 00
+run 100
+midi 89 4e 00
+run 100
+midi 89 4f 00
+run 100
+midi 89 50 00
+run 100
+midi 89 51 00
+run 100
+midi 89 52 00
+run 100
+midi 89 53 00
+run 100
+midi 89 54 00
+run 100
+midi 89 55 00
+run 100
+midi 89 56 00
+run 100
+midi 89 57 00
+run 100
+midi 89 58 00
+run 100
+midi 89 59 00
+run 100
+midi 89 5a 00
+run 100
+midi 89 5b 00
+run 100
+midi 89 5c 00
+run 100
+midi 89 5d 00
+run 100
+midi 89 5e 00
+run 100
+midi 89 5f 00
+run 100
+midi 89 60 00
+run 100
+midi 89 61 00
+run 100
+midi 89 62 00
+run 100
+midi 89 63 00
+run 100
+midi 89 64 00
+run 100
+midi 89 65 00
+run 100
+midi 89 66 00
+run 100
+midi 89 67 00
+run 100
+midi 89 68 00
+run 100
+midi 89 69 00
+run 100
+midi 89 6a 00
+run 100
+midi 89 6b 00
+run 100
+midi 89 6c 00
+run 100
+midi 89 6d 00
+run 100
+midi 89 6e 00
+run 100
+midi 89 6f 00
+run 100
+midi 89 70 00
+run 100
+midi 89 71 00
+run 100
+midi 89 72 00
+run 100
+midi 89 73 00
+run 100
+midi 89 74 00
+run 100
+midi 89 75 00
+run 100
+midi 89 76 00
+run 100
+midi 89 77 00
+run 100
+midi 89 78 00
+run 100
+midi 89 79 00
+run 100
+midi 89 7a 00
+run 100
+midi 89 7b 00
+run 100
+midi 89 7c 00
+run 100
+midi 89 7d 00
+run 100
+midi 89 7e 00
+run 100
+midi 89 7f 00
+run 100
+run 2000
+release TRIG1
+echo step 1
+ram 717036 2
+tap TRIG2
+press TRIG2
+midi 99 00 64
+run 300
+midi 99 01 64
+run 300
+midi 99 02 64
+run 300
+midi 99 03 64
+run 300
+midi 99 04 64
+run 300
+midi 99 05 64
+run 300
+midi 99 06 64
+run 300
+midi 99 07 64
+run 300
+midi 99 08 64
+run 300
+midi 99 09 64
+run 300
+midi 99 0a 64
+run 300
+midi 99 0b 64
+run 300
+midi 99 0c 64
+run 300
+midi 99 0d 64
+run 300
+midi 99 0e 64
+run 300
+midi 99 0f 64
+run 300
+midi 99 10 64
+run 300
+midi 99 11 64
+run 300
+midi 99 12 64
+run 300
+midi 99 13 64
+run 300
+midi 99 14 64
+run 300
+midi 99 15 64
+run 300
+midi 99 16 64
+run 300
+midi 99 17 64
+run 300
+midi 99 18 64
+run 300
+midi 99 19 64
+run 300
+midi 99 1a 64
+run 300
+midi 99 1b 64
+run 300
+midi 99 1c 64
+run 300
+midi 99 1d 64
+run 300
+midi 99 1e 64
+run 300
+midi 99 1f 64
+run 300
+midi 99 20 64
+run 300
+midi 99 21 64
+run 300
+midi 99 22 64
+run 300
+midi 99 23 64
+run 300
+midi 99 24 64
+run 300
+midi 99 25 64
+run 300
+midi 99 26 64
+run 300
+midi 99 27 64
+run 300
+midi 99 28 64
+run 300
+midi 99 29 64
+run 300
+midi 99 2a 64
+run 300
+midi 99 2b 64
+run 300
+midi 99 2c 64
+run 300
+midi 99 2d 64
+run 300
+midi 99 2e 64
+run 300
+midi 99 2f 64
+run 300
+midi 99 30 64
+run 300
+midi 99 31 64
+run 300
+midi 99 32 64
+run 300
+midi 99 33 64
+run 300
+midi 99 34 64
+run 300
+midi 99 35 64
+run 300
+midi 99 36 64
+run 300
+midi 99 37 64
+run 300
+midi 99 38 64
+run 300
+midi 99 39 64
+run 300
+midi 99 3a 64
+run 300
+midi 99 3b 64
+run 300
+midi 99 3c 64
+run 300
+midi 99 3d 64
+run 300
+midi 99 3e 64
+run 300
+midi 99 3f 64
+run 300
+midi 99 40 64
+run 300
+midi 99 41 64
+run 300
+midi 99 42 64
+run 300
+midi 99 43 64
+run 300
+midi 99 44 64
+run 300
+midi 99 45 64
+run 300
+midi 99 46 64
+run 300
+midi 99 47 64
+run 300
+midi 99 48 64
+run 300
+midi 99 49 64
+run 300
+midi 99 4a 64
+run 300
+midi 99 4b 64
+run 300
+midi 99 4c 64
+run 300
+midi 99 4d 64
+run 300
+midi 99 4e 64
+run 300
+midi 99 4f 64
+run 300
+midi 99 50 64
+run 300
+midi 99 51 64
+run 300
+midi 99 52 64
+run 300
+midi 99 53 64
+run 300
+midi 99 54 64
+run 300
+midi 99 55 64
+run 300
+midi 99 56 64
+run 300
+midi 99 57 64
+run 300
+midi 99 58 64
+run 300
+midi 99 59 64
+run 300
+midi 99 5a 64
+run 300
+midi 99 5b 64
+run 300
+midi 99 5c 64
+run 300
+midi 99 5d 64
+run 300
+midi 99 5e 64
+run 300
+midi 99 5f 64
+run 300
+midi 99 60 64
+run 300
+midi 99 61 64
+run 300
+midi 99 62 64
+run 300
+midi 99 63 64
+run 300
+midi 99 64 64
+run 300
+midi 99 65 64
+run 300
+midi 99 66 64
+run 300
+midi 99 67 64
+run 300
+midi 99 68 64
+run 300
+midi 99 69 64
+run 300
+midi 99 6a 64
+run 300
+midi 99 6b 64
+run 300
+midi 99 6c 64
+run 300
+midi 99 6d 64
+run 300
+midi 99 6e 64
+run 300
+midi 99 6f 64
+run 300
+midi 99 70 64
+run 300
+midi 99 71 64
+run 300
+midi 99 72 64
+run 300
+midi 99 73 64
+run 300
+midi 99 74 64
+run 300
+midi 99 75 64
+run 300
+midi 99 76 64
+run 300
+midi 99 77 64
+run 300
+midi 99 78 64
+run 300
+midi 99 79 64
+run 300
+midi 99 7a 64
+run 300
+midi 99 7b 64
+run 300
+midi 99 7c 64
+run 300
+midi 99 7d 64
+run 300
+midi 99 7e 64
+run 300
+midi 99 7f 64
+run 300
+midi 89 00 00
+run 100
+midi 89 01 00
+run 100
+midi 89 02 00
+run 100
+midi 89 03 00
+run 100
+midi 89 04 00
+run 100
+midi 89 05 00
+run 100
+midi 89 06 00
+run 100
+midi 89 07 00
+run 100
+midi 89 08 00
+run 100
+midi 89 09 00
+run 100
+midi 89 0a 00
+run 100
+midi 89 0b 00
+run 100
+midi 89 0c 00
+run 100
+midi 89 0d 00
+run 100
+midi 89 0e 00
+run 100
+midi 89 0f 00
+run 100
+midi 89 10 00
+run 100
+midi 89 11 00
+run 100
+midi 89 12 00
+run 100
+midi 89 13 00
+run 100
+midi 89 14 00
+run 100
+midi 89 15 00
+run 100
+midi 89 16 00
+run 100
+midi 89 17 00
+run 100
+midi 89 18 00
+run 100
+midi 89 19 00
+run 100
+midi 89 1a 00
+run 100
+midi 89 1b 00
+run 100
+midi 89 1c 00
+run 100
+midi 89 1d 00
+run 100
+midi 89 1e 00
+run 100
+midi 89 1f 00
+run 100
+midi 89 20 00
+run 100
+midi 89 21 00
+run 100
+midi 89 22 00
+run 100
+midi 89 23 00
+run 100
+midi 89 24 00
+run 100
+midi 89 25 00
+run 100
+midi 89 26 00
+run 100
+midi 89 27 00
+run 100
+midi 89 28 00
+run 100
+midi 89 29 00
+run 100
+midi 89 2a 00
+run 100
+midi 89 2b 00
+run 100
+midi 89 2c 00
+run 100
+midi 89 2d 00
+run 100
+midi 89 2e 00
+run 100
+midi 89 2f 00
+run 100
+midi 89 30 00
+run 100
+midi 89 31 00
+run 100
+midi 89 32 00
+run 100
+midi 89 33 00
+run 100
+midi 89 34 00
+run 100
+midi 89 35 00
+run 100
+midi 89 36 00
+run 100
+midi 89 37 00
+run 100
+midi 89 38 00
+run 100
+midi 89 39 00
+run 100
+midi 89 3a 00
+run 100
+midi 89 3b 00
+run 100
+midi 89 3c 00
+run 100
+midi 89 3d 00
+run 100
+midi 89 3e 00
+run 100
+midi 89 3f 00
+run 100
+midi 89 40 00
+run 100
+midi 89 41 00
+run 100
+midi 89 42 00
+run 100
+midi 89 43 00
+run 100
+midi 89 44 00
+run 100
+midi 89 45 00
+run 100
+midi 89 46 00
+run 100
+midi 89 47 00
+run 100
+midi 89 48 00
+run 100
+midi 89 49 00
+run 100
+midi 89 4a 00
+run 100
+midi 89 4b 00
+run 100
+midi 89 4c 00
+run 100
+midi 89 4d 00
+run 100
+midi 89 4e 00
+run 100
+midi 89 4f 00
+run 100
+midi 89 50 00
+run 100
+midi 89 51 00
+run 100
+midi 89 52 00
+run 100
+midi 89 53 00
+run 100
+midi 89 54 00
+run 100
+midi 89 55 00
+run 100
+midi 89 56 00
+run 100
+midi 89 57 00
+run 100
+midi 89 58 00
+run 100
+midi 89 59 00
+run 100
+midi 89 5a 00
+run 100
+midi 89 5b 00
+run 100
+midi 89 5c 00
+run 100
+midi 89 5d 00
+run 100
+midi 89 5e 00
+run 100
+midi 89 5f 00
+run 100
+midi 89 60 00
+run 100
+midi 89 61 00
+run 100
+midi 89 62 00
+run 100
+midi 89 63 00
+run 100
+midi 89 64 00
+run 100
+midi 89 65 00
+run 100
+midi 89 66 00
+run 100
+midi 89 67 00
+run 100
+midi 89 68 00
+run 100
+midi 89 69 00
+run 100
+midi 89 6a 00
+run 100
+midi 89 6b 00
+run 100
+midi 89 6c 00
+run 100
+midi 89 6d 00
+run 100
+midi 89 6e 00
+run 100
+midi 89 6f 00
+run 100
+midi 89 70 00
+run 100
+midi 89 71 00
+run 100
+midi 89 72 00
+run 100
+midi 89 73 00
+run 100
+midi 89 74 00
+run 100
+midi 89 75 00
+run 100
+midi 89 76 00
+run 100
+midi 89 77 00
+run 100
+midi 89 78 00
+run 100
+midi 89 79 00
+run 100
+midi 89 7a 00
+run 100
+midi 89 7b 00
+run 100
+midi 89 7c 00
+run 100
+midi 89 7d 00
+run 100
+midi 89 7e 00
+run 100
+midi 89 7f 00
+run 100
+run 2000
+release TRIG2
+echo step 2
+ram 717036 2
+tap TRIG3
+press TRIG3
+midi 99 00 64
+run 300
+midi 99 01 64
+run 300
+midi 99 02 64
+run 300
+midi 99 03 64
+run 300
+midi 99 04 64
+run 300
+midi 99 05 64
+run 300
+midi 99 06 64
+run 300
+midi 99 07 64
+run 300
+midi 99 08 64
+run 300
+midi 99 09 64
+run 300
+midi 99 0a 64
+run 300
+midi 99 0b 64
+run 300
+midi 99 0c 64
+run 300
+midi 99 0d 64
+run 300
+midi 99 0e 64
+run 300
+midi 99 0f 64
+run 300
+midi 99 10 64
+run 300
+midi 99 11 64
+run 300
+midi 99 12 64
+run 300
+midi 99 13 64
+run 300
+midi 99 14 64
+run 300
+midi 99 15 64
+run 300
+midi 99 16 64
+run 300
+midi 99 17 64
+run 300
+midi 99 18 64
+run 300
+midi 99 19 64
+run 300
+midi 99 1a 64
+run 300
+midi 99 1b 64
+run 300
+midi 99 1c 64
+run 300
+midi 99 1d 64
+run 300
+midi 99 1e 64
+run 300
+midi 99 1f 64
+run 300
+midi 99 20 64
+run 300
+midi 99 21 64
+run 300
+midi 99 22 64
+run 300
+midi 99 23 64
+run 300
+midi 99 24 64
+run 300
+midi 99 25 64
+run 300
+midi 99 26 64
+run 300
+midi 99 27 64
+run 300
+midi 99 28 64
+run 300
+midi 99 29 64
+run 300
+midi 99 2a 64
+run 300
+midi 99 2b 64
+run 300
+midi 99 2c 64
+run 300
+midi 99 2d 64
+run 300
+midi 99 2e 64
+run 300
+midi 99 2f 64
+run 300
+midi 99 30 64
+run 300
+midi 99 31 64
+run 300
+midi 99 32 64
+run 300
+midi 99 33 64
+run 300
+midi 99 34 64
+run 300
+midi 99 35 64
+run 300
+midi 99 36 64
+run 300
+midi 99 37 64
+run 300
+midi 99 38 64
+run 300
+midi 99 39 64
+run 300
+midi 99 3a 64
+run 300
+midi 99 3b 64
+run 300
+midi 99 3c 64
+run 300
+midi 99 3d 64
+run 300
+midi 99 3e 64
+run 300
+midi 99 3f 64
+run 300
+midi 99 40 64
+run 300
+midi 99 41 64
+run 300
+midi 99 42 64
+run 300
+midi 99 43 64
+run 300
+midi 99 44 64
+run 300
+midi 99 45 64
+run 300
+midi 99 46 64
+run 300
+midi 99 47 64
+run 300
+midi 99 48 64
+run 300
+midi 99 49 64
+run 300
+midi 99 4a 64
+run 300
+midi 99 4b 64
+run 300
+midi 99 4c 64
+run 300
+midi 99 4d 64
+run 300
+midi 99 4e 64
+run 300
+midi 99 4f 64
+run 300
+midi 99 50 64
+run 300
+midi 99 51 64
+run 300
+midi 99 52 64
+run 300
+midi 99 53 64
+run 300
+midi 99 54 64
+run 300
+midi 99 55 64
+run 300
+midi 99 56 64
+run 300
+midi 99 57 64
+run 300
+midi 99 58 64
+run 300
+midi 99 59 64
+run 300
+midi 99 5a 64
+run 300
+midi 99 5b 64
+run 300
+midi 99 5c 64
+run 300
+midi 99 5d 64
+run 300
+midi 99 5e 64
+run 300
+midi 99 5f 64
+run 300
+midi 99 60 64
+run 300
+midi 99 61 64
+run 300
+midi 99 62 64
+run 300
+midi 99 63 64
+run 300
+midi 99 64 64
+run 300
+midi 99 65 64
+run 300
+midi 99 66 64
+run 300
+midi 99 67 64
+run 300
+midi 99 68 64
+run 300
+midi 99 69 64
+run 300
+midi 99 6a 64
+run 300
+midi 99 6b 64
+run 300
+midi 99 6c 64
+run 300
+midi 99 6d 64
+run 300
+midi 99 6e 64
+run 300
+midi 99 6f 64
+run 300
+midi 99 70 64
+run 300
+midi 99 71 64
+run 300
+midi 99 72 64
+run 300
+midi 99 73 64
+run 300
+midi 99 74 64
+run 300
+midi 99 75 64
+run 300
+midi 99 76 64
+run 300
+midi 99 77 64
+run 300
+midi 99 78 64
+run 300
+midi 99 79 64
+run 300
+midi 99 7a 64
+run 300
+midi 99 7b 64
+run 300
+midi 99 7c 64
+run 300
+midi 99 7d 64
+run 300
+midi 99 7e 64
+run 300
+midi 99 7f 64
+run 300
+midi 89 00 00
+run 100
+midi 89 01 00
+run 100
+midi 89 02 00
+run 100
+midi 89 03 00
+run 100
+midi 89 04 00
+run 100
+midi 89 05 00
+run 100
+midi 89 06 00
+run 100
+midi 89 07 00
+run 100
+midi 89 08 00
+run 100
+midi 89 09 00
+run 100
+midi 89 0a 00
+run 100
+midi 89 0b 00
+run 100
+midi 89 0c 00
+run 100
+midi 89 0d 00
+run 100
+midi 89 0e 00
+run 100
+midi 89 0f 00
+run 100
+midi 89 10 00
+run 100
+midi 89 11 00
+run 100
+midi 89 12 00
+run 100
+midi 89 13 00
+run 100
+midi 89 14 00
+run 100
+midi 89 15 00
+run 100
+midi 89 16 00
+run 100
+midi 89 17 00
+run 100
+midi 89 18 00
+run 100
+midi 89 19 00
+run 100
+midi 89 1a 00
+run 100
+midi 89 1b 00
+run 100
+midi 89 1c 00
+run 100
+midi 89 1d 00
+run 100
+midi 89 1e 00
+run 100
+midi 89 1f 00
+run 100
+midi 89 20 00
+run 100
+midi 89 21 00
+run 100
+midi 89 22 00
+run 100
+midi 89 23 00
+run 100
+midi 89 24 00
+run 100
+midi 89 25 00
+run 100
+midi 89 26 00
+run 100
+midi 89 27 00
+run 100
+midi 89 28 00
+run 100
+midi 89 29 00
+run 100
+midi 89 2a 00
+run 100
+midi 89 2b 00
+run 100
+midi 89 2c 00
+run 100
+midi 89 2d 00
+run 100
+midi 89 2e 00
+run 100
+midi 89 2f 00
+run 100
+midi 89 30 00
+run 100
+midi 89 31 00
+run 100
+midi 89 32 00
+run 100
+midi 89 33 00
+run 100
+midi 89 34 00
+run 100
+midi 89 35 00
+run 100
+midi 89 36 00
+run 100
+midi 89 37 00
+run 100
+midi 89 38 00
+run 100
+midi 89 39 00
+run 100
+midi 89 3a 00
+run 100
+midi 89 3b 00
+run 100
+midi 89 3c 00
+run 100
+midi 89 3d 00
+run 100
+midi 89 3e 00
+run 100
+midi 89 3f 00
+run 100
+midi 89 40 00
+run 100
+midi 89 41 00
+run 100
+midi 89 42 00
+run 100
+midi 89 43 00
+run 100
+midi 89 44 00
+run 100
+midi 89 45 00
+run 100
+midi 89 46 00
+run 100
+midi 89 47 00
+run 100
+midi 89 48 00
+run 100
+midi 89 49 00
+run 100
+midi 89 4a 00
+run 100
+midi 89 4b 00
+run 100
+midi 89 4c 00
+run 100
+midi 89 4d 00
+run 100
+midi 89 4e 00
+run 100
+midi 89 4f 00
+run 100
+midi 89 50 00
+run 100
+midi 89 51 00
+run 100
+midi 89 52 00
+run 100
+midi 89 53 00
+run 100
+midi 89 54 00
+run 100
+midi 89 55 00
+run 100
+midi 89 56 00
+run 100
+midi 89 57 00
+run 100
+midi 89 58 00
+run 100
+midi 89 59 00
+run 100
+midi 89 5a 00
+run 100
+midi 89 5b 00
+run 100
+midi 89 5c 00
+run 100
+midi 89 5d 00
+run 100
+midi 89 5e 00
+run 100
+midi 89 5f 00
+run 100
+midi 89 60 00
+run 100
+midi 89 61 00
+run 100
+midi 89 62 00
+run 100
+midi 89 63 00
+run 100
+midi 89 64 00
+run 100
+midi 89 65 00
+run 100
+midi 89 66 00
+run 100
+midi 89 67 00
+run 100
+midi 89 68 00
+run 100
+midi 89 69 00
+run 100
+midi 89 6a 00
+run 100
+midi 89 6b 00
+run 100
+midi 89 6c 00
+run 100
+midi 89 6d 00
+run 100
+midi 89 6e 00
+run 100
+midi 89 6f 00
+run 100
+midi 89 70 00
+run 100
+midi 89 71 00
+run 100
+midi 89 72 00
+run 100
+midi 89 73 00
+run 100
+midi 89 74 00
+run 100
+midi 89 75 00
+run 100
+midi 89 76 00
+run 100
+midi 89 77 00
+run 100
+midi 89 78 00
+run 100
+midi 89 79 00
+run 100
+midi 89 7a 00
+run 100
+midi 89 7b 00
+run 100
+midi 89 7c 00
+run 100
+midi 89 7d 00
+run 100
+midi 89 7e 00
+run 100
+midi 89 7f 00
+run 100
+run 2000
+release TRIG3
+echo step 3
+ram 717036 2
+tap TRIG4
+press TRIG4
+midi 99 00 64
+run 300
+midi 99 01 64
+run 300
+midi 99 02 64
+run 300
+midi 99 03 64
+run 300
+midi 99 04 64
+run 300
+midi 99 05 64
+run 300
+midi 99 06 64
+run 300
+midi 99 07 64
+run 300
+midi 99 08 64
+run 300
+midi 99 09 64
+run 300
+midi 99 0a 64
+run 300
+midi 99 0b 64
+run 300
+midi 99 0c 64
+run 300
+midi 99 0d 64
+run 300
+midi 99 0e 64
+run 300
+midi 99 0f 64
+run 300
+midi 99 10 64
+run 300
+midi 99 11 64
+run 300
+midi 99 12 64
+run 300
+midi 99 13 64
+run 300
+midi 99 14 64
+run 300
+midi 99 15 64
+run 300
+midi 99 16 64
+run 300
+midi 99 17 64
+run 300
+midi 89 00 00
+run 100
+midi 89 01 00
+run 100
+midi 89 02 00
+run 100
+midi 89 03 00
+run 100
+midi 89 04 00
+run 100
+midi 89 05 00
+run 100
+midi 89 06 00
+run 100
+midi 89 07 00
+run 100
+midi 89 08 00
+run 100
+midi 89 09 00
+run 100
+midi 89 0a 00
+run 100
+midi 89 0b 00
+run 100
+midi 89 0c 00
+run 100
+midi 89 0d 00
+run 100
+midi 89 0e 00
+run 100
+midi 89 0f 00
+run 100
+midi 89 10 00
+run 100
+midi 89 11 00
+run 100
+midi 89 12 00
+run 100
+midi 89 13 00
+run 100
+midi 89 14 00
+run 100
+midi 89 15 00
+run 100
+midi 89 16 00
+run 100
+midi 89 17 00
+run 100
+run 2000
+release TRIG4
+echo step 4
+ram 717036 2
+echo the list
+ram 717fbc 0x40
+ram 7182bc 0x20
+press TRIG4
+tap DOWN
+tap DOWN
+tap DOWN
+tap NO
+release TRIG4
+echo one out
+ram 717036 2
+ram 7182bc 0x20
+tap REC
+midiout
+tap PLAY
+run 20000
+tap STOP
+run 3000
+echo played
+midiout

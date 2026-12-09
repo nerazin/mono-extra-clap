@@ -36,36 +36,135 @@ static void gr_masks(MtPattern *q, int s, unsigned bits, bool on) {
 static void gr_add(MtPattern *q, int s, unsigned bits) { gr_masks(q, s, bits, true); }      /* 0x22e496 */
 static void gr_remove(MtPattern *q, int s, unsigned bits) { gr_masks(q, s, bits, false); }  /* 0x22e7f6 */
 
-/* A step's notes: its pitch, then its chord's, in the order they were put there. */
-static int gr_note(const MtPattern *q, int s, int k) {   /* 0x23090c + 0x230ae6: -1 none */
-   const int n = k ? atomic_load_explicit(&q->chord[s][k - 1], memory_order_relaxed) : atomic_load_explicit(&q->pitch[s], memory_order_relaxed);
-   return k > UI_CHORD || n == UI_NO_PITCH || atomic_load_explicit(&q->pitch[s], memory_order_relaxed) == UI_NO_PITCH ? -1 : n;
+/* ---- a MIDI track's notes past a step's six (Extra.mmore) ---------------------------------------------------------- */
+
+/* shortcut: a bounded spin, not a wait: the other thread holds the list for a few hundred instructions. If it is never
+ * let go in that time the caller reads no notes there or drops its own; a real lock if that is ever seen. */
+static bool mo_lock(MsMore *o) {
+   for (int i = 0; i < 200000; ++i) if (!atomic_flag_test_and_set_explicit(&o->busy, memory_order_acquire)) return true;
+   return false;
 }
-static int gr_count(const MtPattern *q, int s) {   /* 0x23087e */
-   int n = 0;
-   while (n <= UI_CHORD && gr_note(q, s, n) >= 0) ++n;
-   return n;
+static void mo_unlock(MsMore *o) { atomic_flag_clear_explicit(&o->busy, memory_order_release); }
+/* The list of a MIDI track's pattern, its track and pattern; NULL for a track's own pattern. */
+static MsMore *mo_of(const Extra *x, const MtPattern *q, int *m, int *k) {
+   const uintptr_t first = (uintptr_t)&x->mpat[0][0], at = (uintptr_t)q;
+   if (at < first || at >= first + sizeof(MtPattern) * SU_TRACKS * UI_PATTERNS) return NULL;
+   const int i = (int)((at - first) / sizeof(MtPattern));
+   *m = i / UI_PATTERNS;
+   *k = i % UI_PATTERNS;
+   return (MsMore *)&x->mmore[*k];
 }
-static void gr_set(MtPattern *q, int s, int k, int note) {   /* 0x230a62 */
-   if (k) atomic_store_explicit(&q->chord[s][k - 1], (uint8_t)note, memory_order_relaxed); else atomic_store_explicit(&q->pitch[s], (uint8_t)note, memory_order_relaxed);
+static int mo_find(const MsMore *o, int m, int s, int i) {   /* where the i-th note of a step is; -1 none (0x230602) */
+   for (int j = 0; j < o->n; ++j) if ((o->e[j] & 0x1ff) == (s | m << 6) && !i--) return j;
+   return -1;
 }
-static bool gr_append(MtPattern *q, int s, int note) {   /* 0x237a7e: the pitch if there is none, else one more of the chord; false when full */
-   const int n = gr_count(q, s);
-   if (n > UI_CHORD) return false;
-   gr_set(q, s, n, note);
+static bool mo_insert(MsMore *o, int m, int s, int note) {   /* behind the step's last (0x23b12c) */
+   int j = 0;
+   if (o->n >= MS_MORE) return false;
+   while (j < o->n && ((o->e[j] & 63) < s || ((o->e[j] & 63) == s && (o->e[j] >> 6 & 7) <= m))) ++j;
+   memmove(o->e + j + 1, o->e + j, (size_t)(o->n - j) * sizeof *o->e);
+   o->e[j] = (uint16_t)(s | m << 6 | note << 9);
+   ++o->n;
    return true;
 }
-static void gr_no_notes(MtPattern *q, int s) {   /* 0x21c7a6's loop */
+static void mo_remove(MsMore *o, int j) { --o->n; memmove(o->e + j, o->e + j + 1, (size_t)(o->n - j) * sizeof *o->e); }   /* 0x23078e */
+/* The i-th of them on step s: read (-1 none), written (note >= 0), or taken out (drop). */
+static int mo_note(const Extra *x, const MtPattern *q, int s, int i, int note, bool drop) {
+   int m, k, was = -1;
+   MsMore *o = mo_of(x, q, &m, &k);
+   if (!o || !mo_lock(o)) return -1;
+   const int j = mo_find(o, m, s, i);
+   if (j >= 0) {
+      was = o->e[j] >> 9;
+      if (drop) mo_remove(o, j); else if (note >= 0) o->e[j] = (uint16_t)((o->e[j] & 0x1ff) | note << 9);
+   }
+   mo_unlock(o);
+   return was;
+}
+static int mo_count(const Extra *x, const MtPattern *q, int s) {
+   int m, k, n = 0;
+   MsMore *o = mo_of(x, q, &m, &k);
+   if (!o || !mo_lock(o)) return 0;
+   for (int j = 0; j < o->n; ++j) n += (o->e[j] & 0x1ff) == (s | m << 6);
+   mo_unlock(o);
+   return n;
+}
+/* A MIDI track's part of the list, as step | note << 9 in out[MS_MORE]; and put in its place. */
+static int mo_pull(const Extra *x, int k, int m, uint16_t *out) {
+   MsMore *o = (MsMore *)&x->mmore[k];
+   int n = 0;
+   if (!mo_lock(o)) return 0;
+   for (int j = 0; j < o->n; ++j) if ((o->e[j] >> 6 & 7) == m) out[n++] = (uint16_t)(o->e[j] & ~0x1c0);
+   mo_unlock(o);
+   return n;
+}
+static void mo_push(Extra *x, int k, int m, const uint16_t *in, int n) {
+   MsMore *o = &x->mmore[k];
+   if (!mo_lock(o)) return;
+   for (int j = o->n - 1; j >= 0; --j) if ((o->e[j] >> 6 & 7) == m) mo_remove(o, j);
+   for (int i = 0; i < n; ++i) mo_insert(o, m, in[i] & 63, in[i] >> 9);
+   mo_unlock(o);
+}
+
+/* ---- a step's notes: its pitch, then its chord's, in the order they were put there --------------------------------- */
+
+static int gr_cell(const MtPattern *q, int s, int k) {   /* one of the six a step holds itself, UI_NO_PITCH for none */
+   return k ? atomic_load_explicit(&q->chord[s][k - 1], memory_order_relaxed) : atomic_load_explicit(&q->pitch[s], memory_order_relaxed);
+}
+static int gr_note(const Extra *x, const MtPattern *q, int s, int k) {   /* 0x23090c + 0x230ae6: -1 none */
+   if (atomic_load_explicit(&q->pitch[s], memory_order_relaxed) == UI_NO_PITCH) return -1;
+   if (k > UI_CHORD) return gr_cell(q, s, UI_CHORD) == UI_NO_PITCH ? -1 : mo_note(x, q, s, k - UI_CHORD - 1, -1, false);
+   return gr_cell(q, s, k) == UI_NO_PITCH ? -1 : gr_cell(q, s, k);
+}
+static int gr_count(const Extra *x, const MtPattern *q, int s) {   /* 0x23087e */
+   int n = 0;
+   while (n <= UI_CHORD && gr_note(x, q, s, n) >= 0) ++n;
+   return n > UI_CHORD ? n + mo_count(x, q, s) : n;
+}
+static void gr_set(const Extra *x, MtPattern *q, int s, int k, int note) {   /* 0x230a62 */
+   if (k > UI_CHORD) mo_note(x, q, s, k - UI_CHORD - 1, note, false);
+   else if (k) atomic_store_explicit(&q->chord[s][k - 1], (uint8_t)note, memory_order_relaxed);
+   else atomic_store_explicit(&q->pitch[s], (uint8_t)note, memory_order_relaxed);
+}
+/* One more note on a step (0x237a7e): the pitch if there is none, else one more of the chord; false when full. A track's
+ * step holds six. A MIDI track's holds what the pattern's list has room for, 400 for its six tracks, and a note the
+ * step has already is passed over (0x23b12c). */
+static bool gr_append(Extra *x, MtPattern *q, int s, int note) {
+   int m, k;
+   MsMore *o = mo_of(x, q, &m, &k);
+   const int n = gr_count(x, q, s);
+   if (o) {
+      int all = 0;
+      for (int i = 0; i < n; ++i) if (gr_note(x, q, s, i) == note) return true;
+      for (int t = 0; t < SU_TRACKS; ++t) for (int i = 0; i < MT_STEPS; ++i) all += gr_count(x, &x->mpat[t][k], i);
+      if (all >= MS_MORE) return false;
+   }
+   if (n <= UI_CHORD) { gr_set(x, q, s, n, note); return true; }
+   if (!o || !mo_lock(o)) return false;
+   const bool put = mo_insert(o, m, s, note);
+   mo_unlock(o);
+   return put;
+}
+/* The k-th note of a step taken out, the later ones each a place up (0x235338, 0x23078e). */
+static void gr_drop(Extra *x, MtPattern *q, int s, int k) {
+   if (k >= gr_count(x, q, s)) return;
+   if (k > UI_CHORD) { mo_note(x, q, s, k - UI_CHORD - 1, -1, true); return; }
+   for (int i = k; i < UI_CHORD; ++i) gr_set(x, q, s, i, gr_cell(q, s, i + 1));
+   const int up = mo_note(x, q, s, 0, -1, true);
+   gr_set(x, q, s, UI_CHORD, up < 0 ? UI_NO_PITCH : up);
+}
+static void gr_no_notes(Extra *x, MtPattern *q, int s) {   /* 0x21c7a6's loop */
    uint8_t none[1 + UI_CHORD];
    memset(none, UI_NO_PITCH, sizeof none);
    set_notes(q, s, none);
+   while (mo_note(x, q, s, 0, -1, true) >= 0) {}
 }
 static void gr_no_locks(MtPattern *q, int s) { for (int id = 0; id < MT_LOCKS; ++id) atomic_store_explicit(&q->lock[s][id], -1, memory_order_relaxed); }
 /* A step left with no trig at all loses its locks and its notes. */
-static void gr_emptied(MtPattern *q, int s) {
+static void gr_emptied(Extra *x, MtPattern *q, int s) {
    if (pat_bits(q, s) & GR_ANY) return;
    gr_no_locks(q, s);
-   gr_no_notes(q, s);
+   gr_no_notes(x, q, s);
 }
 /* A lock on a step (0x231180). The unit's pattern has room for 62 locked parameters over its six tracks: one more is refused. */
 static bool gr_lock(Extra *x, int id, int s, int v) {
@@ -85,14 +184,34 @@ static bool gr_lock(Extra *x, int id, int s, int v) {
    return true;
 }
 
+/* The step the small keyboard shows and the arrows edit: the held trig's, or in STEP RECORDING the cursor's. */
+static int gr_at(const Extra *x) { return x->held_step >= 0 ? x->held_step : x->cursor; }
+/* The small keyboard comes, or is drawn anew after a key that edits its step (0x21d6a6, 0x21cf92). It has a line of the
+ * chord list for each note past the first, and one for a cursor past the last, three at most; it grows at once and gets
+ * smaller a line at each drawing, as the unit's. The lines follow the cursor. */
+static void gr_show(Extra *x) {
+   bool *open = x->held_step >= 0 ? &x->kb_open : &x->st_open;
+   if (!*open) x->chord_at = x->kb_rows = x->kb_top = 0;
+   *open = true;
+   const int under = gr_note(x, gr_pat(x), gr_at(x), x->chord_at);
+   if (under >= 0) { x->note_n = under % 12; x->note_oct = under / 12; }   /* the note a new one starts from is the one shown (0x21c86e) */
+   int need = gr_count(x, gr_pat(x), gr_at(x));
+   if (need == x->chord_at) ++need;
+   if (need < x->kb_rows) need = x->kb_rows;
+   x->kb_rows = need >= 4 ? 3 : need <= 1 ? 0 : need - 1;
+   if (!x->kb_rows) return;
+   if (x->chord_at < x->kb_top) x->kb_top = x->chord_at;
+   if (x->kb_top - 1 + x->kb_rows < x->chord_at) x->kb_top = x->chord_at - x->kb_rows + 1;
+   if (!x->kb_top) x->kb_top = 1;
+}
 /* The note a new trig gets, written at the chord list's cursor (0x21ca10). */
 static void gr_write(Extra *x, int s) {
    MtPattern *q = gr_pat(x);
    if (x->note_oct < 1) { x->note_oct = 1; x->note_n = 0; }
    else if (x->note_oct > 9) { x->note_oct = 9; x->note_n = 11; }
    const int note = x->note_n + 12 * x->note_oct;
-   if (x->chord_at < gr_count(q, s)) gr_set(q, s, x->chord_at, note);
-   else if (!gr_append(q, s, note)) mx_message(x, "NOTE MEMORY FULL");
+   if (x->chord_at < gr_count(x, q, s)) gr_set(x, q, s, x->chord_at, note);
+   else if (!gr_append(x, q, s, note)) mx_message(x, x->midi ? "MIDI-NOTE MEMORY FULL" : "NOTE MEMORY FULL");
 }
 /* The step's note moved by so many semitones, its chord with it (0x21cb28): only within C-0 to B-8. */
 static void gr_shift(Extra *x, int note, int by, int s) {
@@ -102,11 +221,11 @@ static void gr_shift(Extra *x, int note, int by, int s) {
    x->note_n = note % 12;
    x->note_oct = note / 12;
    gr_write(x, s);
-   for (int k = 1; gr_note(q, s, k) >= 0; ++k) {
-      int n = gr_note(q, s, k) + by;
+   for (int k = 1; gr_note(x, q, s, k) >= 0; ++k) {
+      int n = gr_note(x, q, s, k) + by;
       if (n < 12) n += 108;
       if (n > 119) n -= 108;
-      gr_set(q, s, k, n);
+      gr_set(x, q, s, k, n);
    }
 }
 /* A chord note a semitone up or down, past the notes the step has already (0x21cd0a). */
@@ -117,7 +236,7 @@ static void gr_chord_step(Extra *x, int note, int dir, int s) {
       if (note < 12) note += 108;
       if (note > 119) note -= 108;
       taken = false;
-      for (int k = 0; gr_note(q, s, k) >= 0; ++k) taken |= k != x->chord_at && gr_note(q, s, k) == note;
+      for (int k = 0; gr_note(x, q, s, k) >= 0; ++k) taken |= k != x->chord_at && gr_note(x, q, s, k) == note;
    }
    x->note_n = note % 12;
    x->note_oct = note / 12;
@@ -127,8 +246,8 @@ static void gr_chord_step(Extra *x, int note, int dir, int s) {
  * FUNCTION an octave; in the chord list, the entry under the cursor a semitone, or a new one beside the last. */
 static void gr_sideways(Extra *x, int dir) {
    static const int8_t up[12] = {2, 2, 2, 3, 1, 2, 2, 2, 2, 2, 3, 1}, down[12] = {-1, -3, -2, -2, -2, -1, -3, -2, -2, -2, -2, -2};
-   const int s = x->held_step, note = gr_note(gr_pat(x), s, x->chord_at);
-   if (note < 0) { if (!x->chord_at) gr_write(x, s); else gr_chord_step(x, gr_note(gr_pat(x), s, x->chord_at - 1), dir, s); }
+   const int s = gr_at(x), note = gr_note(x, gr_pat(x), s, x->chord_at);
+   if (note < 0) { if (!x->chord_at) gr_write(x, s); else gr_chord_step(x, gr_note(x, gr_pat(x), s, x->chord_at - 1), dir, s); }
    else if (x->chord_at) gr_chord_step(x, note, dir, s);
    else gr_shift(x, note, x->down[XB_FUNCTION] ? 12 * dir : dir > 0 ? up[note % 12] : down[note % 12], s);
    gr_changed(x, "Note");
@@ -137,10 +256,10 @@ static void gr_sideways(Extra *x, int dir) {
  * where they move the cursor. */
 static void gr_updown(Extra *x, int dir) {
    static const int8_t black[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0}, across[12] = {1, -1, 1, -1, -1, 1, -1, 1, -1, 1, -1, -1};
-   const int s = x->held_step, note = gr_note(gr_pat(x), s, x->chord_at);
+   const int s = gr_at(x), note = gr_note(x, gr_pat(x), s, x->chord_at);
    if (x->chord_at) {
-      const int at = x->chord_at - dir, n = gr_count(gr_pat(x), s);
-      x->chord_at = at < 0 ? 0 : at > n ? n : at;
+      const int at = x->chord_at - dir, n = gr_count(x, gr_pat(x), s);
+      x->chord_at = at < 0 ? 0 : at > n ? n : at > 98 ? 98 : at;   /* the list's cursor goes no further than its 99th line */
       return;
    }
    if (note < 0) return;
@@ -177,7 +296,7 @@ static void gr_trig(Extra *x, int key, bool down) {
          else { gr_remove(q, s, GR_ALL); gr_add(q, s, GR_OFF); }
       } else if (!(bits & GR_OFF)) { gr_add(q, s, GR_OFF); gr_remove(q, s, GR_ALL); }
       else { gr_remove(q, s, GR_OFF); gr_add(q, s, GR_NONE); }
-      gr_emptied(q, s);
+      gr_emptied(x, q, s);
       gr_changed(x, "Trig");
       return;
    }
@@ -189,7 +308,7 @@ static void gr_trig(Extra *x, int key, bool down) {
       if (x->trigsel == 3) { if ((bits & GR_ALL) == GR_ALL) gr_remove(q, s, GR_ANY); else gr_add(q, s, GR_ALL); }
       else if (!(bits & sel)) { gr_add(q, s, sel); gr_remove(q, s, GR_OFF); }
       else gr_remove(q, s, sel);
-      gr_emptied(q, s);
+      gr_emptied(x, q, s);
       x->drop &= ~(1ull << s);
       gr_changed(x, "Trig");
    }
@@ -200,6 +319,7 @@ static void gr_trig(Extra *x, int key, bool down) {
 }
 /* Every held trig is let go of without its release's doing (the editor closed, recording ended). */
 static void gr_let_go(Extra *x) {
+   atomic_store(&x->grid_takes, 0);
    x->held = x->drop = 0;
    x->kb_open = false;
    x->held_step = -1;
@@ -228,22 +348,42 @@ static void gr_rotate(Extra *x, int dir) {
       for (int c = 0; c < UI_CHORD; ++c) atomic_store(&q->chord[to][c], chord[s][c]);
       for (int i = 0; i < MT_LOCKS; ++i) atomic_store(&q->lock[to][i], lock[s][i]);
    }
+   if (x->midi) {   /* a MIDI track's notes past a step's sixth go with their steps */
+      uint16_t more[MS_MORE];
+      const int k = mx_pattern_now(x), count = mo_pull(x, k, x->track, more);
+      for (int i = 0; i < count; ++i) if ((more[i] & 63) < n) more[i] = (uint16_t)((more[i] & ~63) | (((more[i] & 63) + dir) % n + n) % n);
+      mo_push(x, k, x->track, more, count);
+   }
    gr_changed(x, "Rotate");
+}
+/* ENTER/YES (0x21cad8): a step with no note gets one, else the cursor goes into the chord list. */
+static void gr_yes(Extra *x) {
+   if (x->chord_at) return;
+   if (gr_note(x, gr_pat(x), gr_at(x), 0) < 0) { gr_write(x, gr_at(x)); gr_changed(x, "Note"); } else x->chord_at = 1;
+}
+/* EXIT/NO: with the small keyboard there, the note under the cursor goes while the step has more than one (0x21d714,
+ * a MIDI track's 0x21ddf2); before it shows, all of them: a pitchless trig (0x21c7a6). */
+static void gr_no(Extra *x, bool shown) {
+   MtPattern *q = gr_pat(x);
+   const int s = gr_at(x);
+   if (!shown) { gr_no_notes(x, q, s); x->chord_at = 0; }
+   else if (gr_count(x, q, s) > 1 && x->chord_at < gr_count(x, q, s)) gr_drop(x, q, s, x->chord_at);
+   else return;
+   gr_changed(x, "Note");
 }
 /* The other keys while a trig is held; false: not the grid's. */
 static bool gr_button(Extra *x, int b, bool down) {
    if (x->held_step < 0) return false;
    if (b != XB_LEFT && b != XB_RIGHT && b != XB_UP && b != XB_DOWN && b != XB_YES && b != XB_NO) return false;
    if (!down) return true;
-   MtPattern *q = gr_pat(x);
-   const int s = x->held_step;
    const bool shown = x->kb_open;
    x->drop = 0;   /* any of these keeps the trig and shows the small keyboard, as a knob does (0x21a326) */
-   x->kb_open = true;
+   if (!shown) gr_show(x);
    if (b == XB_LEFT || b == XB_RIGHT) gr_sideways(x, b == XB_RIGHT ? 1 : -1);
    else if (b == XB_UP || b == XB_DOWN) { if (shown) gr_updown(x, b == XB_UP ? 1 : -1); }   /* 0x2027aa, 0x202452: they move the note only once the keyboard is there; LEFT and RIGHT at once */
-   else if (b == XB_YES) { if (!x->chord_at) { if (gr_note(q, s, 0) < 0) { gr_write(x, s); gr_changed(x, "Note"); } else x->chord_at = 1; } }   /* 0x21cad8 */
-   else { gr_no_notes(q, s); x->chord_at = 0; gr_changed(x, "Note"); }   /* EXIT/NO: a pitchless trig (0x21c7a6) */
+   else if (b == XB_YES) gr_yes(x);
+   else gr_no(x, shown);
+   gr_show(x);
    return true;
 }
 /* A DATA ENTRY knob with a trig held (0x2103be): the held step's lock; a step with no trig becomes a trigless one. */
@@ -288,7 +428,7 @@ static void gr_turn(Extra *x, int k, int clicks, int s) {
    const int v = mx_turned(x, k, x->track, id, was >= 0 ? was : (int)lrint(value(p, id)), clicks, true);   /* a list's lock is taken to turn as the list does */
    const bool same = v == was && (pat_bits(q, s) & GR_ANY);   /* a click short of a list's next entry */
    x->drop = 0;   /* the held trigs stay (0x21a326) */
-   x->kb_open = true;
+   if (!x->kb_open) gr_show(x);
    if (!gr_lock(x, id, s, v)) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
    if (!(pat_bits(q, s) & GR_ANY)) gr_add(q, s, GR_NONE);
    x->shown_until[k] = x->now + 3.0;
@@ -321,15 +461,15 @@ static void gr_note_name(int note, char *out, size_t cap) {
 }
 /* One octave of keys, thirteen rows from `top`: the step's own note marked with a line on a white key, the chord's
  * notes with a dot, either with a hole on a black one. */
-static void gr_keyboard(uint8_t *l, int top, int octave, const MtPattern *q, int s) {
+static void gr_keyboard(const Extra *x, uint8_t *l, int top, int octave, const MtPattern *q, int s) {
    static const int8_t white[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6}, black[12] = {-1, 12, -1, 16, -1, -1, 24, -1, 28, -1, 32, -1};
    xf_hline(l, 7, top, 33, 1);
    xf_hline(l, 7, top + 12, 33, 1);
    for (int y = top; y <= top + 12; y += 2) { xf_pixel(l, 5, y, 1); xf_pixel(l, 41, y, 1); }
    for (int i = 0; i < 8; ++i) xf_vline(l, 9 + 4 * i, top + 1, 11, 1);
    for (int n = 0; n < 12; ++n) if (black[n] >= 0) xf_fill(l, black[n], top + 1, 3, 6, 1);
-   for (int k = 0; gr_note(q, s, k) >= 0; ++k) {
-      const int n = gr_note(q, s, k);
+   for (int k = 0; gr_note(x, q, s, k) >= 0; ++k) {
+      const int n = gr_note(x, q, s, k);
       if (n / 12 != octave) continue;
       if (black[n % 12] >= 0) xf_pixel(l, black[n % 12] + 1, top + 4, 0);
       else if (k) xf_pixel(l, 11 + 4 * white[n % 12], top + 10, 1);
@@ -338,34 +478,36 @@ static void gr_keyboard(uint8_t *l, int top, int octave, const MtPattern *q, int
 }
 static void gr_draw(const Extra *x, uint8_t *l) {
    const MtPattern *q = gr_pat(x);
-   const int s = x->held_step, note = gr_note(q, s, 0), octave = note < 0 ? x->note_oct : note / 12, y0 = x->chord_at ? 21 : 32;
+   const int s = gr_at(x), note = gr_note(x, q, s, 0), under = gr_note(x, q, s, x->chord_at), octave = under < 0 ? x->note_oct : under / 12;
+   const int rows = x->kb_rows, y0 = rows ? 35 - 7 * rows : 32, n = gr_count(x, q, s);   /* 0x21cf92: 32, 36, 43 or 50 rows high */
    char text[24], name[8];
    xf_fill(l, 1, y0, 47, 63 - y0, 0);
    xf_hline(l, 0, y0, 48, 1);
    xf_vline(l, 47, y0, 64 - y0, 1);
    gr_note_name(note, name, sizeof name);
-   if (!x->chord_at) {
+   if (!rows) {
       static const uint8_t at[3] = {5, 22, 38};
       for (int i = 0; i < 3; ++i) { snprintf(text, sizeof text, "%d", octave - 2 + i); xd_tiny(l, at[i], 34, text, 1); }
-      gr_keyboard(l, 40, octave, q, s);
+      gr_keyboard(x, l, 40, octave, q, s);
       xd_tiny_mid(l, 45, 55, name, 1);
       return;
    }
-   gr_keyboard(l, 24, octave, q, s);
-   xd_tiny(l, 4, 39, "01:", 1);
-   xd_tiny(l, 17, 39, name, 1);
-   for (int i = 2; i <= 42; i += 2) xf_pixel(l, i, 46, 1);
-   const int n = gr_count(q, s);
-   for (int row = 0; row < 2; ++row) {   /* the entry under the cursor on the lower line, the one before it above */
-      const int k = x->chord_at - 1 + row, y = 49 + 7 * row;
-      if (k < 1) continue;
-      if (k >= n) { xf_fill(l, 16, y - 1, 13, 7, 1); xd_tiny(l, 17, y, "---", 0); continue; }
+   gr_keyboard(x, l, y0 + 3, octave, q, s);
+   xd_tiny(l, 4, y0 + 18, "01:", 1);
+   if (!x->chord_at) xf_fill(l, 16, y0 + 17, 13, 7, 1);
+   xd_tiny(l, 17, y0 + 18, name, x->chord_at != 0);
+   for (int i = 2; i <= 42; i += 2) xf_pixel(l, i, y0 + 25, 1);
+   for (int row = 0; row < rows; ++row) {   /* the list's lines from kb_top on; past the last entry a line to make one on */
+      const int k = x->kb_top + row, y = y0 + 28 + 7 * row;
+      const bool at = k == x->chord_at;
+      if (k > n) break;
+      if (at) xf_fill(l, 16, y - 1, 13, 7, 1);
+      if (k == n) { xd_tiny(l, 17, y, "---", !at); break; }
       snprintf(text, sizeof text, "%02d:", k + 1);
       xd_tiny(l, 4, y, text, 1);
-      snprintf(text, sizeof text, "%+03d", gr_note(q, s, k) - note);
-      if (row) xf_fill(l, 16, y - 1, 13, 7, 1);
-      xd_tiny(l, 18, y, text, !row);
-      gr_note_name(gr_note(q, s, k), name, sizeof name);
+      snprintf(text, sizeof text, "%+03d", gr_note(x, q, s, k) - note);
+      xd_tiny(l, 18, y, text, !at);
+      gr_note_name(gr_note(x, q, s, k), name, sizeof name);
       xd_tiny(l, 33, y, name, 1);
    }
 }
