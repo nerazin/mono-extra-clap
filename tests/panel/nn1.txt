@@ -1,0 +1,38 @@
+tap REC
+tap TRIG1
+press TRIG1
+tap RIGHT
+release TRIG1
+tap TRIG2
+tap TRACK2
+tap TRIG1
+echo tracks
+ram 716d88 4
+ram 716dc8 4
+tap REC
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG1
+press TRIG1
+tap RIGHT
+tap RIGHT
+release TRIG1
+tap TRIG2
+tap TRACK2
+tap TRIG1
+echo midi
+ram 717fbc 0x10
+tap REC
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+tap TRIG3
+tap TRACK1
+tap TRIG3
+echo back
+ram 716d88 4
+ram 716dc8 4
+tap REC

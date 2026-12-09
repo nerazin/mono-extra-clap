@@ -90,6 +90,41 @@ static void cc_seq_empty(XSeq *q) {   /* a cleared pattern's track (0x22d0b8) */
    memset(q->rhythm, 64, sizeof q->rhythm);
 }
 
+/* A MIDI track's steps held as a track's are, for TRACK PAGE COPY: a track and a MIDI track share the copied page. Seen on
+ * the unit: a MIDI track's NOTE trigs come to a track as AMP, FILT and LFO trigs, a track's step with all three is a NOTE,
+ * NOTE OFF and lock-only trigs and the notes go as they are, and locks do not cross (cc_put). */
+static void cc_mseq_get(Extra *x, int m, XSeq *q) {
+   const int k = mx_pattern_now(x);
+   const MtPattern *p = &x->mpat[m][k];
+   cc_seq_empty(q);
+   q->mask[0] = q->mask[1] = q->mask[2] = pat_mask(p, 0);
+   q->mask[3] = pat_mask(p, 3);
+   q->mask[4] = pat_mask(p, 4);
+   q->swing = atomic_load(&x->mswing[k][m]);
+   q->slide = atomic_load(&x->mslide[k][m]);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      q->pitch[s] = atomic_load_explicit(&p->pitch[s], memory_order_relaxed);
+      for (int c = 0; c < UI_CHORD; ++c) q->chord[s][c] = atomic_load_explicit(&p->chord[s][c], memory_order_relaxed);
+      for (int i = 0; i < MS_PARAMS; ++i) q->lock[s][i] = atomic_load_explicit(&p->lock[s][i], memory_order_relaxed);
+   }
+}
+static void cc_mseq_put(Extra *x, int m, const XSeq *q) {
+   const int k = mx_pattern_now(x);
+   MtPattern *p = &x->mpat[m][k];
+   atomic_store(&p->mask[0], q->mask[0] & q->mask[1] & q->mask[2]);
+   atomic_store(&p->mask[1], 0);
+   atomic_store(&p->mask[2], 0);
+   atomic_store(&p->mask[3], q->mask[3]);
+   atomic_store(&p->mask[4], q->mask[4]);
+   atomic_store(&x->mswing[k][m], q->swing);
+   atomic_store(&x->mslide[k][m], q->slide);
+   for (int s = 0; s < MT_STEPS; ++s) {
+      atomic_store(&p->pitch[s], q->pitch[s]);
+      for (int c = 0; c < UI_CHORD; ++c) atomic_store(&p->chord[s][c], q->chord[s][c]);
+      for (int i = 0; i < MS_PARAMS; ++i) atomic_store(&p->lock[s][i], q->lock[s][i]);
+   }
+}
+
 static void cc_machine_get(Extra *x, int t, XMachine *m) {
    const Plugin *p = mx_tr(x, t);
    m->machine = (uint8_t)p->machine;
@@ -155,7 +190,8 @@ static void cc_get(Extra *x, int o, int where, uint8_t *b) {
    case XO_SONG: if (where < 0) sg_out(x, b); else memcpy(b, x->songs[where], SG_SIZE); break;   /* -1: the active song */
    case XO_MTRACK: ms_track_get(x, k, t, b); break;
    case XO_NOTE: cc_note_get(x, where, (XNote *)(void *)b); break;
-   case XO_PAGE: case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
+   case XO_PAGE: if (x->midi) { cc_mseq_get(x, t, (XSeq *)(void *)b); break; }   /* fall through */
+   case XO_MELODY: cc_seq_get(x, t, (XSeq *)(void *)b); break;
    case XO_MACHINE: cc_machine_get(x, t, (XMachine *)(void *)b); break;
    case XO_TRACK: cc_seq_get(x, t, &((XTrack *)(void *)b)->seq); cc_machine_get(x, t, &((XTrack *)(void *)b)->machine); break;
    case XO_PATTERN: su_scene_sync(u); su_pat_image(u, k, b); ms_image(x, k, b); break;
@@ -185,12 +221,17 @@ static void cc_put(Extra *x, int o, int where, const uint8_t *b, bool undo) {
    case XO_PAGE: {
       const XSeq *from = (const XSeq *)(const void *)b;
       const uint64_t page = 0xffffull << (16 * where);
-      cc_seq_get(x, t, &q);
+      const bool cross = !undo && x->clip_midi != x->midi;   /* a track's page onto a MIDI track or the other way: no locks */
+      if (x->midi) cc_mseq_get(x, t, &q); else cc_seq_get(x, t, &q);
       for (int m = 0; m < UI_MASKS; ++m) q.mask[m] = (q.mask[m] & ~page) | (from->mask[m] & page);
       q.swing = (q.swing & ~page) | (from->swing & page);   /* the page's swing and slide steps are part of it (0x236672) */
       q.slide = (q.slide & ~page) | (from->slide & page);
-      for (int s = 16 * where; s < 16 * where + 16; ++s) { q.pitch[s] = from->pitch[s]; memcpy(q.chord[s], from->chord[s], UI_CHORD); memcpy(q.lock[s], from->lock[s], MT_LOCKS); }
-      cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS | CS_SWING | CS_SLIDE);
+      for (int s = 16 * where; s < 16 * where + 16; ++s) {
+         q.pitch[s] = from->pitch[s];
+         memcpy(q.chord[s], from->chord[s], UI_CHORD);
+         if (cross) memset(q.lock[s], -1, MT_LOCKS); else memcpy(q.lock[s], from->lock[s], MT_LOCKS);
+      }
+      if (x->midi) cc_mseq_put(x, t, &q); else cc_seq_put(x, t, &q, CS_TRIGS | CS_NOTES | CS_LOCKS | CS_SWING | CS_SLIDE);
    } break;
    case XO_MELODY: cc_seq_put(x, t, (const XSeq *)(const void *)b, undo ? CS_ALL : CS_TRIGS | CS_NOTES); break;
    case XO_MACHINE: cc_machine_put(x, t, (const XMachine *)(const void *)b); break;
@@ -270,7 +311,7 @@ static void cc_do(Extra *x, int act, int o, int where, bool undo) {
    if (undo) {
       if (!x->undo_full[o]) mx_message(x, "CANT UNDO");
       else { cc_put(x, o, where, old, true); cc_say(x, "UNDO", o); }
-   } else if (act == XA_COPY) { cc_get(x, o, where, clip); x->clip_full[o] = true; cc_say(x, "COPY", o); }
+   } else if (act == XA_COPY) { cc_get(x, o, where, clip); x->clip_full[o] = true; if (o == XO_PAGE) x->clip_midi = x->midi; cc_say(x, "COPY", o); }
    else if (act == XA_PASTE && !x->clip_full[o]) { char text[24]; snprintf(text, sizeof text, "%s NOT PASTED", xo_name[o]); mx_message(x, text); }
    else {
       cc_get(x, o, where, old);
@@ -319,7 +360,6 @@ static bool cc_key(Extra *x, int b, bool down) {
       : w == W_KIT_LOAD || w == W_KIT_SAVE ? XO_KIT : w == W_GLOBAL ? XO_GLOBAL : w == W_SONG_EDIT ? XO_SONG_ROW : w == W_SONG || w == W_SONG_LOAD || w == W_SONG_SAVE ? XO_SONG : -1;
    const int at = obj == XO_KIT ? x->list_at - (w == W_KIT_LOAD) : obj == XO_GLOBAL ? x->g_at : obj == XO_SONG_ROW ? x->se_row : obj == XO_SONG ? (w == W_SONG ? -1 : x->list_at) : 0;
    if (x->held_step >= 0) { x->drop = 0; cc_window(x, act, XO_NOTE, x->held_step); return true; }
-   if (x->midi && x->down[XB_SCALE]) return true;   /* shortcut: no page copy of a MIDI track; its whole track is copied below */
    if (x->midi && x->down[XB_FUNCTION] && obj < XO_KIT) { cc_window(x, act, XO_MTRACK, 0); return true; }   /* MIDI SEQ mode: COPY, CLEAR, PASTE MIDI TRACK */
    if (x->down[XB_SCALE]) {
       if (!(x->rec & (XR_GRID | XR_LIVE))) return true;

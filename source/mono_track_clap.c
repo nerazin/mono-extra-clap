@@ -68,6 +68,8 @@ static const Machine machines[MT_MACHINES] = {
    {"works.reconstruction.monoextra.bbox", "Mono Track DPRO BBOX", "MTDB", {"PTCH", "STRT", "-", "-", "RTRG", "RTIM", "-", "-"}, {64, 0, 0, 0, 0, 0, 0, 0}, 0xcc, 0},
    {"works.reconstruction.monoextra.ddrw", "Mono Track DPRO DDRW", "MTDD", {"WAV1", "MIX", "WAV2", "TIME", "BR1", "WID", "BR2", "TUNE"}, {0, 64, 0, 0, 0, 0, 0, 64}, 0, 0x82},
    {"works.reconstruction.monoextra.dens", "Mono Track DPRO DENS", "MTDE", {"PCH2", "PCH3", "PCH4", "WAVE", "-", "CHRL", "CHRW", "TUNE"}, {63, 63, 63, 0, 0, 0, 0, 64}, 0x10, 0x80},
+   /* Mono Extra 0.10.0: GND GND, the machine that makes no sound; no knob of SYN is its own (the OS's record 0x257fce) */
+   {"works.reconstruction.monoextra.gnd", "Mono Track GND GND", "MTGG", {"-", "-", "-", "-", "-", "-", "-", "-"}, {0, 0, 0, 0, 0, 0, 0, 0}, 0xff, 0},
 };
 static const char *const page_name[4] = {"SYN", "AMP", "FILT", "EFX"};
 static const char *const knob_label[3][8] = {
@@ -98,11 +100,11 @@ static const char *const features[MT_MACHINES][4] = {
    SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH,
    FX(CLAP_PLUGIN_FEATURE_FILTER), FX(CLAP_PLUGIN_FEATURE_REVERB), FX(CLAP_PLUGIN_FEATURE_CHORUS), FX(CLAP_PLUGIN_FEATURE_COMPRESSOR),
    FX(CLAP_PLUGIN_FEATURE_DISTORTION), FX(CLAP_PLUGIN_FEATURE_PHASER), FX(CLAP_PLUGIN_FEATURE_FLANGER), SYNTH,
-   SYNTH, SYNTH, SYNTH, SYNTH, SYNTH,
+   SYNTH, SYNTH, SYNTH, SYNTH, SYNTH, SYNTH,
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.9.3"
+#define MT_VERSION "0.10.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -110,7 +112,7 @@ static const char *const features[MT_MACHINES][4] = {
 static const clap_plugin_descriptor_t descriptors[MT_MACHINES] = {
    DESCRIPTOR(0), DESCRIPTOR(1), DESCRIPTOR(2), DESCRIPTOR(3), DESCRIPTOR(4), DESCRIPTOR(5), DESCRIPTOR(6), DESCRIPTOR(7),
    DESCRIPTOR(8), DESCRIPTOR(9), DESCRIPTOR(10), DESCRIPTOR(11), DESCRIPTOR(12), DESCRIPTOR(13), DESCRIPTOR(14), DESCRIPTOR(15),
-   DESCRIPTOR(16), DESCRIPTOR(17), DESCRIPTOR(18), DESCRIPTOR(19), DESCRIPTOR(20),
+   DESCRIPTOR(16), DESCRIPTOR(17), DESCRIPTOR(18), DESCRIPTOR(19), DESCRIPTOR(20), DESCRIPTOR(21),
 };
 
 #define NATIVE 44100.0
@@ -428,6 +430,7 @@ static void control_frame(Plugin *s, Voice *v) {
    } else if (start) {   /* the machine's assignment: its init and trig routines, the glide at the note, the AMP idle */
       v->assign = false;
       mt_reset(&v->track, s->machine, h->word[W_PITCH]);
+      if (s->machine == MT_GND) v->track.none = 1;   /* the kernel's machine 0 from the start: never assigned */
       if (MT_FX(s->machine) && !v->quick) v->track.amp.stage = 0;   /* an effect open from the start: the attack the AMP's RAM at 0 begins at power-on */
       md_settle(&v->track.delay, h->knob[24 + 3], (uint32_t)tick);
       h->word[W_NOTE] |= 0x80;
@@ -437,7 +440,9 @@ static void control_frame(Plugin *s, Voice *v) {
          routines, the words straight at the kit's values. Mono Extra: at the track's next note-on, as on the unit, whose
          kernel looks at the machine's number only when the trig word's bit 7 is set; until then the old machine goes on
          with the new one's knobs, and an effect is opened by that note and no sooner. */
-      if (v->track.none || v->track.machine != s->machine) mt_assign(&v->track, s->machine, h->word[W_PITCH]);   /* the same one again, by way of another: it goes on */
+      /* the same one again, by way of another: it goes on. GND GND is the kernel's machine 0, the one a track has at power-on: on a
+         track that has had no other it is no change either, and the track stays as it started (P:$ea) */
+      if (v->track.none ? s->machine != MT_GND : v->track.machine != s->machine) mt_assign(&v->track, s->machine, h->word[W_PITCH]);
       for (int k = 0; k < MT_KNOBS; ++k) h->word[k < 8 ? W_SYN + k : k - 8] = h->knob[k];
       h->word[W_LEVEL] = h->level;
       v->assign = false;

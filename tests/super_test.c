@@ -1,7 +1,7 @@
 /* Mono Track SUPER, loaded from the built bundle like a host. What the comparison with the firmware cannot see (it takes
  * the plug-in's block words as given): which track a note, a parameter and a state reach, and where its sound comes out.
  * usage: super_test "build/Mono Extra.clap"
- *  - twenty-one single tracks and SUPER; SUPER's parameters (six tracks' and its own) with unique ids, the track in each name; its own
+ *  - twenty-two single tracks and SUPER; SUPER's parameters (six tracks' and its own) with unique ids, the track in each name; its own
  *    all automatable, which is what Bitwig lists; no remote page holds a hidden one
  *  - a note plays the track of its channel, 1-6, and no other channel plays
  *  - the auto track channel, 1 unless set: its notes play the track shown, before that channel's own track; off, they
@@ -332,7 +332,7 @@ int main(int argc, char **argv) {
    CHECK(entry && entry->init(argv[1]), "entry");
    factory = entry->get_factory("works.reconstruction.monoextra.tracks");
    listed = entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
-   CHECK(factory && factory->get_plugin_count(factory) == 22, "twenty-two plug-ins");
+   CHECK(factory && factory->get_plugin_count(factory) == 23, "twenty-two single tracks and SUPER");
 
    {  /* parameters */
       const clap_plugin_t *p = create(44100);
@@ -1291,7 +1291,7 @@ int main(int argc, char **argv) {
       command(p, MX_LOAD_KIT, 9);
       CHECK(info_rescans, "a kit loaded: the host reads the parameters again");
       CHECK(get(p, O(0, MACHINE)) == SAW && get(p, T(0, LEVEL)) == 55 && get(p, T(0, 0)) == 77 && get(p, T(0, 33)) == 6, "track 1 of the kit: UNIL %g, LFO1 DEST %g", get(p, T(0, 0)), get(p, T(0, 33)));
-      CHECK(get(p, O(1, MACHINE)) == 0 && get(p, T(1, LEVEL)) == 0 && get(p, T(1, 0)) == 0 && get(p, T(1, 10)) == 101, "a GND GND track loads empty: machine %g, level %g, DEC %g", get(p, O(1, MACHINE)), get(p, T(1, LEVEL)), get(p, T(1, 10)));
+      CHECK(get(p, O(1, MACHINE)) == 21 && get(p, T(1, LEVEL)) == 80 && get(p, T(1, 10)) == 101, "the unit's machine 0 loads as GND GND (0.10.0; before, as a GND SIN at level 0), the kit's level and pages with it: machine %g, level %g, DEC %g", get(p, O(1, MACHINE)), get(p, T(1, LEVEL)), get(p, T(1, 10)));
       CHECK(get(p, O(4, MACHINE)) == DENS && get(p, T(4, 3)) == 10 && get(p, O(5, MACHINE)) == SID && get(p, T(5, 3)) == 77, "the unit's machines 33 and 3 load as DENS and SID: %g %g", get(p, O(4, MACHINE)), get(p, O(5, MACHINE)));
       CHECK(get(p, O(2, MACHINE)) == 9 && get(p, O(2, INPUT)) == 5 && get(p, O(2, OUT_AB)) == 0 && get(p, O(2, OUT_CD)) == 1, "track 3: REVERB on CD from BUS CD: input %g", get(p, O(2, INPUT)));
       CHECK(get(p, T(3, 57)) == 0 && get(p, T(2, 57)) == 1 && get(p, OWN + TRIG_POS + 4) == 3 && get(p, OWN + PORTA + 5) == 0 && get(p, OWN + PORTA + 4) == 1
@@ -1309,13 +1309,13 @@ int main(int argc, char **argv) {
       command(p, MX_SAVE_KIT, 10);
       kit_of(p, 10, got);
       CHECK(!memcmp(k, got, MX_KIT_SIZE), "saved with nothing moved: the kit as it came, GND GND and the DigiPRO machine, SEQ TRNSP and TIMING with it");
-      set(p, T(1, LEVEL), 100);   /* the empty track put to use: it is GND SIN in the kit now */
+      set(p, T(1, LEVEL), 100);   /* the GND GND track's level moved: it stays GND GND in the kit (0.10.0; before, a GND SIN took its place) */
       set(p, T(0, 33), 2);
       set(p, OWN + MENV_ATK, 21);
       set(p, O(2, INPUT), 1);
       command(p, MX_SAVE_KIT, 10);
       kit_of(p, 10, got);
-      CHECK(got[0x1c1 + 1] == 1 && got[0x0b + 1] == 100 && got[0x11 + 72] == 0 && got[0x11 + 32 + 1] == 32 && got[0x11 + 72 * 5 + 64] == 21 && got[0x1c7 + 2] == (2 | 0x50) && !(got[0x1cf] >> 4 & 3),
+      CHECK(got[0x1c1 + 1] == 0 && got[0x0b + 1] == 100 && got[0x11 + 72] == k[0x11 + 72] && got[0x11 + 32 + 1] == 32 && got[0x11 + 72 * 5 + 64] == 21 && got[0x1c7 + 2] == (2 | 0x50) && !(got[0x1cf] >> 4 & 3),
             "what moved is written: machine %d, level %d, LFO1 DEST %d, input %x", got[0x1c1 + 1], got[0x0b + 1], got[0x11 + 32 + 1], got[0x1c7 + 2]);
       got[0x1c1 + 1] = k[0x1c1 + 1]; got[0x0b + 1] = k[0x0b + 1]; got[0x11 + 72] = k[0x11 + 72]; got[0x11 + 32 + 1] = k[0x11 + 32 + 1]; got[0x1c7 + 2] = k[0x1c7 + 2]; got[0x1cf] = k[0x1cf];
       for (int t = 0; t < TRACKS; ++t) got[0x11 + 72 * t + 64] = 20;

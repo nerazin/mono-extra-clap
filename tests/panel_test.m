@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_9_3"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_10_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -472,7 +472,7 @@ int main(int argc, char **argv) {
       one = NULL;
       noneHeld("after the undo steps");
    }
-   {   /* a click on a knob's dial, with a trig held, takes that parameter's lock off the step; the trig stays (0.5.0) */
+   {   /* a click on a knob's dial, with a trig held, takes that parameter's lock off the step, or locks it at the kit's value; the trig stays (0.5.0, 0.10.0) */
       static XPanel pn;
       const NSPoint a = mid(dialOf(XN_DATA_A)), b = mid(dialOf(XN_DATA_A + 1));
       X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);   /* AMP: ATK, HOLD */
@@ -491,8 +491,9 @@ int main(int argc, char **argv) {
       X->panel(P, 0, &pn);
       CHECK(!pn.g.cell[0].locked && pn.g.cell[0].value == atk && pn.g.cell[1].locked, "ATK's lock clicked off: %d (%d, was %d), HOLD %d", pn.g.cell[0].locked, pn.g.cell[0].value, atk, pn.g.cell[1].locked);
       CHECK(undoBegins == 1 && undoMade == 1 && !undoCancels, "the click: %d begins, %d undo steps, %d cancelled", undoBegins, undoMade, undoCancels);
-      click(a.x, a.y);
-      CHECK(undoMade == 1, "a click on a knob with no lock made %d undo steps", undoMade);
+      click(a.x, a.y);   /* 0.10.0, as the unit's knob pressed: one with no lock is locked at the kit's value */
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].locked && pn.g.cell[0].value == atk && undoMade == 2, "a click on a knob with no lock: locked %d at %d (kit %d), %d undo steps", pn.g.cell[0].locked, pn.g.cell[0].value, atk, undoMade);
       mouse(NSEventTypeLeftMouseDown, a.x, a.y); mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 6); mouse(NSEventTypeLeftMouseDragged, a.x, a.y); mouse(NSEventTypeLeftMouseUp, a.x, a.y); pump();
       X->panel(P, 0, &pn);
       CHECK(pn.g.cell[0].locked, "a drag back to where it began is a turn: its lock stays");

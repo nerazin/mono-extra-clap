@@ -212,7 +212,7 @@ static uint32_t su_route(const Super *u, int t) {
  * with the kit's other pages. Saved untouched, it is the kit's machine again.
  * Not as the unit: a loaded kit's values move at once, through the knobs' slew, where the unit holds each track's
  * back until its next note; MULTI ENV is one for the six (track 1's is taken, all six written). */
-static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11, 3, 6, 7, 32, 33};   /* the unit's numbers */
+static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11, 3, 6, 7, 32, 33, 0};   /* the unit's numbers */
 /* A new kit, as the unit makes it (0x24333a). */
 static void su_kit_new(uint8_t *b, uint8_t level) {   /* level: the tracks' LEVEL, the unit's 90 (Mono Extra: 127) */
    static const uint8_t page[9][8] = {{0, 0, 0, 0, 0, 0, 0, 64}, {0, 0, 64, 64, 64, 64, 64, 0}, {0, 127, 0, 0, 0, 32, 64, 64}, {64, 64, 0, 64, 64, 28, 0, 127},

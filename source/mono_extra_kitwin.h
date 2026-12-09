@@ -86,9 +86,9 @@ static void multi_open(Extra *x) {
 /* ---- EDIT KIT: a track's machine, by its family, and where its sound goes and comes from -------------------------- */
 
 typedef struct { const char *name; int n; int8_t machine[7]; const char *label[7]; } XFamily;
-/* The families and their machines, in the unit's order (GND's own GND is left out). */
+/* The families and their machines, in the unit's order. */
 static const XFamily ed_family[] = {
-   {"GND", 2, {MT_SIN, MT_NOIS}, {"SIN", "NOIS"}},
+   {"GND", 3, {MT_GND, MT_SIN, MT_NOIS}, {"GND", "SIN", "NOIS"}},
    {"SWAVE", 3, {MT_SAW, MT_PULS, MT_ENS}, {"SAW", "PULS", "ENS"}},
    {"SID", 1, {MT_SID}, {"6581"}},
    {"DPRO", 4, {MT_WAVE, MT_BBOX, MT_DDRW, MT_DENS}, {"WAVE", "BBOX", "DDRW", "DENS"}},
@@ -217,55 +217,104 @@ static bool trig_button(Extra *x, int b, bool down) {
    return true;
 }
 
-/* ---- ASSIGN: what velocity and the key move, two rows each: PAGE, DEST, ADD. The tabs are a list: the joystick's
- * (JOY RL, JOY U, JOY D) would be more entries of it; its rows stay in the kit and are moved by MIDI as ever. -------- */
+/* ---- ASSIGN: what the joystick, velocity and the key move, two rows each: PAGE, DEST, ADD. The tabs as the unit has
+ * them: the stick's right and left are one tab, JOY RL, while their MIRR is on (the left goes as the right, by the engine)
+ * and two when it is off; up and down the same; then VEL and KEY. MIRR is on the first tab of its pair. Mono Extra has
+ * no stick: MIDI pitch bend moves it right and left, controller 1 up and controller 2 down. ------------------------------ */
 
-typedef struct { const char *tab, *name, *source; int first; bool keys; } XAssign;   /* first: the tab's first parameter of the track's own */
-static const XAssign as_tab[] = {
-   {"VEL", "KEY VEL", "(VELOCITY)", P_ASSIGN, false},
-   {"KEY", "KEY TRK", "(NOTE)", P_ASSIGN + 6, true},
+typedef struct { const char *tab, *brief, *name, *source; int src, arrows; } XAssign;   /* src: JOY R, L, U, D, VEL, KEY; arrows: the stick's ways drawn full, bits R L U D */
+static const XAssign as_all[8] = {   /* brief: the tab's name where six tabs stand in a row (the unit's letters are narrower) */
+   {"JOY RL", "J RL", "JOY R/L", "(PBEND)", 0, 3}, {"JOY R", "J R", "JOY R", "(PBEND)", 0, 1}, {"JOY L", "J L", "JOY L", "(PBEND)", 1, 2},
+   {"JOY UD", "J UD", "JOY U/D", "(MODW)", 2, 12}, {"JOY U", "J U", "JOY U", "(MODW)", 2, 4}, {"JOY D", "J D", "JOY D", "(CC#02)", 3, 8},
+   {"VEL", "VEL", "KEY VEL", "(VELOCITY)", 4, 0}, {"KEY", "KEY", "KEY TRK", "(NOTE)", 5, 0},
 };
-enum { AS_TABS = sizeof as_tab / sizeof *as_tab };
+static int as_tabs(const Extra *x, const XAssign *tab[6]) {
+   const int j = SU_JOY + SU_JOY_PER * x->track + SU_JOY_MIRR;
+   int n = 0;
+   for (int pair = 0; pair < 2; ++pair) {
+      if (mx_own(x, j + pair)) tab[n++] = &as_all[3 * pair];
+      else { tab[n++] = &as_all[3 * pair + 1]; tab[n++] = &as_all[3 * pair + 2]; }
+   }
+   tab[n++] = &as_all[6];
+   tab[n++] = &as_all[7];
+   return n;
+}
+/* The tab open and its place among the tabs. The window keeps the source it shows (x->col: JOY R, L, U, D, VEL, KEY), so it
+ * stays on it when another track has other tabs (seen on the unit); a mirrored pair's second is its first. */
+static const XAssign *as_tab_now(Extra *x, int *at) {
+   const XAssign *tab[6];
+   const int n = as_tabs(x, tab);
+   x->col = (int)clamp(x->col, 0, 5);
+   for (int i = 0; i < n; ++i) if (tab[i]->src == x->col || (tab[i]->arrows == 3 << (tab[i]->src) && tab[i]->src + 1 == x->col)) { x->col = tab[i]->src; if (at) *at = i; return tab[i]; }
+   return tab[0];   /* (not reached) */
+}
+/* A row's value, i = 3 x row + PAGE, DEST or ADD: the joystick's are the six tracks' own parameters, VEL's and KEY's the track's. */
+static int as_get(const Extra *x, int t, int src, int i) {
+   return src < 4 ? mx_own(x, SU_JOY + SU_JOY_PER * t + 6 * src + i) : (int)lrint(value(mx_tr(x, t), P_ASSIGN + 6 * (src - 4) + i));
+}
+static void as_arrow(uint8_t *l, int cx, int cy, int dx, int dy, bool full) {   /* a head 1, 3, 5 wide from nine away, and a shaft */
+   for (int i = 0; i < 3; ++i)
+      for (int j = -i; j <= i; ++j)
+         if (full || j == -i || j == i || i == 2) xf_pixel(l, cx + dx * (9 - i) + (dx ? 0 : j), cy + dy * (9 - i) + (dy ? 0 : j), 1);
+   for (int d = 5; d <= 6; ++d) xf_pixel(l, cx + dx * d, cy + dy * d, 1);
+}
 static void assign_draw(Extra *x, uint8_t *l) {
    const int t = x->track;
    const Plugin *p = mx_tr(x, t);
-   const XAssign *a = &as_tab[x->col];
+   int open = 0;
+   const XAssign *tab[6], *a = as_tab_now(x, &open);
+   const int tabs = as_tabs(x, tab);
    char text[24];
    snprintf(text, sizeof text, "ASSIGN TRACK:%d", t + 1);
    xd_titled(l, 4, 2, 121, 60, text);
    xg_begin(l, XG_TABS, 5, 9, 119, 9, 0);
    xf_fill(l, 5, 9, 119, 9, 1);
    xg_end();
-   for (int i = 0, at = 7; i < AS_TABS; at += xd_tiny_w(as_tab[i].tab) + 7, ++i) {   /* the tabs: the one open is clear */
-      const int w = xd_tiny_w(as_tab[i].tab) + 5;
-      xg_text(xg_begin(l, XG_TAB, at, 10, w, 8, i == x->col), as_tab[i].tab);
-      if (i == x->col) xf_fill(l, at, 10, w, 8, 0); else xf_frame(l, at, 10, w, 7, 0);
-      xd_tiny(l, at + 3, 12, as_tab[i].tab, i == x->col);
+   int wide = 0, pad = 5, gap = 2;   /* a tab is its name and pad; five full names fit closer together, six only in brief */
+   for (int i = 0; i < tabs; ++i) wide += xd_tiny_w(tab[i]->tab);
+   const bool brief = wide + 5 * tabs > 117;
+   if (!brief && wide + 7 * tabs > 117) { pad = 4; gap = 1; }
+   for (int i = 0, at = 7; i < tabs; ++i) {   /* the tabs: the one open is clear */
+      const char *name = brief ? tab[i]->brief : tab[i]->tab;
+      const int w = xd_tiny_w(name) + pad;
+      xg_text(xg_begin(l, XG_TAB, at, 10, w, 8, i == open), name);
+      if (i == open) xf_fill(l, at, 10, w, 8, 0); else xf_frame(l, at, 10, w, 7, 0);
+      xd_tiny(l, at + pad - 2, 12, name, i == open);
       xg_end();
+      at += w + gap;
    }
    for (int row = 0; row < 2; ++row) {
-      const int id = a->first + 3 * row, y = 20 + 19 * row;
+      const int y = 20 + 19 * row, page = as_get(x, t, a->src, 3 * row), dest = as_get(x, t, a->src, 3 * row + 1);
       xd_tiny(l, 9, y, "PAGE", 1);
       xd_tiny(l, 30, y, "DEST", 1);
       xd_tiny(l, 51, y, "ADD", 1);
-      text_for(p, P_LFO, value(p, id), 0, text, sizeof text, true);   /* a page's name, as an LFO's PAGE writes it */
+      text_for(p, P_LFO, page, 0, text, sizeof text, true);   /* a page's name, as an LFO's PAGE writes it */
       xd_tiny(l, 9, y + 9, text, 1);
-      const char *dest = dest_name(p->machine, (int)lrint(value(p, id)), (int)lrint(value(p, id + 1)));
-      xd_tiny(l, 30, y + 9, strcmp(dest, "-") ? dest : "---", 1);
-      xd_dial(l, 57, y + 11, value(p, id + 2));
+      const char *name = dest_name(p->machine, page, dest);
+      xd_tiny(l, 30, y + 9, strcmp(name, "-") ? name : "---", 1);
+      xd_dial(l, 57, y + 11, as_get(x, t, a->src, 3 * row + 2));
       xd_dots_h(l, 9, 46, y + 15);
    }
-   if (a->keys) {   /* the filter's key tracking */
+   if (a->src == 5) {   /* the filter's key tracking */
       xd_tiny(l, 69, 20, "HPF", 1);
       xd_tiny(l, 69, 29, value(p, P_HPKEY) >= 0.5 ? "ON" : "OFF", 1);
       xd_tiny(l, 69, 39, "LPF", 1);
       xd_tiny(l, 69, 48, value(p, P_LPKEY) >= 0.5 ? "ON" : "OFF", 1);
+   } else if (a->src == 0 || a->src == 2) {   /* the pair's mirror */
+      xd_tiny(l, 68, 20, "MIRR", 1);
+      xd_tiny(l, 69, 29, mx_own(x, SU_JOY + SU_JOY_PER * t + SU_JOY_MIRR + a->src / 2) ? "ON" : "OFF", 1);
    }
    xg_begin(l, XG_DOTS, 88, 19, 88, 57, 0);
    for (int y = 19; y < 59; y += 2) xf_pixel(l, 88, y, 1);
    xg_end();
    xd_tiny_mid(l, 2 * 107, 20, a->name, 1);
-   if (a->keys) {   /* a few keys; an arrow for velocity */
+   if (a->src < 4) {   /* the stick from above, the tab's ways full */
+      xg_begin(l, XG_ICON, 96, 27, 23, 19, XJ_STICK | a->arrows);
+      xf_hline(l, 106, 33, 3, 1); xf_hline(l, 106, 39, 3, 1); xf_vline(l, 104, 35, 3, 1); xf_vline(l, 110, 35, 3, 1);
+      xf_pixel(l, 105, 34, 1); xf_pixel(l, 109, 34, 1); xf_pixel(l, 105, 38, 1); xf_pixel(l, 109, 38, 1); xf_pixel(l, 107, 36, 1);
+      as_arrow(l, 107, 36, 1, 0, a->arrows & 1); as_arrow(l, 107, 36, -1, 0, a->arrows & 2);
+      as_arrow(l, 107, 36, 0, -1, a->arrows & 4); as_arrow(l, 107, 36, 0, 1, a->arrows & 8);
+   } else if (a->src == 5) {   /* a few keys; an arrow for velocity */
       xg_begin(l, XG_ICON, 96, 29, 23, 13, XJ_KEYS);
       xf_frame(l, 96, 31, 23, 10, 1); for (int i = 1; i < 6; ++i) xf_vline(l, 96 + 4 * i - 1, 31, 10, 1);
    } else {
@@ -279,17 +328,52 @@ static bool assign_button(Extra *x, int b, bool down) {
    if (win_track(x, b, down)) return true;
    if (b != XB_LEFT && b != XB_RIGHT && b != XB_UP && b != XB_DOWN && b != XB_YES && b != XB_NO) return false;
    if (!down) return true;
+   const XAssign *tab[6];
+   int at = 0;
    if (b == XB_NO) mx_win_close(x);
-   else if (b == XB_LEFT || b == XB_RIGHT) x->col = (int)clamp(x->col + (b == XB_RIGHT ? 1 : -1), 0, AS_TABS - 1);
+   else if (b == XB_LEFT || b == XB_RIGHT) {
+      as_tab_now(x, &at);
+      x->col = tab[(int)clamp(at + (b == XB_RIGHT ? 1 : -1), 0, as_tabs(x, tab) - 1)]->src;
+   }
    return true;
 }
-/* The DATA ENTRY knobs: A B C the first row's PAGE DEST ADD, E F G the second's; on KEY, D and H the two switches. */
+/* A switch of the window (MIRR, HPF, LPF) turned as the unit turns it, like a list of two: four clicks to the other side,
+ * the clicks short of it kept as a list knob's are (mx_turned; measured on the unit). */
+static bool as_switch(Extra *x, int k, int what, bool was, int clicks) {
+   int8_t *acc = &x->knob_acc[k];
+   if (x->knob_for[k] != (int16_t)what || x->now - x->knob_at[k] >= 0.48) *acc = 0;
+   x->knob_for[k] = (int16_t)what;
+   x->knob_at[k] = x->now;
+   const int all = *acc + clicks, steps = all / 4;
+   *acc = (int8_t)(all - 4 * steps);
+   return steps > 0 ? true : steps < 0 ? false : was;
+}
+/* The DATA ENTRY knobs: A B C the first row's PAGE DEST ADD, E F G the second's; D the pair's MIRR on a joystick tab that
+ * has it; on KEY, D and H the filter's two switches. */
 static bool assign_turn(Extra *x, int knob, int clicks) {
    const int t = x->track, k = knob - XN_DATA_A;
-   const XAssign *a = &as_tab[x->col];
+   const XAssign *a = as_tab_now(x, NULL);
    if (knob == XN_LEVEL) return false;
-   if (k % 4 == 3) { if (a->keys) mx_put(x, t, k == 3 ? P_HPKEY : P_LPKEY, clicks > 0); return true; }
-   const int id = a->first + 3 * (k / 4) + k % 4;
-   mx_put(x, t, id, clamp(lrint(mx_get(x, t, id)) + clicks, lo_of(id), hi_of(id)));
+   if (k % 4 == 3) {
+      const int what = 0x2000 + 256 * t + 8 * a->src + k;
+      if (a->src == 5) {
+         const int id = k == 3 ? P_HPKEY : P_LPKEY;
+         const bool was = value(mx_tr(x, t), id) >= 0.5, on = as_switch(x, k, what, was, clicks);
+         if (on != was) mx_put(x, t, id, on);
+      } else if (k == 3 && (a->src == 0 || a->src == 2)) {
+         const int id = SU_JOY + SU_JOY_PER * t + SU_JOY_MIRR + a->src / 2;
+         const bool was = mx_own(x, id) != 0, on = as_switch(x, k, what, was, clicks);
+         if (on != was) mx_set(x, id, on);
+      }
+      return true;
+   }
+   const int i = 3 * (k / 4) + k % 4;
+   if (a->src < 4) {
+      const int id = SU_JOY + SU_JOY_PER * t + 6 * a->src + i;
+      mx_set(x, id, clamp(mx_own(x, id) + clicks, 0, su_hi(id)));
+   } else {
+      const int id = P_ASSIGN + 6 * (a->src - 4) + i;
+      mx_put(x, t, id, clamp(lrint(mx_get(x, t, id)) + clicks, lo_of(id), hi_of(id)));
+   }
    return true;
 }

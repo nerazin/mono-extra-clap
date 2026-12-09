@@ -1,0 +1,8 @@
+== tracks
+00716d88: 32 32 ff ff
+00716dc8: 32 ff ff ff
+== midi
+00717fbc: 68 00 68 40 68 01 ff ff ff ff ff ff ff ff ff ff
+== back
+00716d88: 32 32 32 ff
+00716dc8: 32 ff 32 ff

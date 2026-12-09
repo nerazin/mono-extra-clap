@@ -2281,9 +2281,9 @@ int main(int argc, char **argv) {
       CHECK(V && V != first && W.contentView.subviews.count == 1 && [[V valueForKey:@"_track"] intValue] == 2, "track 3's editor in its place");
       CHECK(PA->get_value(P, EDIT, &v) && v == 2, "EDIT TRACK follows: %g", v);
       shot(dir, "31_super_track3");
-      /* the machine's name: a list of the twenty-one, the track's own ticked; a click elsewhere closes it */
+      /* the machine's name: a list of the twenty-two, the track's own ticked; a click elsewhere closes it */
       click(130, 27);
-      CHECK(listOn() >= 0 && listNow() == 4 && listRow() == 4 && listBox().size.height == 21 * 18, "the machines' list: on %d, ticked %d", listOn(), listNow());
+      CHECK(listOn() >= 0 && listNow() == 4 && listRow() == 4 && listBox().size.height == 22 * 18, "the machines' list: on %d, ticked %d", listOn(), listNow());
       shot(dir, "32_super_machines");
       click(600, 250);
       CHECK(listOn() < 0 && PA->get_value(P, OWN + 2 * 5, &v) && v == 4, "closed, the machine as it was");
@@ -4932,7 +4932,7 @@ int main(int argc, char **argv) {
    /* every machine's title */
    {
       uint64_t icon[16];
-      CHECK(f->get_plugin_count(f) == 22, "twenty-one machines, and SUPER after them");   /* the five after VO-6 have no icon in this editor, which Mono Extra never shows */
+      CHECK(f->get_plugin_count(f) == 23, "twenty-two machines, and SUPER after them");   /* the five after VO-6 have no icon in this editor, which Mono Extra never shows */
       for (int m = 0; m < 16; ++m) {
          P = f->create_plugin(f, &host, f->get_plugin_descriptor(f, (uint32_t)m)->id);
          CHECK(P && P->init(P), "create %d", m);

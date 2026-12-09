@@ -248,7 +248,7 @@ static bool gr_button(Extra *x, int b, bool down) {
 static const uint8_t mx_list_n[MT_MACHINES][8] = {
    {0}, {0, 0, 2}, {0}, {0, 0, 0, 0, 0, 0, 2}, {33, 33, 33}, {24, 0, 0, 0, 24}, {24, 0, 24, 0, 24}, {0},   /* SIN, NOIS, SAW, PULS, ENS, STAT, PAR, DYN */
    {0}, {0}, {0}, {0}, {0}, {0}, {0},                                                                     /* the FX machines */
-   {0, 0, 2, 0, 21}, {0, 0, 2, 5, 4, 2}, {32, 0, 0, 2, 3}, {0}, {64, 0, 64}, {33, 33, 33, 64}};           /* VO-6, SID, WAVE, BBOX, DDRW, DENS */
+   {0, 0, 2, 0, 21}, {0, 0, 2, 5, 4, 2}, {32, 0, 0, 2, 3}, {0}, {64, 0, 64}, {33, 33, 33, 64}, {0}};      /* VO-6, SID, WAVE, BBOX, DDRW, DENS, GND */
 /* An LFO's knob that is a list (PAGE, DEST, TRIG, WAVE, MULT): its length; 0 for the others. Its parameter is the entry,
  * where the kit keeps the knob's place, 0-127, as for SYN's lists. */
 static int mx_lfo_list(int id) {

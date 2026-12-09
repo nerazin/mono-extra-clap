@@ -372,22 +372,37 @@ void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    if (w && mx_win[w].turn && mx_win[w].turn(x, knob, clicks)) return;
    mx_main_turn(x, knob, clicks);
 }
-/* A click on a DATA ENTRY knob in the editor, the plug-in's own (the unit's knobs have no push): the lock of what it turns
-   goes from the step it would lock, the held trig's or the step being entered. The trig stays, as after a turn. */
+/* A click on a DATA ENTRY knob in the editor: the unit's knob pressed and let go with no turn between (0x21058a, 0x21074a),
+   with a trig held or a step being entered. A knob with no lock on that step is locked at the kit's value; one with a lock
+   loses it, and a step entered that was only there for its locks (a trigless trig) goes with its last one. A held trig
+   stays, as after a turn. */
 void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
    Extra *x = mx_of(p);
    const int k = knob - XN_DATA_A, midi = x->page == MS_PAGE;
    if (k < 0 || k > 7 || mx_top(x)) return;
-   const int at = x->held_step >= 0 ? x->held_step : !midi && (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
+   const bool entered = x->held_step < 0;
+   const int at = !entered ? x->held_step : !midi && (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
    const int id = midi ? k : mx_param(x->page, k);
    if (at < 0 || (!midi && hidden(mx_tr(x, x->track)->machine, id))) return;
    MtPattern *q = gr_pat(x);
-   if (atomic_load_explicit(&q->lock[at][id], memory_order_relaxed) < 0) return;
-   atomic_store_explicit(&q->lock[at][id], -1, memory_order_relaxed);
+   const bool locked = atomic_load_explicit(&q->lock[at][id], memory_order_relaxed) >= 0;
+   if (locked) {
+      atomic_store_explicit(&q->lock[at][id], -1, memory_order_relaxed);
+      if (entered && (pat_bits(q, at) & GR_ANY) == GR_NONE) {
+         bool left = false;
+         for (int i = 0; i < 56 && !left; ++i) left = atomic_load_explicit(&q->lock[at][i], memory_order_relaxed) >= 0;   /* the seven pages */
+         if (!left) gr_remove(q, at, GR_NONE);
+      }
+   }
+   else if (midi) atomic_store_explicit(&q->lock[at][id], (int8_t)(*ms_byte(x, x->track, k) & 127), memory_order_relaxed);
+   else {
+      if (!gr_lock(x, id, at, (int)lrint(value(mx_tr(x, x->track), id)))) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
+      if (!(pat_bits(q, at) & GR_ANY)) gr_add(q, at, GR_NONE);
+   }
    x->knob_acc[k] = 0;
    x->drop = 0;
    x->shown_until[k] = x->now + 3.0;
-   gr_changed(x, "Clear Lock");
+   gr_changed(x, locked ? "Clear Lock" : "Lock");
 }
 void mx_ui_touch(const clap_plugin_t *p, bool held) {
    Extra *x = mx_of(p);

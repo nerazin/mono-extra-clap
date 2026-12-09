@@ -1,0 +1,120 @@
+tap KIT
+tap DOWN
+tap RIGHT
+tap YES
+tap RIGHT
+enc D 1
+echo ud up 1
+ram 700028 0x2ba
+enc D 1
+echo ud up 2
+ram 700028 0x2ba
+enc D 1
+echo ud up 3
+ram 700028 0x2ba
+enc D 1
+echo ud up 4
+ram 700028 0x2ba
+enc D 1
+echo ud up 5
+ram 700028 0x2ba
+enc D 1
+echo ud up 6
+ram 700028 0x2ba
+enc D -1
+echo ud down 1
+ram 700028 0x2ba
+enc D -1
+echo ud down 2
+ram 700028 0x2ba
+enc D -1
+echo ud down 3
+ram 700028 0x2ba
+enc D -1
+echo ud down 4
+ram 700028 0x2ba
+enc D -1
+echo ud down 5
+ram 700028 0x2ba
+enc D -1
+echo ud down 6
+ram 700028 0x2ba
+tap LEFT
+enc D -1
+echo rl down 1
+ram 700028 0x2ba
+enc D -1
+echo rl down 2
+ram 700028 0x2ba
+enc D -1
+echo rl down 3
+ram 700028 0x2ba
+enc D -1
+echo rl down 4
+ram 700028 0x2ba
+enc D -1
+echo rl down 5
+ram 700028 0x2ba
+enc D -1
+echo rl down 6
+ram 700028 0x2ba
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap RIGHT
+enc D -1
+echo hpf down 1
+ram 700028 0x2ba
+enc D -1
+echo hpf down 2
+ram 700028 0x2ba
+enc D -1
+echo hpf down 3
+ram 700028 0x2ba
+enc D -1
+echo hpf down 4
+ram 700028 0x2ba
+enc D -1
+echo hpf down 5
+ram 700028 0x2ba
+enc D -1
+echo hpf down 6
+ram 700028 0x2ba
+enc D 1
+echo hpf up 1
+ram 700028 0x2ba
+enc D 1
+echo hpf up 2
+ram 700028 0x2ba
+enc D 1
+echo hpf up 3
+ram 700028 0x2ba
+enc D 1
+echo hpf up 4
+ram 700028 0x2ba
+enc D 1
+echo hpf up 5
+ram 700028 0x2ba
+enc D 1
+echo hpf up 6
+ram 700028 0x2ba
+enc H -1
+echo lpf down 1
+ram 700028 0x2ba
+enc H -1
+echo lpf down 2
+ram 700028 0x2ba
+enc H -1
+echo lpf down 3
+ram 700028 0x2ba
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+enc D 5
+tap RIGHT
+tap RIGHT
+enc D 5
+tap RIGHT

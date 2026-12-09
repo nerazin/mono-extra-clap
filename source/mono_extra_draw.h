@@ -39,7 +39,8 @@ enum {
    XG_COUNT
 };
 enum { XG_BALL_01 = 8, XG_BALL_TICK = 16 };
-enum { XJ_LOAD, XJ_SAVE, XJ_MULTI, XJ_EDIT, XJ_ASSIGN, XJ_TRIG, XJ_CLEAR, XJ_VELOCITY, XJ_KEYS, XJ_ENVELOPE, XJ_CHIP };   /* XG_ICON's */
+enum { XJ_LOAD, XJ_SAVE, XJ_MULTI, XJ_EDIT, XJ_ASSIGN, XJ_TRIG, XJ_CLEAR, XJ_VELOCITY, XJ_KEYS, XJ_ENVELOPE, XJ_CHIP,
+       XJ_STICK = 16 };   /* XG_ICON's; XJ_STICK + the ways drawn full: 1 right, 2 left, 4 up, 8 down */
 enum { XI_LEVEL, XI_ARROWS, XI_FUNCTION, XI_TRIGS, XI_KNOBS };   /* XG_HELP's pictures: LEVEL, the arrows, FUNCTION, TRIG keys, DATA ENTRY */
 enum { XS_STOP, XS_PLAY, XS_PAUSE, XS_REC };                      /* XG_SIGN's */
 

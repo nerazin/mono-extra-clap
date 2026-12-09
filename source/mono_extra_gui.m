@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_9_3
+#define PanelView MonoExtraPanelView_0_10_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -695,7 +695,25 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       CGContextRestoreGState(g);
       return;
    }
-   default: break;
+   default:
+      if (which >= XJ_STICK) {   /* the joystick from above: its ways out of the middle, the tab's own full */
+         const CGFloat s = r.size.height / 19, cx = NSMidX(r), cy = NSMidY(r);
+         static const int way[4][2] = {{1, 0}, {-1, 0}, {0, -1}, {0, 1}};
+         CGPathAddEllipseInRect(path, NULL, CGRectMake(cx - 3 * s, cy - 3 * s, 6 * s, 6 * s));
+         CGContextFillEllipseInRect(g, CGRectMake(cx - s, cy - s, 2 * s, 2 * s));
+         for (int i = 0; i < 4; ++i) {
+            const CGFloat dx = way[i][0] * s, dy = way[i][1] * s;
+            CGMutablePathRef head = CGPathCreateMutable();
+            CGPathMoveToPoint(head, NULL, cx + 9.5 * dx, cy + 9.5 * dy);
+            CGPathAddLineToPoint(head, NULL, cx + 6.5 * dx - 2.6 * dy, cy + 6.5 * dy - 2.6 * dx);
+            CGPathAddLineToPoint(head, NULL, cx + 6.5 * dx + 2.6 * dy, cy + 6.5 * dy + 2.6 * dx);
+            CGPathCloseSubpath(head);
+            if (which >> i & 1) { CGContextAddPath(g, head); CGContextFillPath(g); CGPathMoveToPoint(path, NULL, cx + 4.3 * dx, cy + 4.3 * dy); CGPathAddLineToPoint(path, NULL, cx + 6.5 * dx, cy + 6.5 * dy); }
+            else { CGContextSaveGState(g); CGContextSetLineWidth(g, 1); CGContextSetAlpha(g, 0.55); CGContextAddPath(g, head); CGContextStrokePath(g); CGContextRestoreGState(g); }
+            CGPathRelease(head);
+         }
+      }
+      break;
    }
    CGContextAddPath(g, path);
    CGContextStrokePath(g);
@@ -800,7 +818,7 @@ static void sheet(CGContextRef g, NSRect r, BOOL marked, NSColor *c) {   /* a li
       const NSRect r = NSInsetRect(px(o->x, o->y, o->w, o->h - 1), 0, 0.5);
       if (o->a) fillRound(r, r.size.height / 2, C(L->surface, 1));
       else strokeRound(r, r.size.height / 2, 1.2, C(0x3d4957, 1));
-      glyphs(t, XF_FONT_TINY, o->x + 3, o->y + 1, C(o->a ? L->on : SOFT, 1));   /* in the middle of the pill */
+      glyphs(t, XF_FONT_TINY, o->x + (o->w - 4 * (int)strlen(t) + 2) / 2, o->y + 1, C(o->a ? L->on : SOFT, 1));   /* in the middle of the pill: 3 in, or 2 in a narrow one */
       break;
    }
    default: break;
@@ -1380,7 +1398,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       _mouseBtn = -1;
       [self applyOut:&o];
    }
-   if (_dragKnob >= 0 && !_dragTurned) mx_ui_knob_click(_p, _dragKnob);   /* a click: the held step's lock of it goes */
+   if (_dragKnob >= 0 && !_dragTurned) mx_ui_knob_click(_p, _dragKnob);   /* a click: the held step's lock of it goes, or one is made at the kit's value */
    if (_dragKnob >= 0) mx_ui_touch(_p, false);
    _dragKnob = -1;
 }

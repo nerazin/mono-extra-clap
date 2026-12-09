@@ -95,6 +95,7 @@ typedef struct Extra {
    _Atomic uint8_t midi_mute;         /* the MIDI tracks' mutes (0x2bfeda) */
    bool midi;                         /* MIDI SEQ mode (0x26b570): the keys and knobs are the six MIDI tracks' */
    int track_other;                   /* the track in focus of the mode that is not on */
+   int note_other;                    /* and its new trigs' note, 12 x octave + key: each mode has its own (seen on the unit) */
    int page_norm;                     /* the data page before the mode was entered */
    int page_was;                      /* the data page before a DATA PAGE key went down */
    int ed_track;                      /* EDIT KIT: the track its cursors were set for */
@@ -121,6 +122,7 @@ typedef struct Extra {
    /* COPY, CLEAR, PASTE and UNDO (mono_extra_copy.h) */
    uint8_t *clip[16], *undo[16];      /* each object's copy and what it was before the last clear or paste */
    bool clip_full[16], undo_full[16];
+   bool clip_midi;                    /* the copied page is a MIDI track's */
    int cc_last, cc_count, cc_pattern; /* the last of the three done (0x26a300), the OS's count since (0x2574ce), the pattern it was done to (0x257a54) */
    bool cc_armed;                     /* SUPER COPY waits for its key to be let go (0x26ba8c) */
    int cc_where;                      /* the place the last of them was done to */
@@ -783,6 +785,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    x->live_step = x->erase_from = x->cc_last = x->cc_pattern = -1;
    memset(x->live_key, -1, sizeof x->live_key);
    x->note_oct = 4;
+   x->note_other = 48;
    x->held_step = x->arp_held = -1;
    memset(x->trig_key, -1, sizeof x->trig_key);
    memset(x->key_step, -1, sizeof x->key_step);

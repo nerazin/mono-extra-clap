@@ -220,6 +220,7 @@ static void drawIcon(int machine, NSPoint o, NSColor *color) {
    double width = 1.5;
    [color set];
    switch (machine) {
+   case 21: m(0, 8); l(26, 8); break;                                         /* GND GND: nothing */
    case 0: curve(^(double x) { return 8 - 6 * sin(2 * M_PI * x); }); break;   /* GND SIN */
    case 1: {                                                                  /* GND NOIS */
       static const double n[14] = {8, 4, 11, 2, 9, 14, 5, 12, 1, 10, 6, 15, 3, 8};

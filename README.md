@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.9.3. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.10.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -73,7 +73,11 @@ windows the arpeggiator's steps, the tracks, the patterns or the lengths.
 0.9.1 makes the TRIG keys round, with the trigs and locks on a ring round
 each. 0.9.3 makes DDRW and DENS bit-exact: their interpolator's table is
 the firmware's now, not a formula's, so a project with those two machines
-sounds minutely different from before. Read
+sounds minutely different from before. 0.10.0 adds four things of the unit's:
+GND GND, the machine that makes no sound; the joystick's tabs in KIT >
+ASSIGN (JOY RL, JOY U, JOY D, with MIRR); TRACK PAGE COPY of a MIDI track;
+and a click on a knob with a trig held locks it at the kit's value where it
+had no lock. Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
 
@@ -86,14 +90,15 @@ the host's undo: one gesture for each parameter it moves, one change for the
 locks of a held trig. A click that leaves the value as it was (three of a
 list knob's four) tells the host nothing. A click on a DATA ENTRY knob's dial
 (pressed and let go without turning it) while a trig is held, or while STEP
-RECORDING enters a step, removes that knob's lock from the step; the trig and
-its other locks stay. Hold Option while dragging or scrolling to turn a knob
+RECORDING enters a step, is the unit's knob pressed: a knob with no lock on
+that step is locked at the kit's value, and one with a lock loses it; the
+trig and its other locks stay. Hold Option while dragging or scrolling to turn a knob
 five times finer (15 points of a drag a click instead of 3). A double click
 on a knob's dial puts what it turns back to its default, as one undo step:
 MASTER VOLUME and LEVEL to 127, a DATA ENTRY knob's parameter on the main
 screen to the parameter's default for the track's machine. It does nothing
 in a window or on the MIDI page, nor while a trig is held or a step entered,
-where its first click has already taken the lock off. The window resizes
+where its two clicks are a lock made and taken off again. The window resizes
 from half to twice its size.
 
 Every key of the panel is on the computer keyboard while the editor has the
@@ -204,12 +209,14 @@ short:
   REC + PLAY is LIVE RECORDING (notes and knob turns; EXIT/NO held erases).
   STOP + REC is STEP RECORDING.
 - **Copy, clear, paste.** FUNCTION + REC, PLAY, STOP, and the same key again
-  to undo: a held trig's note, a track page (SCALE held), and by what is open
+  to undo: a held trig's note, a track page (SCALE held; a MIDI track's too,
+  and a page copied on one kind of track pastes onto the other), and by what is open
   an arpeggiator, transpose, swing or slide track, a kit, the assigns, a
   GLOBAL slot, a song row or a song. Elsewhere SUPER COPY: hold the key to
   choose MACHINE, MELODY, TRACK or PATTERN.
 - **KIT.** LOAD and SAVE with naming and the UNDO KIT, EDIT KIT (machine, OUT
-  BUS, INPUT), ASSIGN (VEL and KEY), TRIG TRACK (TRIG POS, PORTAMENTO, LEGATO)
+  BUS, INPUT), ASSIGN (the joystick's tabs, VEL and KEY), TRIG TRACK (TRIG
+  POS, PORTAMENTO, LEGATO)
   and MULTI TRIG (ALL TRK, SPLIT KEY, SEQ START, SEQ TRNSP with TIMING).
 - **FUNCTION + a BANK key.** ARPEGGIATOR, TRANSPOSE, SWING, SLIDE of the track
   in focus. FUNCTION + BANK GROUP: MUTE. FUNCTION + SCALE: SCALE SETUP. Both
@@ -229,9 +236,13 @@ short:
 
 ### Machines
 
-GND SIN and NOIS; SWAVE SAW, PULS and ENS; SID 6581; DPRO WAVE, BBOX, DDRW and
+GND GND, SIN and NOIS; SWAVE SAW, PULS and ENS; SID 6581; DPRO WAVE, BBOX, DDRW and
 DENS; FM+ STAT, PAR and DYN; VO VO-6; FX THRU, REVERB, CHORUS, DYNAMIX, RINGMOD,
 PHASER and FLANGER. EDIT KIT lists them by family in the unit's order.
+
+- **GND GND** makes no sound and has no knobs of its own. It is the machine a
+  track has before any other: on a track that has played another machine,
+  the filter, the delay and its echoes ring out under it.
 
 - **SID 6581** runs twelve times oversampled: triangle, saw, pulse (PW, with
   PWAD's sweep), the chip's combined waveform or noise, with ring modulation
@@ -306,13 +317,11 @@ their dials and in the host; the unit's pictures for them are not drawn.
 
 Left out on purpose:
 
-- **GND GND**, the machine that makes no sound, is not in EDIT KIT's list; a
-  kit's track with it loads empty.
 - **The Digibank is the factory one.** The unit takes a user's own waveforms
   by SysEx and from the +DRIVE; here the 64 are fixed.
-- **SFX-6 only:** its keyboard, joystick and MULTI TRIG key. ASSIGN has the
-  VEL and KEY tabs only; MIDI bend and controllers 1 and 2 still move the
-  stick through a kit's rows.
+- **SFX-6 only:** its keyboard, joystick and MULTI TRIG key. KIT > ASSIGN has
+  the joystick's tabs (since 0.10.0), and MIDI pitch bend moves the stick
+  right and left, controller 1 up and controller 2 down.
 - **+DRIVE, SysEx menus and TURBO:** GLOBAL's FILE row is absent. A file of
   dumps is read from the editor's menu instead. It always goes to the dumps'
   own places (no SPEC position, no VERF), and DigiPRO waveform dumps are
@@ -320,10 +329,11 @@ Left out on purpose:
   a pattern's request is answered with its dump, a song's or a slot's is not.
 - **The analog output stage** is not modelled; MASTER VOLUME's taper is a
   square law, not measured from a unit.
-- **The knobs have no push** on the unit, where a single lock cannot be
-  removed (CLEAR NOTE LOCKS removes a step's); here a click on a knob's dial
-  removes it (the plug-in's own). There is no accelerated turning. A turned knob's value is written under its dial for three seconds
-  (the colour screen keeps every dial's value in its middle).
+- **A knob pressed** is a click on its dial here, and does what the unit's
+  does with a trig held: a lock at the kit's value, or the lock taken off.
+  There is no accelerated turning (the unit's knob pressed while it turns;
+  Option turns finer here instead), and no press to see a value: the screen
+  keeps every dial's value in its middle.
 
 Different by design:
 
@@ -358,6 +368,12 @@ Not built or simplified:
 - **An LFO's MIDI page** (an LFO moving PB or a CC of a MIDI track).
 - **A lock on a list knob** is taken to turn as the knob does (four clicks
   an entry); that was not compared.
+- **A knob the track's machine does not use** (GND SIN's first seven of SYN,
+  say) takes no lock; the unit makes one for it, which does nothing but
+  count among the pattern's 62.
+- **Six tabs in ASSIGN** (both MIRR off) are named J R, J L, J U, J D here,
+  the LCD's letters being wider than the unit's; the names in full stand
+  beside them.
 - **A MIDI track's step holds six notes at most**; the unit's list holds 400
   for the pattern.
 - **STEP RECORDING's chord list** cannot be edited with the arrows while a
@@ -389,11 +405,13 @@ kernels in a DSP56300 emulator, the main OS in a 68k emulator), every one with
 | What | How much |
 |---|---|
 | The plug-in's six tracks against both kernels, every block word | 360,000 blocks, 6 seeds |
-| A single track's audio, each of the 21 machines | 15,000 blocks each; SID and the DigiPRO machines 95,000 each; DDRW and DENS as they are since 0.9.3 160,000 each |
+| A single track's audio, each of the 21 machines that sound | 15,000 blocks each; SID and the DigiPRO machines 95,000 each; DDRW and DENS as they are since 0.9.3 160,000 each |
 | SID, WAVE and BBOX alone: every output sample and every word of their memory | 600,000 blocks |
 | Their whole tracks (filter, AMP, SRR, delay), any block words | 300,000 blocks |
 | DDRW and DENS the same ways | 400,000 blocks alone, 200,000 as whole tracks, on 0.9.3 as it is (and as many before it, with the firmware's interpolator table put in place of the formula's) |
 | The six tracks with those machines among them, SID and WAVE following the track before | 276,000 blocks, 9 seeds (DDRW and DENS then with the firmware's table put in); 240,000 blocks, 6 seeds on 0.9.3 as it is |
+| GND GND's whole track: from power-on, and assigned over SIN, NOIS, SAW, PULS, ENS and the three FM+ machines while they sound, the filter's and the delay's tails ringing out under it | 580,000 blocks, 28 runs |
+| GND GND in the plug-in's code: a single track; among the six tracks; and assigned over any machine while the six play (464 times) | 40,000 blocks; 90,000; 180,000 |
 | The note handler (0x24c3fa) | 30,000 events |
 | Voices, legato and portamento | 20,000 events |
 | Kit dump, receive and load | 600 kits |
@@ -477,6 +495,9 @@ MIDI track's value shows none.
 | Start state, GRID, LIVE and STEP RECORDING of the tracks | same memory |
 | Copy, clear, paste and undo: note, page, machine, melody, track, pattern, SUPER COPY | same memory |
 | KIT: load, save, name, undo; MULTI TRIG, TRIG TRACK, ASSIGN, EDIT KIT | same memory |
+| ASSIGN's joystick tabs: the rows, MIRR splitting and joining the tabs, the tab kept from track to track; MIRR, HPF and LPF turned a click at a time (four clicks to switch) | same memory (0.10.0) |
+| GND GND in EDIT KIT: its place in the list, what assigning it and leaving it writes, its knobs | same memory (0.10.0) |
+| TRACK PAGE COPY, CLEAR and PASTE of a MIDI track; a page from a track onto a MIDI track and back; the note a new trig gets in each mode | same memory (0.10.0) |
 | ARPEGGIATOR, TRANSPOSE, SWING, SLIDE, MUTE, MULTI ENV, SCALE SETUP | same memory |
 | EDIT KIT with SID and the DigiPRO machines, its cursor from track to track, what an assign writes | same memory |
 | The knobs that are lists (four clicks an entry, the value its middle): lists of 2, 4, 5, 33 and 64 | same memory |
@@ -504,7 +525,14 @@ OS alone:
   the OS's own was read to resemble).
 - The song's position going out at STOP; following the host's position in
   SONG MODE.
-- MULTI MAP's insert and delete of a range; HPF and LPF on ASSIGN's KEY tab.
+- MULTI MAP's insert and delete of a range.
+- A knob pressed with a trig held (0.10.0): the emulated unit's panel takes
+  no knob press from the lab's scripts, so the click follows a reading of the
+  OS's two handlers (press 0x21058a, release 0x21074a) and was not run
+  against them.
+- TRACK PAGE COPY of a MIDI track beyond its first page, and its swing and
+  slide steps; a page crossing between a track and a MIDI track with locks
+  on it was compared (they do not cross), with chords it was not.
 - Timing to the sample: the comparisons sampled state every few thousand
   samples, so a difference of a MIDI clock would not always show.
 - The audio of the complete emulated unit was compared with the plug-in's

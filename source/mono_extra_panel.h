@@ -47,7 +47,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out);  /* what the 
 bool mx_ui_held(const clap_plugin_t *p, int button);                /* the unit has it down */
 int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the clicks a knob was turned by, in all (a test's) */
 void mx_ui_touch(const clap_plugin_t *p, bool held);                /* a knob is held (a drag, a scroll until it rests): its turns until it is let go are one undo step */
-void mx_ui_knob_click(const clap_plugin_t *p, int knob);            /* XN_DATA_.. clicked, not turned: the lock it would set on the held step goes */
+void mx_ui_knob_click(const clap_plugin_t *p, int knob);            /* XN_DATA_.. clicked, not turned: on the held step, a lock at the kit's value, or its lock gone */
 void mx_ui_knob_reset(const clap_plugin_t *p, int knob);            /* XN_.. double-clicked: what it turns on the main screen goes to its default */
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */

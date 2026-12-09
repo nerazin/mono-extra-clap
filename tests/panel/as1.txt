@@ -1,0 +1,58 @@
+tap KIT
+tap DOWN
+tap RIGHT
+tap YES
+enc A 1
+enc B 2
+enc C -5
+enc E 2
+enc F 3
+enc G 4
+echo joy rl
+ram 700028 0x2ba
+enc D -4
+echo mirr rl off
+ram 700028 0x2ba
+enc B 1
+enc C -3
+tap RIGHT
+enc A 2
+enc B 1
+enc C 6
+enc D 4
+enc G -7
+echo joy l
+ram 700028 0x2ba
+tap RIGHT
+enc D 4
+enc A 1
+enc C 9
+enc F 2
+echo joy ud
+ram 700028 0x2ba
+tap RIGHT
+tap RIGHT
+tap RIGHT
+tap LEFT
+tap LEFT
+enc D -4
+tap RIGHT
+enc B 3
+enc D 4
+enc G 5
+tap TRACK2
+enc D -4
+enc A 3
+echo track 2
+ram 700028 0x2ba
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+tap LEFT
+enc D 4
+echo end
+ram 700028 0x2ba
+tap NO
+tap NO

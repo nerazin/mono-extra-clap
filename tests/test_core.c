@@ -157,7 +157,7 @@ static uint32_t note_hash(void) {
 
 static const uint32_t expect_track[MT_MACHINES] = {0xa26f567au, 0x8180bae7u, 0xb5c3f419u, 0xcafa0803u, 0x4ce5591du, 0xb9032731u, 0x6fc356dau, 0x99005988u,
    0x7ffe5b3bu, 0xb27d9859u, 0xd5df00b7u, 0x269ef810u, 0x3013359au, 0xe2667fceu, 0x88c4c553u, 0x4278f15eu,
-   0xfa80274au, 0xc99a9c14u, 0x4d41862cu, 0x4b75ab11u, 0x4c6452e1u};   /* SID and the DigiPRO machines from the firmware (lab/dpro/golden.cpp). Until 0.9.3 DDRW's and DENS's
+   0xfa80274au, 0xc99a9c14u, 0x4d41862cu, 0x4b75ab11u, 0x4c6452e1u, 0xe7f2adc5u};   /* SID and the DigiPRO machines from the firmware (lab/dpro/golden.cpp). Until 0.9.3 DDRW's and DENS's
    * were the core's own (0xa93000db, 0xb64eafcb): their interpolator's table was a formula's then. */
 #define EXPECT_DPRO 0x4746c93bu   /* the copied and generated tables of SID and the DigiPRO machines; lab/dpro/tabs.c compares them with the firmware's
                                    * (all the same) */
@@ -1292,6 +1292,7 @@ int main(void) {
       st_seed = 1000u + (uint32_t)m;
       st_kit(&h, m);
       mt_reset(&track, m, h.word[W_PITCH]);
+      if (m == MT_GND) track.none = 1;   /* the kernel's machine 0: a track has it from power-on, unassigned */
       st_in_seed = 99;
       uint32_t x = 2166136261u;
       for (long b = 0; b < 12000; ++b) {
@@ -1418,6 +1419,6 @@ int main(void) {
    efx_syn();
    more_values();
    bad |= units_bad;
-   puts(bad ? "FAILED" : "PASS: tables, main CPU and twenty-one tracks match the firmware's hashes; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
+   puts(bad ? "FAILED" : "PASS: tables, main CPU and twenty-two tracks match the firmware's hashes; the playhead keeps its place; the LFO cycles last 512 / (SPD x MULT) beats; the echoes come (DTIM + 1) / 256 notes later; the knobs do what their texts say");
    return bad;
 }

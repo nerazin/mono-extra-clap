@@ -302,6 +302,10 @@ static void ms_mode(Extra *x, bool on) {
    const int t = x->track;   /* the mode has a track in focus of its own (seen on the unit) */
    x->track = x->track_other;
    x->track_other = t;
+   const int note = x->note_n + 12 * x->note_oct;
+   x->note_oct = x->note_other / 12;
+   x->note_n = x->note_other % 12;
+   x->note_other = note;
    if (on) { x->page_norm = x->page; if (x->page < 4) x->page = MS_PAGE; }
    else if (x->page == MS_PAGE) x->page = x->page_norm < 4 ? x->page_norm : 0;
 }

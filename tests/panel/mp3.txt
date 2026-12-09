@@ -1,0 +1,69 @@
+tap REC
+tap PAGENEXT
+tap TRIGSEL
+tap TRIG2
+tap TRIGSEL
+tap TRIG3
+tap TRIGSEL
+tap TRIG4
+tap TRIGSEL
+tap TRIG5
+press TRIG5
+enc D 5
+enc E 3
+tap RIGHT
+release TRIG5
+tap PAGENEXT
+press TRIG5
+enc C 2
+release TRIG5
+press FUNCTION
+tap TRIG7
+release FUNCTION
+echo made
+ram 716ae4 0x558
+ram 717fbc 0x40
+ram 7182dc 0x20
+press SCALE
+tap REC
+release SCALE
+tap REC
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap REC
+press SCALE
+tap STOP
+release SCALE
+echo track to midi
+ram 716ae4 0x558
+ram 717fbc 0x40
+ram 7182dc 0x20
+tap TRACK2
+tap TRIG1
+tap TRIG3
+press TRIG3
+enc B 4
+enc E 2
+tap RIGHT
+release TRIG3
+press FUNCTION
+tap TRIG9
+release FUNCTION
+press SCALE
+tap REC
+release SCALE
+tap REC
+press FUNCTION
+tap TRIGSEL
+release FUNCTION
+tap TRACK3
+tap REC
+press SCALE
+tap STOP
+release SCALE
+echo midi to track
+ram 716ae4 0x558
+ram 717fbc 0x40
+ram 7182dc 0x20
+tap REC

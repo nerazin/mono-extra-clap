@@ -44,7 +44,9 @@
 
 enum { MT_SIN, MT_NOIS, MT_SAW, MT_PULS, MT_ENS, MT_STAT, MT_PAR, MT_DYN,
        MT_THRU, MT_REVERB, MT_CHORUS, MT_DYNAMIX, MT_RINGMOD, MT_PHASER, MT_FLANGER, MT_VO6,
-       MT_SID, MT_WAVE, MT_BBOX, MT_DDRW, MT_DENS, MT_MACHINES };
+       MT_SID, MT_WAVE, MT_BBOX, MT_DDRW, MT_DENS,
+       MT_GND,   /* GND GND, the unit's machine 0: its audio routine (P:$100162) writes zeros, its init and trig are bare */
+       MT_MACHINES };
 #define MT_KNOBS_INIT(m) ((m) == MT_VO6 || (m) == MT_DDRW)   /* a synth machine whose init routine reads its knobs */
 #define MT_FX(m) ((m) >= MT_THRU && (m) <= MT_FLANGER)   /* an FX machine: it processes the track's input */
 
@@ -67,8 +69,8 @@ enum {
  * set: the right EQ and filter are skipped and AMP takes the left for both). */
 static const int32_t mt_headroom[MT_MACHINES] = {0x200000, 0x200000, 0x0a05bc, 0x19999a, 0x280000, 0x200000, 0x200000, 0x200000,
    0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x200000, 0x19999a,
-   0x200000, DP_WAVE_LEVEL, 0x200000, 0x200000, DP_DENS_LEVEL};   /* SID, BBOX and DDRW leave the kernel's own $20 */
-static const uint8_t mt_stereo[MT_MACHINES] = {0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0};
+   0x200000, DP_WAVE_LEVEL, 0x200000, 0x200000, DP_DENS_LEVEL, 0x200000};   /* SID, BBOX, DDRW and GND leave the kernel's own $20 */
+static const uint8_t mt_stereo[MT_MACHINES] = {0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
 
 typedef struct {
    int machine;
@@ -349,6 +351,7 @@ static void mt_block(MonoTrack *t, const int32_t *w, int32_t out[2][MT_FRAMES]) 
       if (t->init) { mv_init(&t->vo6, syn); t->init = 0; }
       mv_block(&t->vo6, syn, ms_freq(pitch), t->amp.level, trig, x[0]);
    }
+   else if (m == MT_GND) memset(x, 0, sizeof x);
    else if (m >= MT_SID) switch (m) {   /* the trig routine first (P:$ff), then the audio routine */
    case MT_SID: if (trig) sid_trig(&t->sid, syn); sid_block(&t->sid, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;
    case MT_WAVE: if (trig) dw_trig(&t->wave, syn); dw_block(&t->wave, syn, ms_freq(pitch), t->neighbour, w[39], x[0]); break;

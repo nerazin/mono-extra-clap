@@ -1,0 +1,32 @@
+tap KIT
+tap DOWN
+tap YES
+tap RIGHT
+tap UP
+tap YES
+echo gnd assigned
+ram 700028 0x2ba
+tap NO
+tap NO
+tap TRIG1
+leds
+tap PAGENEXT
+enc A 5
+tap PAGEPREV
+enc A 3
+enc H 2
+echo knobs
+ram 700028 0x2ba
+tap TRACK2
+tap KIT
+tap YES
+tap RIGHT
+tap DOWN
+tap YES
+tap TRACK1
+tap DOWN
+tap YES
+echo sin again
+ram 700028 0x2ba
+tap NO
+tap NO
