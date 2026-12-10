@@ -1,6 +1,6 @@
 # Mono Extra
 
-![Mono Extra playing a pattern: six tracks on their meters, the TRIG keys ringed with each step's trigs and locks](docs/screenshot.png)
+![Mono Extra playing a pattern: six tracks on their meters with each one's routing beside its key, the LFO keys showing their LFOs, the TRIG keys ringed with each step's trigs and locks](docs/screenshot.png)
 
 The Elektron Monomachine SFX-60 as one CLAP instrument for Bitwig (macOS,
 universal binary): six synth tracks, six MIDI tracks, its sequencer, songs,
