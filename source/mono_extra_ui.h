@@ -366,6 +366,50 @@ void mx_ui_button(const clap_plugin_t *p, int b, bool down) {
    if (!(w && mx_win[w].button && mx_win[w].button(x, b, down))) mx_main_button(x, b, down);
    atomic_store(&x->grid_takes, (x->rec & XR_GRID) && x->held_step >= 0 ? (x->midi ? 8 : 0) + x->track + 1 : 0);
 }
+/* How many values a knob has where it is turned now, and how many of its clicks one of them takes. The editor's (0.20.1, the
+   user's): the unit's encoder goes a list's entry every four clicks, or one click in ASSIGN, which under a mouse is over in
+   a few points, so the editor turns a short range slower. 0: not known, or nothing there to turn. */
+int mx_ui_knob_values(const clap_plugin_t *p, int knob, int *clicks) {
+   Extra *x = mx_of(p);
+   const int k = knob - XN_DATA_A, t = x->track;
+   const bool level = knob == XN_LEVEL;
+   *clicks = 1;
+   if (knob == XN_MASTER) return 128;
+   if (knob < 0 || knob > XN_DATA_H) return 0;
+   switch (mx_top(x)) {   /* a window that takes the knob; one that does not leaves it to the main screen (break) */
+   case W_TEMPO: case W_SONG_EDIT: case W_SONG_XTRA: case W_SONG_TRN: if (level) return 0; break;
+   case W_KIT_LOAD: case W_KIT_SAVE: if (level) return SU_KITS; break;
+   case W_SONG_LOAD: case W_SONG_SAVE: if (level) return SG_SLOTS; break;
+   case W_KIT_NAME: case W_SONG_NAME: if (level) return (int)strlen(name_set); break;
+   case W_ASSIGN: {   /* PAGE, DEST and ADD a click a value; the switches as a list of two (assign_turn) */
+      if (level) break;
+      const XAssign *a = as_tab_now(x, NULL);
+      if (k % 4 == 3) { *clicks = 4; return a->src == 5 || (k == 3 && (a->src == 0 || a->src == 2)) ? 2 : 0; }
+      const int i = 3 * (k / 4) + k % 4;
+      if (a->src < 4) return (int)su_hi(SU_JOY + SU_JOY_PER * t + 6 * a->src + i) + 1;
+      return (int)(hi_of(P_ASSIGN + 6 * (a->src - 4) + i) - lo_of(P_ASSIGN + 6 * (a->src - 4) + i)) + 1;
+   }
+   case W_ARP: {   /* four clicks a step in FUNCTION's windows (fn_steps) */
+      static const int8_t field[9] = {A_LEN, A_SPD, A_MODE, A_PLAY, A_RNGE, -1, -1, -1, A_OJMP};   /* arp_turn's */
+      *clicks = 4;
+      return field[knob] >= 0 ? (int)su_hi(SU_ARP + SU_ARP_PER * t + field[knob]) + 1 : 0;
+   }
+   case W_TRANSPOSE: if (k == 0 || k == 1) { *clicks = 4; return k ? (int)su_hi(SU_TR) + 1 : 97; } break;
+   case W_SWING: if (level) { *clicks = 4; return (int)su_hi(SU_SWING) + 1; } break;
+   case W_SCALE: if (level) { *clicks = 4; return 63; } break;
+   case W_MENV: if (!level) return k < 4 || k == 7 ? 128 : 0; break;
+   case W_GLEAF:
+      if (!level || (x->leaf != GL_MAP && x->leaf != GL_MIDI && x->leaf != GL_MECH)) break;
+      if (x->leaf == GL_MECH) return 127;
+      *clicks = 4;
+      return x->leaf == GL_MIDI ? (x->col == 0 ? 16 : 129) : 0;
+   default: break;
+   }
+   if (level || x->page == MS_PAGE) return 128;
+   const int id = mx_param(x->page, k), list = id < P_AMP ? mx_list_n[mx_tr(x, t)->machine][id] : mx_lfo_list(id);
+   if (list) { *clicks = 4; return list; }
+   return (int)(hi_of(id) - lo_of(id)) + 1;
+}
 void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks) {
    Extra *x = mx_of(p);
    if (knob < 0 || knob > XN_MASTER || !clicks) return;

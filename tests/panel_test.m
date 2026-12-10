@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_1"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -396,6 +396,9 @@ int main(int argc, char **argv) {
    }
 
    /* ---- knobs ---- */
+   static XPanel shownAt;   /* on AMP's page, where every DATA ENTRY knob is a number of 128 values: a short range turns slower (0.20.1) */
+   X->panel(P, 0, &shownAt);
+   X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);
    for (int n = 0; n <= XN_COUNT; ++n) {
       const NSRect d = dialOf(n);
       const NSPoint c = mid(d);
@@ -433,6 +436,7 @@ int main(int argc, char **argv) {
       scroll(NSMidX(name), NSMidY(name), 80, YES);
       CHECK(X->turns(P, n) - t == 3, "scrolling over knob %d's name turned it", n);
    }
+   X->button(P, XB_PAGE_SYN + shownAt.g.main.page, true); X->button(P, XB_PAGE_SYN + shownAt.g.main.page, false);
    noneHeld("after the knobs");
    {   /* a knob held in the editor is one step of the host's undo, and a click that changes nothing tells it nothing (0.4.3) */
       const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
@@ -471,10 +475,10 @@ int main(int argc, char **argv) {
       X->button(P, XB_PAGE_SYN + 4, true); X->button(P, XB_PAGE_SYN + 4, false);
       P->on_main_thread(P);
       rescans = begins = ends = 0;
-      for (int i = 0; i < 3; ++i) { const int t = X->turns(P, XN_DATA_A); drag(c.x, c.y, -3); P->on_main_thread(P); pp->flush(P, &in, &out); CHECK(X->turns(P, XN_DATA_A) == t + 1, "PAGE's click %d: %+d", i, X->turns(P, XN_DATA_A) - t); }
+      for (int i = 0; i < 3; ++i) { const int t = X->turns(P, XN_DATA_A); drag(c.x, c.y, -8);   /* a list of nine: 7.8 points a click since 0.20.1 */ P->on_main_thread(P); pp->flush(P, &in, &out); CHECK(X->turns(P, XN_DATA_A) == t + 1, "PAGE's click %d: %+d", i, X->turns(P, XN_DATA_A) - t); }
       CHECK(!rescans && !begins, "three clicks of PAGE: %d text rescans, %d gestures", rescans, begins);
-      drag(c.x, c.y, -3); P->on_main_thread(P);
-      drag(c.x, c.y, -12); P->on_main_thread(P);
+      drag(c.x, c.y, -8); P->on_main_thread(P);
+      drag(c.x, c.y, -32); P->on_main_thread(P);
       CHECK(rescans >= 1 && rescans <= 2, "PAGE an entry up, then down: %d text rescans", rescans);
       /* and from the host: PAGE set to what it is makes no rescan, set anew one */
       clap_id page = CLAP_INVALID_ID;
@@ -1061,6 +1065,88 @@ int main(int argc, char **argv) {
       P->on_main_thread(P);
       page(0);
       noneHeld("after the pin");
+   }
+
+   {   /* 0.20.1: a knob of few values turns slower under the hand than the unit's encoder (the user's): its whole range takes
+          at least 280 points of a drag, a value at most 36. A list of the main screen is four clicks an entry, ASSIGN's
+          PAGE and DEST one. And a list's disc on the screen is at its new place in seven ticks */
+      static XPanel pn;
+      const NSPoint a = mid(dialOf(XN_DATA_A)), c = mid(dialOf(XN_DATA_A + 2)), d = mid(dialOf(XN_DATA_A + 3)), e = mid(dialOf(XN_DATA_A + 4)), h = mid(dialOf(XN_DATA_A + 7));
+      int cl = 0;
+      X->button(P, XB_PAGE_SYN + 4, true); X->button(P, XB_PAGE_SYN + 4, false);   /* LFO 1: PAGE DEST TRIG WAVE MULT SPD INTL DPTH */
+      CHECK(X->knob_values(P, XN_DATA_A, &cl) == 9 && cl == 4, "PAGE: %d values, %d clicks", X->knob_values(P, XN_DATA_A, &cl), cl);
+      CHECK(X->knob_values(P, XN_DATA_A + 2, &cl) == 5 && cl == 4, "TRIG: %d values, %d clicks", X->knob_values(P, XN_DATA_A + 2, &cl), cl);
+      CHECK(X->knob_values(P, XN_DATA_A + 7, &cl) == 128 && cl == 1, "DPTH: %d values, %d clicks", X->knob_values(P, XN_DATA_A + 7, &cl), cl);
+      CHECK(X->knob_values(P, XN_LEVEL, &cl) == 128 && X->knob_values(P, XN_MASTER, &cl) == 128, "LEVEL %d, MASTER %d", X->knob_values(P, XN_LEVEL, &cl), X->knob_values(P, XN_MASTER, &cl));
+      int t0 = X->turns(P, XN_DATA_A + 2);
+      drag(c.x, c.y, -12);   /* an entry's worth before: one click of four now */
+      const int short_ = X->turns(P, XN_DATA_A + 2) - t0;
+      X->turn(P, XN_DATA_A + 2, -short_);
+      t0 = X->turns(P, XN_DATA_A + 2);
+      drag(c.x, c.y, -36);   /* TRIG, five entries: 36 points an entry */
+      X->panel(P, 0, &pn);
+      const int entry = X->turns(P, XN_DATA_A + 2) - t0;
+      drag(c.x, c.y, 36);
+      CHECK(short_ == 1 && entry == 4 && X->turns(P, XN_DATA_A + 2) == t0, "TRIG dragged 12 points: %d clicks; 36: %d; back: %d", short_, entry, X->turns(P, XN_DATA_A + 2) - t0);
+      t0 = X->turns(P, XN_DATA_A + 3);
+      drag(d.x, d.y, -102);   /* WAVE, eleven: 280 / 11 points an entry */
+      CHECK(X->turns(P, XN_DATA_A + 3) - t0 == 16, "WAVE dragged 102 points: %d clicks", X->turns(P, XN_DATA_A + 3) - t0);
+      drag(d.x, d.y, 102);
+      t0 = X->turns(P, XN_DATA_A + 2);
+      natural = NO;
+      scroll(c.x, c.y, 96, YES);   /* and a scroll the same: 24 points a click */
+      CHECK(X->turns(P, XN_DATA_A + 2) - t0 == 4, "TRIG scrolled 96 points: %d clicks", X->turns(P, XN_DATA_A + 2) - t0);
+      scroll(c.x, c.y, -96, YES);
+      ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1);   /* the scroll rests */
+      t0 = X->turns(P, XN_DATA_A + 7);
+      drag(h.x, h.y, -30);   /* DPTH is as it was: three points a click */
+      CHECK(X->turns(P, XN_DATA_A + 7) - t0 == 10, "DPTH dragged 30 points: %d clicks", X->turns(P, XN_DATA_A + 7) - t0);
+      drag(h.x, h.y, 30);
+      {   /* MULT's disc: a step of the list, and the picture is there in seven ticks (twelve before) */
+         const double *turn = (const double *)((const char *)(__bridge void *)V + ivar_getOffset(class_getInstanceVariable(V.class, "_turn")));
+         pump();
+         const double from = turn[4];
+         X->turn(P, XN_DATA_A + 4, 4);
+         int ticks = 0;
+         pump();
+         X->panel(P, 0, &pn);
+         const double to = pn.g.cell[4].pic_arg & 7;
+         while (turn[4] != to && ticks < 40) { ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1 / 60.0); ++ticks; }
+         CHECK(from != to && ticks >= 3 && ticks <= 8, "MULT's disc from %g to %g in %d ticks", from, to, ticks + 1);
+         X->turn(P, XN_DATA_A + 4, -4);
+         (void)e;
+      }
+      /* ASSIGN: PAGE and DEST go an entry a click on the unit, which was three points of a drag */
+      X->button(P, XB_KIT, true); X->button(P, XB_KIT, false);
+      X->button(P, XB_DOWN, true); X->button(P, XB_DOWN, false);
+      X->button(P, XB_RIGHT, true); X->button(P, XB_RIGHT, false);
+      X->button(P, XB_YES, true); X->button(P, XB_YES, false);
+      const int np = X->knob_values(P, XN_DATA_A, &cl), cp = cl, nd = X->knob_values(P, XN_DATA_A + 1, &cl), cd = cl, na = X->knob_values(P, XN_DATA_A + 2, &cl), ca = cl;
+      CHECK(np == 9 && cp == 1 && nd == 8 && cd == 1 && na == 128 && ca == 1, "ASSIGN: PAGE %d values %d clicks, DEST %d and %d, ADD %d and %d", np, cp, nd, cd, na, ca);
+      t0 = X->turns(P, XN_DATA_A);
+      drag(a.x, a.y, -30);
+      const int under = X->turns(P, XN_DATA_A) - t0;
+      drag(a.x, a.y, -64);   /* 280 / 9 points an entry */
+      CHECK(!under && X->turns(P, XN_DATA_A) - t0 == 2, "ASSIGN's PAGE dragged 30 points: %d clicks; 64: %d", under, X->turns(P, XN_DATA_A) - t0);
+      X->turn(P, XN_DATA_A, -2);
+      for (int i = 0; i < 6; ++i) { X->button(P, XB_RIGHT, true); X->button(P, XB_RIGHT, false); }   /* the KEY tab: D and H are the filter's switches */
+      const int ns = X->knob_values(P, XN_DATA_A + 3, &cl);
+      t0 = X->turns(P, XN_DATA_A + 3);
+      drag(d.x, d.y, -36);   /* a switch: 36 points to the other side, four clicks */
+      CHECK(ns == 2 && cl == 4 && X->turns(P, XN_DATA_A + 3) - t0 == 4, "ASSIGN's HPF: %d values %d clicks, dragged 36 points: %d clicks", ns, cl, X->turns(P, XN_DATA_A + 3) - t0);
+      drag(d.x, d.y, 36);
+      bool closed = false;
+      for (int i = 0; i < 3 && !closed; ++i) {   /* EXIT/NO until no window is left, and not once more: on the main screen it is a key of its own */
+         X->button(P, XB_NO, true); X->button(P, XB_NO, false);
+         closed = X->pin_take(P, 0);   /* no pin while a window is open */
+         X->pin_end(P, false, false);
+      }
+      CHECK(closed, "the windows are not closed");
+      X->button(P, XB_PAGE_SYN, true); X->button(P, XB_PAGE_SYN, false);
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");   /* what the turns asked of the audio thread is taken: sixty-four such can wait, and PLAY is one */
+      play(4096);
+      P->deactivate(P);
+      noneHeld("after the short ranges");
    }
 
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its

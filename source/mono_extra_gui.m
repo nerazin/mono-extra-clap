@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_20_0
+#define PanelView MonoExtraPanelView_0_20_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -21,6 +21,8 @@
 static const double kClick = 3;          /* points of a drag that make a click of a knob */
 static const double kScrollClick = 8;    /* points of scroll that make one */
 static const int kPressed = 7;           /* Control held: a click is so many, as on the unit a knob pressed while it turns (its encoder routine 0x22851e) */
+static const double kSpan = 280;         /* a knob's whole range takes at least so many points of a drag, */
+static const double kMost = 36;          /* but one value no more than so many (0.20.1, the user's: lists and switches turned too fast) */
 static const double kFine = 5;           /* Option held: so many times the points of a drag or a scroll a click (the user's, 0.8.0) */
 static const double kScrollRest = 0.3;   /* a scroll idle this long has let go of its knob: its turns were one undo step */
 static const double kGrab = 16;          /* points from a window's edges: near two of them AppKit drags the corner (macOS 27) */
@@ -1676,7 +1678,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       const double to = c->pic_arg & 7;
       if (_turn[k] < 0 || strcmp(_turnOf[k], c->name)) { _turn[k] = to; snprintf(_turnOf[k], sizeof _turnOf[k], "%s", c->name); continue; }
       if (fabs(to - _turn[k]) < 0.02) { if (_turn[k] != to) { _turn[k] = to; moving = YES; } continue; }
-      _turn[k] += (to - _turn[k]) * 0.28;
+      _turn[k] += (to - _turn[k]) * 0.42;   /* there in seven ticks (0.28 before 0.20.1: twelve; the user's) */
       moving = YES;
    }
    if (moving) [self setNeedsDisplayInRect:_bezel];
@@ -1782,6 +1784,13 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    for (int n = 0; n <= XN_COUNT; ++n) if (NSPointInRect(p, _dial[n])) return n;
    return -1;
 }
+/* How many times slower than the unit's encoder a knob turns under the hand: 1 for a knob of many values. A list of five
+ * (four clicks an entry) would be over in 48 points of a drag, a switch in 12, ASSIGN's PAGE in 24. */
+- (double)gear:(int)knob {
+   int clicks = 1;
+   const int n = mx_ui_knob_values(_p, knob, &clicks);
+   return n < 2 ? 1 : fmax(1, fmin(kSpan / n, kMost) / (clicks * kClick));
+}
 - (void)mouseDown:(NSEvent *)e {
    [self takeKeys];
    const NSPoint p = [self pointOf:e];
@@ -1819,7 +1828,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    const double y = [self pointOf:e].y;
    _acc += _lastY - y;   /* up is clockwise */
    _lastY = y;
-   const double step = kClick * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1);
+   const double step = kClick * [self gear:_dragKnob] * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1);
    const int clicks = (int)(_acc / step);
    if (!clicks) return;
    _acc -= clicks * step;
@@ -1856,7 +1865,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    const int n = [self dialAt:[self pointOf:e]];
    if (n < 0) return;
    if (n != _scrollKnob || e.phase == NSEventPhaseBegan) { [self scrollRests]; _scrollKnob = n; _scrollAcc = 0; }
-   _scrollAcc += px / (kScrollClick * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1));
+   _scrollAcc += px / (kScrollClick * [self gear:n] * (e.modifierFlags & NSEventModifierFlagOption ? kFine : 1));
    if (_scrollHeld) _scrollUntil = _tickNow + kScrollRest;   /* still turning */
    const int clicks = (int)_scrollAcc;
    if (!clicks) return;
