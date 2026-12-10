@@ -65,6 +65,8 @@ static const clap_plugin_t *P;
 static const mx_panel_ext_t *X;
 static KeyWin *W;
 static NSView *V;
+static NSMutableArray *asked;   /* the rectangles the editor asks to have drawn again, while this is set (from the 0.18.0 block on) */
+static IMP setNeeds;
 /* the plug-in run for so many frames, as a host would */
 static void play(uint32_t frames) {
    static float o[6][64], i[2][64];
@@ -233,7 +235,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_19_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_19_1"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -726,8 +728,6 @@ int main(int argc, char **argv) {
       X->panel(P, 0, &pn);
       CHECK(!strcmp(pn.route[1].in, "BUS CD") && pn.route[1].from == -1, "track 2 on BUS CD: \"%s\" from %d", pn.route[1].in, pn.route[1].from);
       /* the row of the track changed asks to be drawn again at the tick, and shows EF bright where it was faint */
-      static NSMutableArray *asked;
-      static IMP setNeeds;
       setNeeds = class_getMethodImplementation([NSView class], @selector(setNeedsDisplayInRect:));
       class_addMethod(V.class, @selector(setNeedsDisplayInRect:), imp_implementationWithBlock(^(id v, NSRect r) {
          [asked addObject:[NSValue valueWithRect:r]];
@@ -821,6 +821,40 @@ int main(int argc, char **argv) {
       CHECK(pn.lfo[0].wave == wave && pn.lfo[0].depth == 0, "put back: wave %d depth %d", pn.lfo[0].wave, pn.lfo[0].depth);
       P->deactivate(P);
       noneHeld("after the LFOs' keys");
+   }
+
+   {   /* 0.19.1: a TRIG key and its LED are asked for as one rectangle. Asked for apart in one frame, macOS 27 drew old pieces
+          of the key's lock ring over the new picture (the user's video of step 21) */
+      static XPanel pn;
+      SEL tickSel = NSSelectorFromString(@"tickAt:");
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");
+      X->button(P, XB_PLAY, true); X->button(P, XB_PLAY, false);
+      play(4096);
+      ((void (*)(id, SEL, double))objc_msgSend)(V, tickSel, [[V valueForKey:@"tickNow"] doubleValue] + 0.02);
+      asked = [NSMutableArray new];
+      for (int k = 0; k < 40; ++k) {   /* some steps on */
+         play(1024);
+         ((void (*)(id, SEL, double))objc_msgSend)(V, tickSel, [[V valueForKey:@"tickNow"] doubleValue] + 0.02);
+      }
+      kd(XK_Q); ku(XK_Q);   /* and a key pressed */
+      ((void (*)(id, SEL, double))objc_msgSend)(V, tickSel, [[V valueForKey:@"tickNow"] doubleValue] + 0.02);
+      NSArray *got = asked;
+      asked = nil;
+      int whole = 0, apart = 0;
+      NSRect bad = NSZeroRect;
+      for (NSValue *v in got)
+         for (int i = 0; i < 16; ++i) {
+            const NSRect r = [v rectValue], led = ledOf(XL_TRIG1 + i), ring = NSInsetRect(capOf(XB_TRIG1 + i), -7, -7);
+            if (!NSIntersectsRect(r, led) && !NSIntersectsRect(r, ring)) continue;
+            if (NSContainsRect(r, led) && NSContainsRect(r, ring)) ++whole; else { ++apart; bad = r; }
+         }
+      CHECK(whole >= 6 && !apart, "TRIG keys asked for whole %d times, in part %d (%g,%g %gx%g)", whole, apart, bad.origin.x, bad.origin.y, bad.size.width, bad.size.height);
+      X->button(P, XB_STOP, true); X->button(P, XB_STOP, false);
+      play(4096);
+      X->panel(P, 0, &pn);
+      CHECK(pn.play == -1 && pn.g.main.beat == -1, "stopped: beat %d", pn.g.main.beat);
+      P->deactivate(P);
+      noneHeld("after the TRIG keys' rectangles");
    }
 
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its

@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.19.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.19.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -121,6 +121,12 @@ that column and the KIT and PATTERN keys under it start on one line.
 0.18.3: the MASTER VOLUME knob stands just over its name. 0.18.4: a track's
 LED and name stand by its key, its input and outputs left of them. 0.19.0:
 the three LFO keys of the EDIT column are taller and show each LFO running.
+0.19.1: lock marks no longer appear on a TRIG key whose step has none. While
+such a step played, the marks of the same key's step on another page could
+show (seen on macOS 27.2; the pattern itself was never touched). The editor
+now redraws a TRIG key and its LED as one rectangle; checked in a window on
+the screen with a saved project, a minute with none where there were 49, not
+in a host.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.

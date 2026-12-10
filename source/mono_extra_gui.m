@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_19_0
+#define PanelView MonoExtraPanelView_0_19_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -1561,6 +1561,13 @@ static const CGFloat kRouteSize = 9;   /* the legends' */
    const NSRect r = _cap[b];
    return b >= XB_TRIG1 && b <= XB_TRIG16 ? NSMakeRect(NSMidX(r) - 36, r.origin.y - 8, 72, r.size.height + 30) : r;
 }
+/* What a change to a key asks to be drawn again. A TRIG key goes with its LED, as one rectangle (0.19.1): asked for apart in
+ * one frame, as they were when a step began to play, macOS 27 drew three old pieces of the key's lock ring back over the new
+ * picture, so a step with no locks showed another page's (the user's video; lab/extra/redraw). */
+- (NSRect)redrawOf:(int)b {
+   if (b < XB_TRIG1 || b > XB_TRIG16) return NSInsetRect(_cap[b], -3, -4);
+   return NSUnionRect(NSInsetRect(_led[XL_TRIG1 + b - XB_TRIG1], -5, -5), NSInsetRect([self areaOf:b], -2, -2));
+}
 static CGFloat clockRad(double deg) { return (CGFloat)((deg - 90) * M_PI / 180); }   /* degrees clockwise from twelve o'clock, in the flipped view */
 static void ringArc(CGContextRef g, NSPoint o, CGFloat r, const double at[2], NSColor *c) {
    CGContextSetStrokeColorWithColor(g, c.CGColor);
@@ -1628,11 +1635,11 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    } else {
       if (memcmp(_panel.lcd, _prev.lcd, sizeof _panel.lcd) || memcmp(&_panel.g, &_prev.g, sizeof _panel.g)) [self setNeedsDisplayInRect:_bezel];
       for (int l = 0; l < XL_COUNT; ++l)
-         if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:NSInsetRect(_led[l], -4, -4)];
+         if (_panel.led[l] != _prev.led[l]) [self setNeedsDisplayInRect:l >= XL_TRIG1 && l <= XL_TRIG16 ? [self redrawOf:XB_TRIG1 + l - XL_TRIG1] : NSInsetRect(_led[l], -4, -4)];
       if (_panel.play != _prev.play || _panel.play_far != _prev.play_far)
-         for (int i = 0; i < 4; ++i) { const int at = (int[]){_panel.play, _prev.play, _panel.play_far, _prev.play_far}[i]; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:NSInsetRect(_led[XL_TRIG1 + at], -5, -5)]; }
+         for (int i = 0; i < 4; ++i) { const int at = (int[]){_panel.play, _prev.play, _panel.play_far, _prev.play_far}[i]; if (at >= 0 && at < 16) [self setNeedsDisplayInRect:[self redrawOf:XB_TRIG1 + at]]; }
       for (int i = 0; i < 16; ++i)
-         if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:NSInsetRect([self areaOf:XB_TRIG1 + i], -2, -2)];
+         if (memcmp(&_panel.pad[i], &_prev.pad[i], sizeof _panel.pad[i])) [self setNeedsDisplayInRect:[self redrawOf:XB_TRIG1 + i]];
       for (int t = 0; t < 6; ++t)
          if (memcmp(&_panel.route[t], &_prev.route[t], sizeof _panel.route[t])) [self setNeedsDisplayInRect:_route[t]];
       [self followLfos];
@@ -1644,7 +1651,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [self turnDiscs];
    for (int b = 0; b < XB_COUNT; ++b) {
       const uint8_t d = (uint8_t)(xk_down(&_xk, b) != 0);
-      if (d != _shown[b]) { _shown[b] = d; [self setNeedsDisplayInRect:NSInsetRect(_cap[b], -3, -4)]; }
+      if (d != _shown[b]) { _shown[b] = d; [self setNeedsDisplayInRect:[self redrawOf:b]]; }
    }
 }
 /* A list knob's disc turns to its new place over a few frames, the way the unit's picture steps round, rather than jumping;
@@ -1706,7 +1713,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 - (void)applyOut:(const XkOut *)o {
    for (int i = 0; i < o->n; ++i) {
       mx_ui_button(_p, o->e[i].button, o->e[i].down != 0);
-      [self setNeedsDisplayInRect:NSInsetRect(_cap[o->e[i].button], -3, -4)];
+      [self setNeedsDisplayInRect:[self redrawOf:o->e[i].button]];
    }
 }
 - (void)letKeysGo {
