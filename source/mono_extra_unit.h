@@ -12,6 +12,7 @@
 
 #ifdef MT_CHECK   /* the lab's build has no editor's side: what the front end asks of it is a value set, or nothing */
 void mt_ui_set(const clap_plugin_t *p, int id, double value) { set_value(p->plugin_data, id, value); }
+void mt_ui_try(const clap_plugin_t *p, int id, double value) { set_value(p->plugin_data, id, value); }
 void mt_ui_pattern_changed(const clap_plugin_t *p, const char *what) { (void)p; (void)what; }
 void mt_ui_begin(const clap_plugin_t *p, int id) { (void)p; (void)id; }
 void mt_ui_end(const clap_plugin_t *p, int id) { (void)p; (void)id; }
@@ -227,6 +228,11 @@ typedef struct Extra {
    int live_step;                     /* LIVE RECORDING: the step last recorded on, */
    bool live_fresh;                   /* nothing on it yet (0x2bc28c), */
    int8_t live_key[SU_TRACKS];        /* and each track's last key (0x29cd5c) */
+   /* the pin (mx_ui_pin_take): an LFO of a track in the editor's hand, -1 none; where it points (PAGE's entry, -1 nowhere,
+      and DEST); PAGE and DEST as they were; and what of that sounds for now, the host not told */
+   int8_t pin, pin_track, pin_page, pin_dest;
+   int pin_was[2], pin_tried[2];
+   bool pin_sounds;
 } Extra;
 
 static Extra *mx_of(const clap_plugin_t *p) { return ((Super *)p->plugin_data)->extra; }
@@ -722,6 +728,7 @@ static bool mx_load_for(const clap_plugin_t *p, const clap_istream_t *st, uint32
    xr_live(x, false);
    x->rec = 0;
    x->spage = 0;
+   mx_pin_gone(x);   /* a pin in the editor's hand was the old state's */
    free(d);
    return true;
 }
@@ -832,7 +839,7 @@ static void mx_ui_as_unit(const clap_plugin_t *p) {
    atomic_store(&u->changed, false);
    atomic_store(&x->tempo, 2893);
 }
-static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export, mx_ui_waves, mx_ui_waves_erase, mx_ui_empty_reset, mx_ui_sysex_import_to, mx_ui_sysex_export_range};
+static const mx_panel_ext_t mx_panel_ext = {mx_ui_button, mx_ui_turn, mx_ui_panel, mx_ui_held, mx_ui_turns, mx_memory, mx_ui_sysex_import, mx_ui_touch, mx_ui_knob_click, mx_ui_as_unit, mx_ui_sysex_export, mx_ui_waves, mx_ui_waves_erase, mx_ui_empty_reset, mx_ui_sysex_import_to, mx_ui_sysex_export_range, mx_ui_pin_take, mx_ui_pin_over, mx_ui_pin_end, mx_ui_pin};
 
 /* ---- the plug-in ----------------------------------------------------------------------------------------------- */
 
@@ -899,6 +906,7 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
    }
    x->ss_pat = x->ss_at = -1;
    x->first_trig = -1;
+   x->pin = -1;
    atomic_init(&x->sg_pos, 0);
    x->sg_clock = -1;
    for (int i = 0; i < 200; ++i) x->sg_at[i] = -1;

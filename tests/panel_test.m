@@ -65,6 +65,9 @@ static const clap_plugin_t *P;
 static const mx_panel_ext_t *X;
 static KeyWin *W;
 static NSView *V;
+static size_t *st_len, *st_at;   /* a state written to a buffer and read back (the 0.20.0 block) */
+static int64_t st_write(const clap_ostream_t *o, const void *d, uint64_t n) { memcpy((uint8_t *)o->ctx + *st_len, d, n); *st_len += n; return (int64_t)n; }
+static int64_t st_read(const clap_istream_t *i, void *d, uint64_t n) { if (n > *st_len - *st_at) n = *st_len - *st_at; memcpy(d, (const uint8_t *)i->ctx + *st_at, n); *st_at += n; return (int64_t)n; }
 static NSMutableArray *asked;   /* the rectangles the editor asks to have drawn again, while this is set (from the 0.18.0 block on) */
 static IMP setNeeds;
 /* the plug-in run for so many frames, as a host would */
@@ -235,7 +238,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_19_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -855,6 +858,209 @@ int main(int argc, char **argv) {
       CHECK(pn.play == -1 && pn.g.main.beat == -1, "stopped: beat %d", pn.g.main.beat);
       P->deactivate(P);
       noneHeld("after the TRIG keys' rectangles");
+   }
+
+   {   /* 0.20.0: the pin (the user's, as Mono Track's). An LFO's PAGE and DEST dragged from its LED onto a DATA ENTRY knob or
+          its tile on the screen, for what the knob turns on the page shown; [ and ] turn the pages meanwhile; let go with no
+          modifier the page stays, with Option the LFO's page is shown; a right-click takes it with no button held */
+      static XPanel pn;
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      const clap_input_events_t in = {NULL, in_size, in_get};
+      const clap_output_events_t out = {NULL, ev_push};
+      clap_id ids[3][2] = {{CLAP_INVALID_ID, CLAP_INVALID_ID}, {CLAP_INVALID_ID, CLAP_INVALID_ID}, {CLAP_INVALID_ID, CLAP_INVALID_ID}};
+      for (uint32_t i = 0; i < pp->count(P); ++i) {
+         clap_param_info_t info;
+         if (!pp->get_info(P, i, &info)) continue;
+         for (int l = 0; l < 3; ++l)
+            for (int k = 0; k < 2; ++k) {
+               char name[32];
+               snprintf(name, sizeof name, "1 LFO%d %s", l + 1, k ? "DEST" : "PAGE");
+               if (!strcmp(info.name, name)) ids[l][k] = info.id;
+            }
+      }
+      double (^val)(clap_id) = ^(clap_id id) { double v = -1; pp->get_value(P, id, &v); return v; };
+      int (^pin)(void) = ^{ return ((int (*)(id, SEL))objc_msgSend)(V, NSSelectorFromString(@"pinNow")); };
+      int (^over)(void) = ^{ return ((int (*)(id, SEL))objc_msgSend)(V, NSSelectorFromString(@"pinOver")); };
+      void (^page)(int) = ^(int b) { X->button(P, XB_PAGE_SYN + b, true); X->button(P, XB_PAGE_SYN + b, false); pump(); };
+      void (^other)(NSEventType, NSPoint) = ^(NSEventType t, NSPoint c) {   /* a right press, or the pointer moved with no button down */
+         NSEvent *e = [NSEvent mouseEventWithType:t location:at(c.x, c.y) modifierFlags:mflags timestamp:0 windowNumber:W.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+         if (t == NSEventTypeRightMouseDown) [V rightMouseDown:e]; else [V mouseMoved:e];
+         pump();
+      };
+      void (^esc)(void) = ^{
+         [NSApp sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:W.windowNumber context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:XK_ESCAPE]];
+         pump();
+      };
+      NSArray *pins = kv(@"pinRects"), *tiles = kv(@"tileRects");
+      CHECK(pins.count == 4 && tiles.count == 8 && ids[0][0] != CLAP_INVALID_ID && ids[2][1] != CLAP_INVALID_ID, "%d pin rectangles, %d tiles", (int)pins.count, (int)tiles.count);
+      for (int l = 0; l < 3; ++l) CHECK(NSContainsRect([pins[l] rectValue], ledOf(XL_PAGE_SYN + 4 + l)), "LFO %d's pin is not at its LED", l + 1);
+      for (int k = 0; k < 8; ++k) CHECK(!NSIntersectsRect([pins[3] rectValue], dialOf(XN_DATA_A + k)), "PTCH is on knob %c", 'A' + k);
+      const NSPoint p0 = mid([pins[0] rectValue]), p1 = mid([pins[1] rectValue]), p2 = mid([pins[2] rectValue]), ptch = mid([pins[3] rectValue]), nowhere = {600, 20};
+      const NSPoint dc = mid(dialOf(XN_DATA_A + 2)), da = mid(dialOf(XN_DATA_A)), db = mid(dialOf(XN_DATA_A + 1)), tf = mid([tiles[5] rectValue]);
+      page(4);   /* LFO 1's page */
+      const double was[2] = {val(ids[0][0]), val(ids[0][1])};
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.page == 4 && pin() == -1, "LFO 1's page: %d, pin %d", pn.g.main.page, pin());
+      /* dragged from the LED: over a knob it is heard at once, and the host is told nothing yet */
+      begins = ends = values = 0;
+      mouse(NSEventTypeLeftMouseDown, p0.x, p0.y);
+      CHECK(pin() == 0 && X->pin(P) == 0, "a press on LFO 1's LED: pin %d, the front end's %d", pin(), X->pin(P));
+      mouse(NSEventTypeLeftMouseDragged, dc.x, dc.y);
+      pp->flush(P, &in, &out);
+      CHECK(over() == 2 && val(ids[0][0]) == 5 && val(ids[0][1]) == 2 && !begins && !values, "over knob C of LFO 1's page: over %d, PAGE %g DEST %g, %d gestures, %d values", over(), val(ids[0][0]), val(ids[0][1]), begins, values);
+      /* [ while it is dragged: the page before, and the knob under it is that page's */
+      kd(XK_LBRACKET); ku(XK_LBRACKET);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.page == 3 && pin() == 0 && over() == 2 && val(ids[0][0]) == 4 && val(ids[0][1]) == 2, "[ pressed: page %d, pin %d over %d, PAGE %g DEST %g", pn.g.main.page, pin(), over(), val(ids[0][0]), val(ids[0][1]));
+      kd(XK_RBRACKET); ku(XK_RBRACKET);
+      kd(XK_LBRACKET); ku(XK_LBRACKET);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.main.page == 3 && val(ids[0][0]) == 4, "] and [: page %d, PAGE %g", pn.g.main.page, val(ids[0][0]));
+      /* over nothing it is as it was; over a tile of the screen it is that tile's knob */
+      mouse(NSEventTypeLeftMouseDragged, nowhere.x, nowhere.y);
+      CHECK(over() == -1 && val(ids[0][0]) == was[0] && val(ids[0][1]) == was[1], "over nothing: over %d, PAGE %g DEST %g (were %g %g)", over(), val(ids[0][0]), val(ids[0][1]), was[0], was[1]);
+      mouse(NSEventTypeLeftMouseDragged, ptch.x, ptch.y);
+      CHECK(over() == 8 && val(ids[0][0]) == 0, "over PTCH: over %d, PAGE %g", over(), val(ids[0][0]));
+      mouse(NSEventTypeLeftMouseDragged, tf.x, tf.y);
+      CHECK(over() == 5 && val(ids[0][0]) == 4 && val(ids[0][1]) == 5, "over the screen's sixth tile: over %d, PAGE %g DEST %g", over(), val(ids[0][0]), val(ids[0][1]));
+      {   /* the picture: a line from the LED and a frame on the knob, in the LFOs' colour */
+         pump();
+         NSBitmapImageRep *rep = render(all);
+         const NSRect d = dialOf(XN_DATA_A + 5);
+         int c[3], framed = 0;
+         for (CGFloat x = NSMinX(d); x < NSMaxX(d); x += 0.5) { rgbAt(rep, x, NSMinY(d) - 3, c); framed += c[0] > 200 && c[1] < 190 && c[2] > 150; }
+         CHECK(framed > 30, "the knob the pin points at has no frame: %d pixels", framed);
+      }
+      /* let go with no modifier: it stays there, the page stays, and the host hears of both as a knob's turn */
+      mouse(NSEventTypeLeftMouseUp, tf.x, tf.y);
+      pump();
+      pp->flush(P, &in, &out);
+      X->panel(P, 0, &pn);
+      CHECK(pin() == -1 && X->pin(P) == -1 && val(ids[0][0]) == 4 && val(ids[0][1]) == 5 && pn.g.main.page == 3 && begins == 2 && ends == 2 && values >= 2,
+            "let go on the tile: pin %d, PAGE %g DEST %g, page %d, %d begins %d ends %d values", pin(), val(ids[0][0]), val(ids[0][1]), pn.g.main.page, begins, ends, values);
+      /* with Option: LFO 2's page is shown after */
+      mouse(NSEventTypeLeftMouseDown, p1.x, p1.y);
+      mouse(NSEventTypeLeftMouseDragged, da.x, da.y);
+      mflags = NSEventModifierFlagOption;
+      mouse(NSEventTypeLeftMouseUp, da.x, da.y);
+      mflags = 0;
+      pump();
+      X->panel(P, 0, &pn);
+      CHECK(pin() == -1 && val(ids[1][0]) == 4 && val(ids[1][1]) == 0 && pn.g.main.page == 5, "let go on knob A with Option: PAGE %g DEST %g, page %d", val(ids[1][0]), val(ids[1][1]), pn.g.main.page);
+      /* let go on nothing, or Esc: as it was, and the host hears nothing */
+      const double was3[2] = {val(ids[2][0]), val(ids[2][1])};
+      pp->flush(P, &in, &out);
+      begins = ends = values = 0;
+      mouse(NSEventTypeLeftMouseDown, p2.x, p2.y);
+      mouse(NSEventTypeLeftMouseDragged, db.x, db.y);
+      CHECK(val(ids[2][0]) == 6 && val(ids[2][1]) == 1, "LFO 3 over knob B of LFO 2's page: PAGE %g DEST %g", val(ids[2][0]), val(ids[2][1]));
+      mouse(NSEventTypeLeftMouseUp, nowhere.x, nowhere.y);
+      pump();
+      CHECK(pin() == -1 && val(ids[2][0]) == was3[0] && val(ids[2][1]) == was3[1], "let go on nothing: pin %d, PAGE %g DEST %g", pin(), val(ids[2][0]), val(ids[2][1]));
+      mouse(NSEventTypeLeftMouseDown, p2.x, p2.y);
+      mouse(NSEventTypeLeftMouseDragged, db.x, db.y);
+      hides = 0;
+      esc();
+      mouse(NSEventTypeLeftMouseUp, db.x, db.y);
+      pump();
+      pp->flush(P, &in, &out);
+      CHECK(pin() == -1 && !hides && val(ids[2][0]) == was3[0] && val(ids[2][1]) == was3[1] && !begins && !values, "Esc: pin %d, %d closes, PAGE %g DEST %g, %d gestures", pin(), hides, val(ids[2][0]), val(ids[2][1]), begins);
+      /* a right-click takes it with no button held: it follows the pointer, a press on nothing does nothing, one on a knob
+         drops it there; the next right-click puts one back */
+      page(1);   /* AMP */
+      other(NSEventTypeRightMouseDown, p2);
+      CHECK(pin() == 2, "a right-click on LFO 3's LED: pin %d", pin());
+      other(NSEventTypeMouseMoved, dc);
+      CHECK(over() == 2 && val(ids[2][0]) == 2 && val(ids[2][1]) == 2, "the pointer on knob C of AMP: over %d, PAGE %g DEST %g", over(), val(ids[2][0]), val(ids[2][1]));
+      click(nowhere.x, nowhere.y);
+      CHECK(pin() == 2, "a press on nothing dropped it: pin %d", pin());
+      other(NSEventTypeMouseMoved, dc);
+      const int turned = X->turns(P, XN_DATA_A + 2);
+      click(dc.x, dc.y);
+      X->panel(P, 0, &pn);
+      CHECK(pin() == -1 && val(ids[2][0]) == 2 && val(ids[2][1]) == 2 && pn.g.main.page == 1 && X->turns(P, XN_DATA_A + 2) == turned, "a press on knob C: pin %d, PAGE %g DEST %g, page %d", pin(), val(ids[2][0]), val(ids[2][1]), pn.g.main.page);
+      other(NSEventTypeRightMouseDown, p0);
+      other(NSEventTypeMouseMoved, da);
+      CHECK(pin() == 0 && val(ids[0][0]) == 2 && val(ids[0][1]) == 0, "LFO 1 by a right-click, over knob A: pin %d, PAGE %g DEST %g", pin(), val(ids[0][0]), val(ids[0][1]));
+      other(NSEventTypeRightMouseDown, nowhere);
+      CHECK(pin() == -1 && val(ids[0][0]) == 4 && val(ids[0][1]) == 5, "a second right-click: pin %d, PAGE %g DEST %g", pin(), val(ids[0][0]), val(ids[0][1]));
+      /* a knob the machine does not use takes no pin */
+      page(0);
+      X->panel(P, 0, &pn);
+      if (pn.g.cell[0].kind == XGC_NONE) {
+         mouse(NSEventTypeLeftMouseDown, p0.x, p0.y);
+         mouse(NSEventTypeLeftMouseDragged, da.x, da.y);
+         CHECK(pin() == 0 && over() == -1 && val(ids[0][0]) == 4, "over a knob not used: over %d, PAGE %g", over(), val(ids[0][0]));
+         mouse(NSEventTypeLeftMouseUp, da.x, da.y);
+         pump();
+         CHECK(pin() == -1 && val(ids[0][0]) == 4 && val(ids[0][1]) == 5, "let go there: PAGE %g DEST %g", val(ids[0][0]), val(ids[0][1]));
+      }
+      /* with a trig held: the step's locks, and the kit's values stay */
+      page(1);
+      X->panel(P, 0, &pn);
+      const BOOL recording = pn.g.main.rec != 0;   /* GRID RECORDING, as a block before may have left it */
+      if (!recording) { X->button(P, XB_REC, true); X->button(P, XB_REC, false); }
+      X->button(P, XB_TRIG1 + 6, true);
+      mouse(NSEventTypeLeftMouseDown, p0.x, p0.y);
+      mouse(NSEventTypeLeftMouseDragged, dc.x, dc.y);
+      CHECK(over() == 2 && val(ids[0][0]) == 4, "a trig held, over knob C: over %d, PAGE %g", over(), val(ids[0][0]));
+      mouse(NSEventTypeLeftMouseUp, dc.x, dc.y);
+      pump();
+      X->panel(P, 0, &pn);
+      CHECK(val(ids[0][0]) == 4 && val(ids[0][1]) == 5 && (pn.pad[6].locks & 1 << 4), "let go with a trig held: PAGE %g DEST %g, step 7's locks %02x", val(ids[0][0]), val(ids[0][1]), pn.pad[6].locks);
+      page(4);
+      X->panel(P, 0, &pn);
+      CHECK(pn.g.cell[0].locked && pn.g.cell[1].locked && !pn.g.cell[2].locked, "LFO 1's page with the trig held: PAGE locked %d, DEST %d, TRIG %d", pn.g.cell[0].locked, pn.g.cell[1].locked, pn.g.cell[2].locked);
+      click(da.x, da.y);   /* a knob's click takes its lock off again */
+      click(db.x, db.y);
+      X->button(P, XB_TRIG1 + 6, false);
+      X->button(P, XB_TRIG1 + 6, true); X->button(P, XB_TRIG1 + 6, false);   /* and the trig the press placed goes */
+      X->panel(P, 0, &pn);
+      CHECK(!pn.pad[6].trigs && !pn.pad[6].locks, "step 7 after: trigs %02x locks %02x", pn.pad[6].trigs, pn.pad[6].locks);
+      if (!recording) { X->button(P, XB_REC, true); X->button(P, XB_REC, false); }
+      /* a window open: no pin */
+      X->button(P, XB_KIT, true); X->button(P, XB_KIT, false);
+      mouse(NSEventTypeLeftMouseDown, p0.x, p0.y);
+      CHECK(pin() == -1, "a pin with the KIT menu open: %d", pin());
+      mouse(NSEventTypeLeftMouseUp, p0.x, p0.y);
+      X->button(P, XB_NO, true); X->button(P, XB_NO, false);
+      /* a state saved while it hovers has PAGE and DEST as they were; one loaded under it takes it away */
+      {
+         static uint8_t buf[1 << 22];
+         static size_t len, at_;
+         const clap_plugin_state_t *st = P->get_extension(P, CLAP_EXT_STATE);
+         page(1);
+         mouse(NSEventTypeLeftMouseDown, p0.x, p0.y);
+         mouse(NSEventTypeLeftMouseDragged, da.x, da.y);
+         CHECK(val(ids[0][0]) == 2 && val(ids[0][1]) == 0, "hovering before the save: PAGE %g DEST %g", val(ids[0][0]), val(ids[0][1]));
+         len = at_ = 0;
+         const clap_ostream_t os = {buf, st_write};
+         const clap_istream_t is = {buf, st_read};
+         st_len = &len; st_at = &at_;
+         CHECK(st && st->save(P, &os), "save");
+         mouse(NSEventTypeLeftMouseDragged, db.x, db.y);
+         CHECK(st && st->load(P, &is), "load");
+         P->on_main_thread(P);
+         pump();
+         CHECK(pin() == -1 && X->pin(P) == -1 && val(ids[0][0]) == 4 && val(ids[0][1]) == 5, "a state saved while it hovered, loaded under it: pin %d, PAGE %g DEST %g", pin(), val(ids[0][0]), val(ids[0][1]));
+         mouse(NSEventTypeLeftMouseUp, db.x, db.y);
+         pump();
+         CHECK(val(ids[0][0]) == 4 && val(ids[0][1]) == 5, "after the button went: PAGE %g DEST %g", val(ids[0][0]), val(ids[0][1]));
+      }
+      /* as it began, for the blocks after */
+      for (int l = 0; l < 3; ++l)
+         for (int k = 0; k < 2; ++k) {
+            clap_param_info_t info = {0};
+            for (uint32_t i = 0; i < pp->count(P); ++i) if (pp->get_info(P, i, &info) && info.id == ids[l][k]) break;
+            const clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, ids[l][k], NULL, -1, -1, -1, -1, info.default_value};
+            const clap_input_events_t list = {NULL, one_size, one_get};
+            one = &e.header;
+            pp->flush(P, &list, &out);
+         }
+      one = NULL;
+      P->on_main_thread(P);
+      page(0);
+      noneHeld("after the pin");
    }
 
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its

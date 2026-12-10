@@ -69,6 +69,14 @@ bool mx_ui_held(const clap_plugin_t *p, int button);                /* the unit 
 int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the clicks a knob was turned by, in all (a test's) */
 void mx_ui_touch(const clap_plugin_t *p, bool held);                /* a knob is held (a drag, a scroll until it rests): its turns until it is let go are one undo step */
 void mx_ui_knob_click(const clap_plugin_t *p, int knob);            /* XN_DATA_.. clicked, not turned: on the held step, a lock at the kit's value, or its lock gone */
+/* The pin (0.20.0), the plug-in's own, as Mono Track's: an LFO of the track in focus taken in hand and pointed at what a
+   DATA ENTRY knob turns on the page shown, or at the pitch. Where it points is the LFO's PAGE and DEST, heard at once; kept
+   when it is let go there (a knob's turn to the host; with a trig held or a step entered, that step's locks), else as it was. */
+enum { XPIN_NONE = -1, XPIN_PTCH = 8 };                             /* what a pin is over: nothing, a DATA ENTRY knob 0-7, the pitch */
+bool mx_ui_pin_take(const clap_plugin_t *p, int lfo);               /* LFO 0-2 in hand; false while a window is open or in MIDI SEQ mode */
+bool mx_ui_pin_over(const clap_plugin_t *p, int over);              /* it is over this now: whether it can point there */
+void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back);   /* let go: kept where it points, or put back; back: the LFO's page is shown after */
+int mx_ui_pin(const clap_plugin_t *p);                              /* the LFO in hand, -1 none (a state loaded meanwhile takes it away) */
 void mx_ui_knob_reset(const clap_plugin_t *p, int knob);            /* XN_.. double-clicked: what it turns on the main screen goes to its default */
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
 void mx_ui_resized(const clap_plugin_t *p);                         /* the editor's new size has settled: the host should save it */
@@ -120,6 +128,10 @@ typedef struct {
    void (*empty_reset)(const clap_plugin_t *p);                                           /* mx_ui_empty_reset */
    void (*sysex_to)(const clap_plugin_t *p, const uint8_t *bytes, size_t size, const int from[4], bool verify, int taken[7]);   /* mx_ui_sysex_import_to */
    uint8_t *(*sysex_range)(const clap_plugin_t *p, int what, int lo, int hi, size_t *size, int count[5]);                       /* mx_ui_sysex_export_range */
+   bool (*pin_take)(const clap_plugin_t *p, int lfo);                                     /* mx_ui_pin_take */
+   bool (*pin_over)(const clap_plugin_t *p, int over);                                    /* mx_ui_pin_over */
+   void (*pin_end)(const clap_plugin_t *p, bool keep, bool back);                         /* mx_ui_pin_end */
+   int (*pin)(const clap_plugin_t *p);                                                    /* mx_ui_pin */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

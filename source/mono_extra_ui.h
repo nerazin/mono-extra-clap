@@ -408,6 +408,82 @@ void mx_ui_knob_click(const clap_plugin_t *p, int knob) {
    x->shown_until[k] = x->now + 3.0;
    gr_changed(x, locked ? "Clear Lock" : "Lock");
 }
+/* ---- the pin: an LFO's PAGE and DEST by hand (mono_extra_panel.h) ---------------------------------------------------------- */
+
+static int mx_pin_step(const Extra *x) {   /* the step a knob's turn would lock now, as mx_main_turn has it; -1 none */
+   return x->held_step >= 0 ? x->held_step : (x->rec & XR_STEP) && (x->st_keys || x->st_trigs) ? x->cursor : -1;
+}
+/* What the pin's LFO sounds as for now: PAGE and DEST there, or (page -1) as they were. The host is not told. What somebody
+   else set meanwhile (a kit loaded, the host) is left alone. */
+static void mx_pin_sound(Extra *x, int page, int dest) {
+   Plugin *s = mx_tr(x, x->pin_track);
+   const int id = P_LFO + 8 * x->pin;
+   for (int k = 0; k < 2; ++k) {
+      const int v = page < 0 ? x->pin_was[k] : k ? dest : page;
+      if (x->pin_sounds && (int)lrint(value(s, id + k)) != x->pin_tried[k]) continue;
+      if ((int)lrint(value(s, id + k)) != v) mt_ui_try(&s->plugin, id + k, v);
+      x->pin_tried[k] = v;
+   }
+   x->pin_sounds = page >= 0;
+}
+static void mx_pin_gone(Extra *x) {   /* out of the hand with nothing put back */
+   if (x->pin >= 0) mx_tr(x, x->pin_track)->ui.pin = -1;
+   x->pin = -1;
+   x->pin_sounds = false;
+}
+int mx_ui_pin(const clap_plugin_t *p) { return mx_of(p)->pin; }
+bool mx_ui_pin_take(const clap_plugin_t *p, int lfo) {
+   Extra *x = mx_of(p);
+   if (lfo < 0 || lfo > 2 || x->pin >= 0 || mx_top(x) || x->midi) return false;
+   Plugin *s = mx_tr(x, x->track);
+   x->pin = (int8_t)lfo;
+   x->pin_track = (int8_t)x->track;
+   x->pin_page = -1;
+   x->pin_sounds = false;
+   for (int k = 0; k < 2; ++k) x->pin_was[k] = s->ui.pin_kit[k] = (int)lrint(value(s, P_LFO + 8 * lfo + k));
+   s->ui.pin_steps = 0;
+   s->ui.pin = lfo;   /* a state saved meanwhile has PAGE and DEST as they were (state_save_for) */
+   return true;
+}
+bool mx_ui_pin_over(const clap_plugin_t *p, int over) {
+   Extra *x = mx_of(p);
+   if (x->pin < 0) return false;
+   int page = -1, dest = 0;
+   if (x->track == x->pin_track && !mx_top(x) && !x->midi && x->page < 7) {
+      const int m = mx_tr(x, x->track)->machine;
+      if (over == XPIN_PTCH) { page = 0; dest = x->pin_was[0] ? (int)def_of(m, P_LFO + L_DEST) : x->pin_was[1]; }   /* the pitch: DEST is the range, kept if it was one */
+      else if (over >= 0 && over < 8 && !hidden(m, mx_param(x->page, over))) { page = x->page + 1; dest = over; }   /* PAGE's list is PTCH, then the pages in the keys' order */
+   }
+   x->pin_page = (int8_t)page;
+   x->pin_dest = (int8_t)dest;
+   mx_pin_sound(x, mx_pin_step(x) >= 0 ? -1 : page, dest);   /* a step's locks are made when it is let go */
+   return page >= 0;
+}
+void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back) {
+   Extra *x = mx_of(p);
+   if (x->pin < 0) return;
+   const int l = x->pin, t = x->pin_track, id = P_LFO + 8 * l, to[2] = {x->pin_page, x->pin_dest}, at = mx_pin_step(x);
+   mx_pin_sound(x, -1, 0);   /* as it was: what is kept goes to the host as a knob's turn does */
+   mx_pin_gone(x);
+   if (!keep || to[0] < 0 || x->track != t || mx_top(x) || x->midi) return;
+   if (at >= 0) {   /* a held trig, or the step being entered: its locks, as a knob's turn there (gr_turn) */
+      MtPattern *q = gr_pat(x);
+      if (!gr_lock(x, id + L_PAGE, at, to[0]) || !gr_lock(x, id + L_DEST, at, to[1])) { mx_message(x, "OUT OF LOCK MEMORY"); return; }
+      if (!(pat_bits(q, at) & GR_ANY)) gr_add(q, at, GR_NONE);
+      x->drop = 0;
+      gr_changed(x, "Lock");
+   } else
+      for (int k = 0; k < 2; ++k) {
+         const clap_plugin_t *tp = &mx_tr(x, t)->plugin;
+         if ((int)lrint(mx_get(x, t, id + k)) == to[k]) continue;
+         mt_ui_begin(tp, id + k);
+         mt_ui_set(tp, id + k, to[k]);
+         mt_ui_end(tp, id + k);
+         mx_su(x)->kit_now[XK_PAGES + XK_PER * t + id + k] = (uint8_t)mx_list_mid(to[k], mx_lfo_list(id + k));   /* the knob's place, as main_took leaves it */
+         mx_cc_out(x, t, id + k);
+      }
+   if (back) { x->page = 4 + l; mx_knobs_fresh(x); }
+}
 void mx_ui_touch(const clap_plugin_t *p, bool held) {
    Extra *x = mx_of(p);
    x->touching = held;

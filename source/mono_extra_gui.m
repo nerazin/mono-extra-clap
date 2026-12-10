@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_19_1
+#define PanelView MonoExtraPanelView_0_20_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -150,6 +150,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    int _nleg;
    uint8_t _shown[XB_COUNT];   /* what was drawn as held */
    int _mouseBtn, _dragKnob, _scrollKnob;
+   int _pin, _pinOver;      /* the pin: the LFO in hand, -1 none, and what it points at (XPIN_NONE, a DATA ENTRY knob 0-7, XPIN_PTCH) */
+   BOOL _pinLoose;          /* taken by a right-click: no button is down, and a press where it can point drops it */
+   NSPoint _pinAt;
+   NSTrackingArea *_moves;
    double _lastY, _acc, _scrollAcc;
    BOOL _dragTurned;        /* the knob pressed has turned: its release is no click */
    BOOL _scrollHeld;
@@ -333,7 +337,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (instancetype)initWithPlugin:(const clap_plugin_t *)p {
    if (!(self = [super initWithFrame:NSMakeRect(0, 0, MX_GUI_W, MX_GUI_H)])) return nil;
    _p = p;
-   _mouseBtn = _dragKnob = _scrollKnob = -1;
+   _mouseBtn = _dragKnob = _scrollKnob = _pin = _pinOver = -1;
    _sendLo = _sendHi = -1;
    for (int k = 0; k < 8; ++k) _turn[k] = -1;
    mx_gui_default_width();   /* for the size sign */
@@ -382,6 +386,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:[self areaOf:b]]) [self drawCap:b];
    for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
    for (int t = 0; t < 6; ++t) if ([self wants:_route[t]]) [self drawRoute:t];
+   if (_pin >= 0) [self drawPin:g];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
 }
 /* Barely there until the pointer is on them: the version with the commit it was built from, and the size. */
@@ -1290,6 +1295,8 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    }
    fillRound(r, rad, C(color, 1));
    strokeRound(r, rad, 1, v ? C(color, 1) : C(CAP_EDGE, 0.8));
+   if (l >= XL_PAGE_SYN + 4 && l <= XL_PAGE_LFO3)   /* an LFO's LED is its pin's socket: a ring says so */
+      strokeRound(NSInsetRect(r, -3, -3), rad + 3, 1, _pin == l - XL_PAGE_SYN - 4 ? C(kPage[4], 1) : C(MUTED, 0.55));
 }
 - (void)drawCap:(int)b {
    const NSRect r = _cap[b];
@@ -1629,6 +1636,11 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
    mx_ui_panel(_p, now, &_panel);
+   if (_pin >= 0) {
+      const int was = _pinOver;
+      if (mx_ui_pin(_p) != _pin) [self letGoPin];   /* a state was loaded under it */
+      else { [self aimPin]; if (_pinOver != was) self.needsDisplay = YES; }
+   }
    if (!_havePrev) {
       _havePrev = YES;
       self.needsDisplay = YES;
@@ -1700,6 +1712,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (e.keyCode != XK_ESCAPE || e.modifierFlags & mods || !self.window || e.window != self.window) return e;
    if ([self.window.firstResponder isKindOfClass:NSText.class]) return e;
    if (e.isARepeat) return nil;   /* one press does one thing */
+   if (_pin >= 0) { [self endPin:NO back:NO]; return nil; }   /* the pin goes back */
    BOOL held = _mouseBtn >= 0 || _dragKnob >= 0;
    for (int b = 0; b < XB_COUNT && !held; ++b) held = xk_down(&_xk, b) != 0;
    if (held) { [self letKeysGo]; return nil; }
@@ -1753,10 +1766,10 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 }
 /* Does not make the window key: the editor takes keys only once its window has the focus. */
 - (void)takeKeys { if (self.window && self.window.firstResponder != self) [self.window makeFirstResponder:self]; }
-- (void)windowResigned:(NSNotification *)n { (void)n; [self letKeysGo]; }
+- (void)windowResigned:(NSNotification *)n { (void)n; [self endPin:NO back:NO]; [self letKeysGo]; }
 - (void)windowBecameKey:(NSNotification *)n { (void)n; [self takeKeys]; }
 - (void)windowClosing:(NSNotification *)n { (void)n; [self closeEditing]; }
-- (void)appResigned:(NSNotification *)n { (void)n; [self letKeysGo]; }
+- (void)appResigned:(NSNotification *)n { (void)n; [self endPin:NO back:NO]; [self letKeysGo]; }
 
 /* ---- mouse ------------------------------------------------------------------------------------------------------------- */
 
@@ -1773,6 +1786,15 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [self takeKeys];
    const NSPoint p = [self pointOf:e];
    if (_mouseBtn >= 0 || _dragKnob >= 0) return;
+   const BOOL ctrl = (e.modifierFlags & NSEventModifierFlagControl) != 0;   /* a ctrl-click is a right-click */
+   if (_pin >= 0) {   /* a loose pin: a press where it can point drops it there, elsewhere it does nothing */
+      if (ctrl) { [self rightPin:p]; return; }
+      [self movePin:p];
+      if (_pinOver != XPIN_NONE) [self endPin:YES back:(e.modifierFlags & NSEventModifierFlagOption) != 0];
+      return;
+   }
+   for (int l = 0; l < 3; ++l)
+      if (NSPointInRect(p, [self pinRect:l])) { if (ctrl) [self rightPin:p]; else [self startPin:l at:p loose:NO]; return; }
    if (NSPointInRect(p, _about)) { [self openMenu]; return; }   /* the editor may be gone */
    for (int t = 0; t < 6; ++t)
       if (NSPointInRect(p, _meter[t])) { _mClip[t][0] = _mClip[t][1] = NO; [self setNeedsDisplayInRect:_meter[t]]; return; }   /* its clip lamps go out */
@@ -1792,6 +1814,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_dragKnob >= 0 && e.clickCount == 2) { mx_ui_knob_reset(_p, _dragKnob); _dragTurned = YES; }   /* its default; the release is no click */
 }
 - (void)mouseDragged:(NSEvent *)e {
+   if (_pin >= 0) { if (!_pinLoose) [self movePin:[self pointOf:e]]; return; }
    if (_dragKnob < 0) return;
    const double y = [self pointOf:e].y;
    _acc += _lastY - y;   /* up is clockwise */
@@ -1804,7 +1827,12 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    mx_ui_turn(_p, _dragKnob, clicks * (e.modifierFlags & NSEventModifierFlagControl ? kPressed : 1));
 }
 - (void)mouseUp:(NSEvent *)e {
-   (void)e;
+   if (_pin >= 0) {   /* let go where it points, it stays; anywhere else it goes back. Option: the LFO's page after (the user's) */
+      if (_pinLoose) return;
+      [self movePin:[self pointOf:e]];
+      [self endPin:_pinOver != XPIN_NONE back:(e.modifierFlags & NSEventModifierFlagOption) != 0];
+      return;
+   }
    if (_mouseBtn >= 0) {   /* let go wherever the pointer is by now */
       XkOut o = {0};
       xk_mouse(&_xk, _mouseBtn, 0, &o);
@@ -1838,6 +1866,107 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 }
 - (void)scrollRests { if (_scrollHeld) { _scrollHeld = NO; mx_ui_touch(_p, false); } }
 
+/* ---- the pin: an LFO's PAGE and DEST, dragged from its LED onto what a DATA ENTRY knob turns (0.20.0, as Mono Track's) ---- */
+
+/* Taken at an LFO key's LED, by a drag or by a right-click (then it follows the pointer with no button held, until a press
+ * drops it, or a right-click or Esc puts it back). It points at a DATA ENTRY knob or that knob's tile on the screen, for what
+ * the knob turns on the page shown, or at PTCH; the page keys' computer keys work meanwhile, [ and ] too. */
+- (NSRect)pinRect:(int)l { return NSInsetRect(_led[XL_PAGE_SYN + 4 + l], -5, -5); }
+- (NSRect)pitchRect { return NSMakeRect(806, 21, 44, 18); }   /* right of DATA ENTRY's name, while a pin is out */
+- (NSRect)tileRect:(int)k {   /* knob k's tile on the screen, where paintMain: has it */
+   const double u = _lcd.size.width / 128, th = _panel.g.main.song ? (kTileH - kGap) / 2 : kTileH;
+   return NSMakeRect(_lcd.origin.x + (kGridX + (k & 3) * (kTileW + kGap)) * u, _lcd.origin.y + (kM + (k >> 2) * (th + kGap)) * u, kTileW * u, th * u);
+}
+- (NSArray *)pinRects { return @[[NSValue valueWithRect:[self pinRect:0]], [NSValue valueWithRect:[self pinRect:1]], [NSValue valueWithRect:[self pinRect:2]], [NSValue valueWithRect:[self pitchRect]]]; }
+- (NSArray *)tileRects { NSMutableArray *a = [NSMutableArray new]; for (int k = 0; k < 8; ++k) [a addObject:[NSValue valueWithRect:[self tileRect:k]]]; return a; }
+- (int)pinNow { return _pin; }       /* for a test */
+- (int)pinOver { return _pinOver; }
+- (void)resetCursorRects {
+   if (_pin >= 0) [self addCursorRect:self.bounds cursor:NSCursor.closedHandCursor];
+   else for (int l = 0; l < 3; ++l) [self addCursorRect:[self pinRect:l] cursor:NSCursor.openHandCursor];
+}
+/* What those rects say where the pointer is, at once: AppKit leaves the pointer alone while a button is down. */
+- (void)pinCursor {
+   NSCursor *cursor = _pin >= 0 ? NSCursor.closedHandCursor : NSCursor.arrowCursor;
+   for (int l = 0; l < 3; ++l) if (_pin < 0 && NSPointInRect(_pinAt, [self pinRect:l])) cursor = NSCursor.openHandCursor;
+   [cursor set];
+}
+- (void)aimPin {   /* where it is, is asked anew: the page, the track or a held trig may have changed under it */
+   int over = XPIN_NONE;
+   for (int k = 0; k < 8; ++k)
+      if (NSPointInRect(_pinAt, _dial[XN_DATA_A + k]) || (_panel.g.has_main && NSPointInRect(_pinAt, [self tileRect:k]))) over = k;
+   if (NSPointInRect(_pinAt, [self pitchRect])) over = XPIN_PTCH;
+   _pinOver = mx_ui_pin_over(_p, over) ? over : XPIN_NONE;
+}
+- (void)startPin:(int)l at:(NSPoint)p loose:(BOOL)loose {
+   if (!mx_ui_pin_take(_p, l)) return;   /* a window is open, or MIDI SEQ mode */
+   [self scrollRests];
+   _pin = l;
+   _pinLoose = loose;
+   _pinAt = p;
+   _pinOver = XPIN_NONE;
+   [self.window invalidateCursorRectsForView:self];
+   [self pinCursor];
+   self.needsDisplay = YES;
+}
+- (void)movePin:(NSPoint)p {
+   if (_pin < 0) return;
+   _pinAt = p;
+   [self aimPin];
+   self.needsDisplay = YES;   /* the whole view: its line crosses the panel */
+}
+- (void)letGoPin {
+   _pin = -1;
+   _pinLoose = NO;
+   _pinOver = XPIN_NONE;
+   [self.window invalidateCursorRectsForView:self];
+   [self pinCursor];
+   self.needsDisplay = YES;
+}
+- (void)endPin:(BOOL)keep back:(BOOL)back {
+   if (_pin < 0) return;
+   mx_ui_pin_end(_p, keep, back);
+   [self letGoPin];
+}
+/* A right-click on an LFO's LED takes its pin with no button held. The next one, anywhere, puts it back, or takes another. */
+- (void)rightPin:(NSPoint)p {
+   const int was = _pin;
+   _pinAt = p;
+   [self endPin:NO back:NO];
+   for (int l = 0; l < 3; ++l)
+      if (l != was && NSPointInRect(p, [self pinRect:l])) { [self startPin:l at:p loose:YES]; break; }
+}
+- (void)rightMouseDown:(NSEvent *)e {
+   const NSPoint p = [self pointOf:e];
+   BOOL on = _pin >= 0 && _pinLoose;
+   for (int l = 0; l < 3 && _pin < 0; ++l) on |= NSPointInRect(p, [self pinRect:l]);
+   if (!on) { if (_pin < 0) [super rightMouseDown:e]; return; }   /* while one is dragged a right-click does nothing */
+   [self takeKeys];
+   [self rightPin:p];
+}
+- (void)mouseMoved:(NSEvent *)e { if (_pin >= 0 && _pinLoose) [self movePin:[self pointOf:e]]; }
+/* Its line from the LED to the pointer, a frame on what it points at, and PTCH, which no knob stands for. */
+- (void)drawPin:(CGContextRef)g {
+   const unsigned hue = kPage[4 + _pin];
+   const BOOL knob = _pinOver >= 0 && _pinOver < 8, pitch = _pinOver == XPIN_PTCH;
+   if (knob) {
+      strokeRound(NSInsetRect(_dial[XN_DATA_A + _pinOver], -3, -3), 8, 1.5, C(hue, 1));
+      if (_panel.g.has_main) strokeRound(NSInsetRect([self tileRect:_pinOver], -1, -1), 6, 2, C(hue, 1));
+   }
+   const NSRect led = _led[XL_PAGE_SYN + 4 + _pin], pt = [self pitchRect];
+   CGContextSetStrokeColorWithColor(g, C(hue, 0.75).CGColor);
+   CGContextSetLineWidth(g, 1.5);
+   CGContextSetLineCap(g, kCGLineCapRound);
+   CGContextBeginPath(g);
+   CGContextMoveToPoint(g, NSMidX(led), NSMidY(led));
+   CGContextAddLineToPoint(g, _pinAt.x, _pinAt.y);
+   CGContextStrokePath(g);
+   fillRound(pt, 5, C(pitch ? hue : PANEL, 1));   /* over the line */
+   strokeRound(pt, 5, 1, C(hue, 1));
+   drawText("PTCH", NSMakeRect(pt.origin.x, pt.origin.y + 3.5, pt.size.width, 12), 9, NSFontWeightSemibold, C(pitch ? DARK : TEXT, 1), NSTextAlignmentCenter);
+   if (!pitch) fillRound(NSMakeRect(_pinAt.x - 4, _pinAt.y - 4, 8, 8), 4, C(hue, 1));
+}
+
 /* ---- the menu ---------------------------------------------------------------------------------------------------------- */
 
 - (void)updateTrackingAreas {
@@ -1845,6 +1974,9 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_over) [self removeTrackingArea:_over];
    _over = [[NSTrackingArea alloc] initWithRect:_about options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways owner:self userInfo:nil];
    [self addTrackingArea:_over];
+   if (_moves) [self removeTrackingArea:_moves];   /* a loose pin follows the pointer */
+   _moves = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil];
+   [self addTrackingArea:_moves];
 }
 - (void)setHot:(BOOL)hot { if (hot != _hot) { _hot = hot; [self setNeedsDisplayInRect:_about]; } }
 - (void)mouseEntered:(NSEvent *)e { (void)e; [self setHot:YES]; }
@@ -2116,6 +2248,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 }
 /* The window is going away: no button stays held. */
 - (void)closeEditing {
+   [self endPin:NO back:NO];
    [self letKeysGo];
    [self sizeSettled];
    self.needsDisplay = YES;

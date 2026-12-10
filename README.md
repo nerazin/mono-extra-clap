@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.19.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.20.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -126,7 +126,8 @@ such a step played, the marks of the same key's step on another page could
 show (seen on macOS 27.2; the pattern itself was never touched). The editor
 now redraws a TRIG key and its LED as one rectangle; checked in a window on
 the screen with a saved project, a minute with none where there were 49, not
-in a host.
+in a host. 0.20.0: an LFO can be dragged from its key's LED onto a
+parameter, as in Mono Track and Mono Super.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -230,6 +231,33 @@ of the track that sounds).
 * With DPTH at 0 the graph is faint, as the LFO moves nothing; the graph of
   the page shown is a little brighter.
 * RND shows its eight steps as last played.
+
+**The pin** (the plug-in's own, since 0.20.0; Mono Track and Mono Super have
+it): the LED beside each LFO key, ringed, is where that LFO can be taken and
+pointed at a parameter.
+
+* Drag from the LED to a DATA ENTRY knob, or to that knob's tile on the
+  screen: the LFO's PAGE and DEST become what the knob turns on the page
+  shown. It is heard as soon as the pointer is over the knob, and stays when
+  the button is let go there. Let go anywhere else, or press Esc, and PAGE
+  and DEST are as they were.
+* The pages can be turned while dragging: `[` and `]` (DATA PAGE), or a page
+  key's own computer key.
+* PTCH, which no knob stands for, appears right of DATA ENTRY's name while a
+  pin is out; DEST is then the range, kept if PAGE was PTCH already.
+* Let go with no modifier and the page shown stays. Hold Option while
+  letting go and the LFO's own page is shown after, for its SPD and DPTH.
+* A right-click (or ctrl-click) on the LED takes the pin with no button
+  held: it follows the pointer, a press on a knob or tile drops it there
+  (Option as above), a press elsewhere does nothing, and another right-click
+  or Esc puts it back.
+* With a trig held in GRID RECORDING (or a step being entered in STEP
+  RECORDING) the pin makes that step's locks of PAGE and DEST when it is let
+  go, and the kit's values stay; nothing is heard while it hovers then.
+* A knob the machine does not use takes no pin. There is none while a window
+  is open or in MIDI SEQ mode, and none for PAGE's MIDI entry.
+* The host hears of the two parameters when the pin is let go, as of a
+  knob's turn. A state saved while it only hovers has them as they were.
 
 The graphs move only while the host runs the plug-in's audio and the editor
 is open. The test checks that the panel reports the LFO running, its wave
@@ -848,8 +876,10 @@ if it is installed. The editor tests need the window server.
   shown, a SysEx file, the kit memory by number), that the screen is listed
   and painted, the level meters (a note on track 1 moves only its meter,
   which falls back in silence; full scale lights its clip lamps, a click puts
-  them out), Option's finer turns and the double click's default, and what
-  the TRIG keys show in each place (and that it is drawn).
+  them out), Option's finer turns and the double click's default, what
+  the TRIG keys show in each place (and that it is drawn), and the pin (a
+  drag, `[` under it, Option, a right-click, Esc, a held trig's locks, a
+  state saved and loaded under it).
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)
