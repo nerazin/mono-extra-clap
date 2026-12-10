@@ -476,6 +476,7 @@ static void mx_pin_gone(Extra *x) {   /* out of the hand with nothing put back *
    x->pin_sounds = false;
 }
 int mx_ui_pin(const clap_plugin_t *p) { return mx_of(p)->pin; }
+int mx_ui_lock_step(const clap_plugin_t *p) { const Extra *x = mx_of(p); return mx_top(x) ? -1 : mx_pin_step(x); }
 bool mx_ui_pin_take(const clap_plugin_t *p, int lfo) {
    Extra *x = mx_of(p);
    if (lfo < 0 || lfo > 2 || x->pin >= 0 || mx_top(x) || x->midi) return false;

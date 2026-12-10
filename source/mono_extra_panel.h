@@ -77,6 +77,7 @@ bool mx_ui_pin_take(const clap_plugin_t *p, int lfo);               /* LFO 0-2 i
 bool mx_ui_pin_over(const clap_plugin_t *p, int over);              /* it is over this now: whether it can point there */
 void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back);   /* let go: kept where it points, or put back; back: the LFO's page is shown after */
 int mx_ui_pin(const clap_plugin_t *p);                              /* the LFO in hand, -1 none (a state loaded meanwhile takes it away) */
+int mx_ui_lock_step(const clap_plugin_t *p);                        /* the step a DATA ENTRY knob's turn would lock now (a held trig's, the one STEP RECORDING enters), -1: the kit's value */
 int mx_ui_knob_values(const clap_plugin_t *p, int knob, int *clicks); /* how many values XN_.. has now and the clicks one takes (0: not known): the editor turns a short range slower */
 void mx_ui_knob_reset(const clap_plugin_t *p, int knob);            /* XN_.. double-clicked: what it turns on the main screen goes to its default */
 bool mx_ui_resize(const clap_plugin_t *p, int percent);             /* asks the host for the editor at this size; false if it won't */
@@ -134,6 +135,7 @@ typedef struct {
    void (*pin_end)(const clap_plugin_t *p, bool keep, bool back);                         /* mx_ui_pin_end */
    int (*pin)(const clap_plugin_t *p);                                                    /* mx_ui_pin */
    int (*knob_values)(const clap_plugin_t *p, int knob, int *clicks);                     /* mx_ui_knob_values */
+   int (*lock_step)(const clap_plugin_t *p);                                              /* mx_ui_lock_step */
 } mx_panel_ext_t;
 
 /* The editor (mono_extra_gui.m). Its natural size; any size of the same shape is drawn scaled. */

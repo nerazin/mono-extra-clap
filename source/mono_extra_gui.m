@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_20_1
+#define PanelView MonoExtraPanelView_0_20_2
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -159,6 +159,9 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    double _lastY, _acc, _scrollAcc;
    BOOL _dragTurned;        /* the knob pressed has turned: its release is no click */
    BOOL _scrollHeld;
+   int _dragStep, _scrollStep;   /* the step whose locks a twist made when it began (mx_ui_lock_step), -1 the kit's values; */
+   BOOL _dragDead, _scrollDead;  /* and that has changed under it: the rest of the twist does nothing (checkHolds) */
+   double _scrollLast;           /* when a scroll's last event came, on the ticks' clock: a wheel's notch after a rest begins another */
    int _sendLo, _sendHi;   /* Export SysEx's range, -1 none */        /* a scroll holds its knob (mx_ui_touch) until _scrollUntil on the ticks' clock */
    double _scrollUntil, _tickNow;
    id _refresh;
@@ -339,7 +342,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
 - (instancetype)initWithPlugin:(const clap_plugin_t *)p {
    if (!(self = [super initWithFrame:NSMakeRect(0, 0, MX_GUI_W, MX_GUI_H)])) return nil;
    _p = p;
-   _mouseBtn = _dragKnob = _scrollKnob = _pin = _pinOver = -1;
+   _mouseBtn = _dragKnob = _scrollKnob = _pin = _pinOver = _dragStep = _scrollStep = -1;
    _sendLo = _sendHi = -1;
    for (int k = 0; k < 8; ++k) _turn[k] = -1;
    mx_gui_default_width();   /* for the size sign */
@@ -1638,6 +1641,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
    mx_ui_panel(_p, now, &_panel);
+   [self checkHolds];
    if (_pin >= 0) {
       const int was = _pinOver;
       if (mx_ui_pin(_p) != _pin) [self letGoPin];   /* a state was loaded under it */
@@ -1784,6 +1788,18 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    for (int n = 0; n <= XN_COUNT; ++n) if (NSPointInRect(p, _dial[n])) return n;
    return -1;
 }
+/* A twist belongs to the step it made locks on when it began: a held trig's, or the one STEP RECORDING enters. When that
+ * changes (the key let go, another held, a window opened), the rest of the twist does nothing, so a drag going on or a
+ * trackpad's glide cannot spill from a lock into the kit's value, or from the kit's value into a lock (as Mono Track's
+ * and Mono Super's editors; the user's, 0.20.2). A drag is over then; a scroll until the next one begins. */
+- (void)checkHolds {
+   const int s = mx_ui_lock_step(_p);
+   if (_dragKnob >= XN_DATA_A && _dragKnob <= XN_DATA_H && !_dragDead && s != _dragStep) {
+      _dragDead = _dragTurned = YES;   /* its release is no click either */
+      mx_ui_touch(_p, false);
+   }
+   if (s != _scrollStep) { [self scrollRests]; _scrollDead = YES; }
+}
 /* How many times slower than the unit's encoder a knob turns under the hand: 1 for a knob of many values. A list of five
  * (four clicks an entry) would be over in 48 points of a drag, a switch in 12, ASSIGN's PAGE in 24. */
 - (double)gear:(int)knob {
@@ -1818,13 +1834,15 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    _dragKnob = [self dialAt:p];
    _lastY = p.y;
    _acc = 0;
-   _dragTurned = NO;
+   _dragTurned = _dragDead = NO;
+   _dragStep = mx_ui_lock_step(_p);
    if (_dragKnob >= 0) { [self scrollRests]; mx_ui_touch(_p, true); }   /* held until the button is let go: one undo step */
    if (_dragKnob >= 0 && e.clickCount == 2) { mx_ui_knob_reset(_p, _dragKnob); _dragTurned = YES; }   /* its default; the release is no click */
 }
 - (void)mouseDragged:(NSEvent *)e {
    if (_pin >= 0) { if (!_pinLoose) [self movePin:[self pointOf:e]]; return; }
-   if (_dragKnob < 0) return;
+   [self checkHolds];
+   if (_dragKnob < 0 || _dragDead) return;
    const double y = [self pointOf:e].y;
    _acc += _lastY - y;   /* up is clockwise */
    _lastY = y;
@@ -1861,7 +1879,15 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 }
 - (void)scrollWheel:(NSEvent *)e {
    const double px = [self scrolled:e];
-   if (_dragKnob >= 0 || px == 0) return;
+   const BOOL wheel = e.phase == NSEventPhaseNone && e.momentumPhase == NSEventPhaseNone;
+   if (e.phase == NSEventPhaseBegan || e.phase == NSEventPhaseMayBegin || (wheel && fabs(_tickNow - _scrollLast) > kScrollRest)) {   /* another scroll: it is of the step held now (fabs: a test's clock may go back) */
+      [self scrollRests];
+      _scrollDead = NO;
+      _scrollStep = mx_ui_lock_step(_p);
+   }
+   _scrollLast = _tickNow;
+   [self checkHolds];
+   if (_dragKnob >= 0 || px == 0 || _scrollDead) return;
    const int n = [self dialAt:[self pointOf:e]];
    if (n < 0) return;
    if (n != _scrollKnob || e.phase == NSEventPhaseBegan) { [self scrollRests]; _scrollKnob = n; _scrollAcc = 0; }

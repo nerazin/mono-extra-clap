@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.20.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.20.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -129,7 +129,9 @@ the screen with a saved project, a minute with none where there were 49, not
 in a host. 0.20.0: an LFO can be dragged from its key's LED onto a
 parameter, as in Mono Track and Mono Super. 0.20.1: knobs of few values
 (lists, switches, ASSIGN's PAGE and DEST) turn slower under the mouse, and a
-list's disc on the screen turns to its place a little faster.
+list's disc on the screen turns to its place a little faster. 0.20.2: a
+knob's drag or scroll stops turning when the trig held for its lock is let
+go, as in Mono Track and Mono Super.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -154,7 +156,16 @@ a switch, or an ARPEGGIATOR's MODE go a value every 36 points (12 before);
 WAVE's eleven every 25; and ASSIGN's PAGE and DEST, which the unit moves an
 entry a click, every 31 and 35 points (3 before). A scroll is slowed by the
 same factor. Knobs of many values (0 to 127, the long lists of 24 and more)
-are as they were, and Option still makes any of them five times finer. A double click
+are as they were, and Option still makes any of them five times finer.
+
+A twist belongs to the step it made locks on when it began (since 0.20.2,
+as in Mono Track and Mono Super): let the trig go while a DATA ENTRY knob is
+still being dragged, or while a trackpad's scroll glides on, and the rest of
+the twist does nothing, so a lock's turn cannot run on into the kit's value.
+The other way too: a trig pressed under a twist that began on the kit's
+value gets no lock from it. A drag is over then, and its release is no
+click; a scroll turns again when the next one begins (a trackpad's next
+touch, a wheel's next notch after 0.3 s). A double click
 on a knob's dial puts what it turns back to its default, as one undo step:
 MASTER VOLUME and LEVEL to 127, a DATA ENTRY knob's parameter on the main
 screen to the parameter's default for the track's machine. It does nothing
@@ -889,8 +900,9 @@ if it is installed. The editor tests need the window server.
   them out), Option's finer turns and the double click's default, what
   the TRIG keys show in each place (and that it is drawn), and the pin (a
   drag, `[` under it, Option, a right-click, Esc, a held trig's locks, a
-  state saved and loaded under it), and how far a drag or a scroll turns a
-  list, a switch and ASSIGN's knobs.
+  state saved and loaded under it), how far a drag or a scroll turns a
+  list, a switch and ASSIGN's knobs, and that a drag and a trackpad's glide
+  stop turning when the held trig changes under them.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

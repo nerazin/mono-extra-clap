@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_2"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1147,6 +1147,104 @@ int main(int argc, char **argv) {
       play(4096);
       P->deactivate(P);
       noneHeld("after the short ranges");
+   }
+
+   {   /* 0.20.2: a twist belongs to the step it made locks on when it began (the user's, as Mono Track's editor): the trig let
+          go under a drag or a scroll, the rest of it does nothing, and so the other way round */
+      static XPanel pn;
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      clap_id atk = CLAP_INVALID_ID;
+      for (uint32_t i = 0; i < pp->count(P); ++i) { clap_param_info_t info; if (pp->get_info(P, i, &info) && !strcmp(info.name, "1 AMP ATK")) atk = info.id; }
+      double (^val)(void) = ^{ double v = -1; pp->get_value(P, atk, &v); return v; };
+      void (^fingers)(int, int, int) = ^(int dy, int phase, int glide) {   /* a trackpad's scroll event over knob A: its phase (1 began, 2 changed, 4 ended) or its glide's (1 begin, 2 continue, 3 end) */
+         CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, dy);
+         CGEventSetIntegerValueField(ev, kCGScrollWheelEventIsContinuous, 1);
+         CGEventSetIntegerValueField(ev, kCGScrollWheelEventScrollPhase, phase);
+         CGEventSetIntegerValueField(ev, kCGScrollWheelEventMomentumPhase, glide);
+         CGEventSetFlags(ev, 0);
+         const NSPoint w = at(mid(dialOf(XN_DATA_A)).x, mid(dialOf(XN_DATA_A)).y);
+         CGEventSetLocation(ev, CGPointMake(w.x, NSScreen.screens[0].frame.size.height - w.y));
+         [V scrollWheel:[NSEvent eventWithCGEvent:ev]];
+         CFRelease(ev);
+         pump();
+      };
+      const NSPoint a = mid(dialOf(XN_DATA_A));
+      X->button(P, XB_PAGE_SYN + 1, true); X->button(P, XB_PAGE_SYN + 1, false);   /* AMP: knob A is ATK */
+      X->panel(P, 0, &pn);
+      const BOOL recording = pn.g.main.rec != 0;
+      if (!recording) { X->button(P, XB_REC, true); X->button(P, XB_REC, false); }   /* GRID RECORDING */
+      natural = NO;
+      const double kit = val();
+      CHECK(atk != CLAP_INVALID_ID && X->lock_step(P) == -1, "no 1 AMP ATK, or a step held: %d", X->lock_step(P));
+      /* a drag begun with the trig held: the key let go, it turns nothing more, and its release is no click */
+      X->button(P, XB_TRIG1 + 5, true);
+      CHECK(X->lock_step(P) == 5, "TRIG 6 held: step %d", X->lock_step(P));
+      mouse(NSEventTypeLeftMouseDown, a.x, a.y);
+      mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 15);
+      X->panel(P, 0, &pn);
+      const int locked = pn.g.cell[0].locked, value = pn.g.cell[0].value;
+      X->button(P, XB_TRIG1 + 5, false);
+      int t0 = X->turns(P, XN_DATA_A);
+      mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 45);
+      mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 75);
+      mouse(NSEventTypeLeftMouseUp, a.x, a.y - 75);
+      pump();
+      CHECK(locked && value != (int)(kit * 100) && X->turns(P, XN_DATA_A) == t0 && val() == kit, "a drag with the trig let go under it: locked %d at %d, then %d clicks, ATK %g (the kit's %g)", locked, value, X->turns(P, XN_DATA_A) - t0, val(), kit);
+      /* a drag begun on the kit's value: a trig held under it, no lock is made */
+      mouse(NSEventTypeLeftMouseDown, a.x, a.y);
+      mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 9);
+      const double moved = val();
+      X->button(P, XB_TRIG1 + 7, true);
+      t0 = X->turns(P, XN_DATA_A);
+      mouse(NSEventTypeLeftMouseDragged, a.x, a.y - 60);
+      mouse(NSEventTypeLeftMouseUp, a.x, a.y - 60);
+      pump();
+      X->panel(P, 0, &pn);
+      CHECK(moved == kit + 3 && X->turns(P, XN_DATA_A) == t0 && !pn.g.cell[0].locked && val() == moved, "a drag with a trig held under it: ATK %g then %g, %d clicks, step 8 locked %d", moved, val(), X->turns(P, XN_DATA_A) - t0, pn.g.cell[0].locked);
+      X->button(P, XB_TRIG1 + 7, false);
+      X->button(P, XB_TRIG1 + 7, true); X->button(P, XB_TRIG1 + 7, false);   /* the trig the press placed goes */
+      /* a trackpad's scroll the same: the fingers lifted, the trig let go, its glide turns nothing; the next scroll is the kit's */
+      X->button(P, XB_TRIG1 + 5, true);
+      fingers(0, 1, 0);    /* began */
+      fingers(16, 2, 0);   /* changed */
+      X->panel(P, 0, &pn);
+      const int scrolled = pn.g.cell[0].value;
+      fingers(0, 4, 0);    /* ended: the glide follows */
+      X->button(P, XB_TRIG1 + 5, false);
+      t0 = X->turns(P, XN_DATA_A);
+      fingers(40, 0, 1);
+      fingers(40, 0, 2);
+      fingers(0, 0, 3);
+      CHECK(scrolled == value + 200 && X->turns(P, XN_DATA_A) == t0 && val() == moved, "a scroll's glide with the trig let go under it: the lock %d (was %d), then %d clicks, ATK %g", scrolled, value, X->turns(P, XN_DATA_A) - t0, val());
+      fingers(0, 1, 0);
+      fingers(16, 2, 0);
+      CHECK(X->turns(P, XN_DATA_A) == t0 + 2 && val() == moved + 2, "the next scroll: %d clicks, ATK %g", X->turns(P, XN_DATA_A) - t0, val());
+      X->button(P, XB_TRIG1 + 7, true);
+      t0 = X->turns(P, XN_DATA_A);
+      fingers(40, 2, 0);
+      fingers(0, 4, 0);
+      fingers(40, 0, 1);
+      X->panel(P, 0, &pn);
+      CHECK(X->turns(P, XN_DATA_A) == t0 && !pn.g.cell[0].locked, "that scroll with a trig held under it: %d clicks, step 8 locked %d", X->turns(P, XN_DATA_A) - t0, pn.g.cell[0].locked);
+      X->button(P, XB_TRIG1 + 7, false);
+      X->button(P, XB_TRIG1 + 7, true); X->button(P, XB_TRIG1 + 7, false);
+      /* as it began: the lock off by a click (the trig stays), then the trig by a press */
+      X->button(P, XB_TRIG1 + 5, true);
+      click(a.x, a.y);
+      X->button(P, XB_TRIG1 + 5, false);
+      X->button(P, XB_TRIG1 + 5, true); X->button(P, XB_TRIG1 + 5, false);
+      X->turn(P, XN_DATA_A, (int)(kit - val()));
+      X->panel(P, 0, &pn);
+      CHECK(val() == kit && !pn.pad[5].trigs && !pn.pad[5].locks && !pn.pad[7].trigs && !pn.pad[7].locks, "after: ATK %g, step 6 %02x %02x, step 8 %02x %02x", val(), pn.pad[5].trigs, pn.pad[5].locks, pn.pad[7].trigs, pn.pad[7].locks);
+      if (!recording) { X->button(P, XB_REC, true); X->button(P, XB_REC, false); }
+      X->button(P, XB_PAGE_SYN, true); X->button(P, XB_PAGE_SYN, false);
+      CHECK(P->activate(P, 44100, 1, 4096), "activate");   /* what the turns asked of the audio thread is taken */
+      play(4096);
+      P->deactivate(P);
+      fingers(0, 1, 0);    /* another scroll begins with nothing held: the blocks after scroll as before */
+      fingers(0, 4, 0);
+      ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1);   /* and rests */
+      noneHeld("after the twists");
    }
 
    {   /* 0.8.0: Option turns a knob five times finer, by a drag or a scroll; a double click puts what it turns back to its
