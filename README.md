@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.20.2. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.20.3. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -131,7 +131,9 @@ parameter, as in Mono Track and Mono Super. 0.20.1: knobs of few values
 (lists, switches, ASSIGN's PAGE and DEST) turn slower under the mouse, and a
 list's disc on the screen turns to its place a little faster. 0.20.2: a
 knob's drag or scroll stops turning when the trig held for its lock is let
-go, as in Mono Track and Mono Super.
+go, as in Mono Track and Mono Super. 0.20.3: an arpeggiator's OJMP above 7
+in a pattern's dump (a track's or a MIDI track's) comes in whole; its top bit
+was cut.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.

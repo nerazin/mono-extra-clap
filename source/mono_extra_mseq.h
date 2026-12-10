@@ -505,7 +505,7 @@ static void ms_take(Extra *x, int k, const uint8_t *b) {
       atomic_store(&x->mset[k][m][MS_SCALE], (int8_t)(b[0x440 + m] & 3));
       atomic_store(&x->mset[k][m][MS_KEY], (int8_t)(b[0x446 + m] > 11 ? 11 : b[0x446 + m]));
       atomic_store(&x->mset[k][m][MS_ARP + A_PLAY], (int8_t)(play > 4 ? 4 : play));
-      atomic_store(&x->mset[k][m][MS_ARP + A_OJMP], (int8_t)(b[XP_MIDI_ARP + m] >> 3 & 7));
+      atomic_store(&x->mset[k][m][MS_ARP + A_OJMP], (int8_t)(b[XP_MIDI_ARP + m] >> 3 & 15));   /* four bits */
       atomic_store(&x->mset[k][m][MS_ARP + A_MODE], (int8_t)(b[XP_MIDI_ARP + 6 + m] & 3));
       atomic_store(&x->mset[k][m][MS_ARP + A_RNGE], (int8_t)(b[XP_MIDI_ARP + 12 + m] > 8 ? 8 : b[XP_MIDI_ARP + 12 + m]));
       atomic_store(&x->mset[k][m][MS_ARP + A_SPD], (int8_t)(b[XP_MIDI_ARP + 18 + m] > 95 ? 95 : b[XP_MIDI_ARP + 18 + m]));

@@ -380,7 +380,7 @@ static void su_pat_take(Super *u, int k, const uint8_t *b) {
       a[A_MODE] = (int8_t)(b[XP_ARP_MODE + t] & 3);
       a[A_SPD] = (int8_t)(b[XP_ARP_SPEED + t] > 95 ? 95 : b[XP_ARP_SPEED + t]);
       a[A_PLAY] = (int8_t)(play > 4 ? 4 : play);
-      a[A_OJMP] = (int8_t)(b[XP_ARP_PLAY + t] >> 3 & 7);
+      a[A_OJMP] = (int8_t)(b[XP_ARP_PLAY + t] >> 3 & 15);   /* four bits */
       a[A_RNGE] = (int8_t)(b[XP_ARP_RANGE + t] > 8 ? 8 : b[XP_ARP_RANGE + t]);
       a[A_LEN] = (int8_t)(b[XP_ARP_LENGTH + t] < 1 ? 0 : b[XP_ARP_LENGTH + t] > 16 ? 15 : b[XP_ARP_LENGTH + t] - 1);
       for (int i = 0; i < 3; ++i) a[A_TRIG + i] = (int8_t)(b[XP_ARP_TRIGS + t] >> i & 1);

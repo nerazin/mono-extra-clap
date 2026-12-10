@@ -1532,10 +1532,12 @@ int main(int argc, char **argv) {
       b[XP_TR_SCALE + 2] = 1; b[XP_TR_KEY + 2] = 3;
       b[0x440 + 4] = 2; b[0x446 + 4] = 5;
       b[XU_MASK + 8 * 3 + 7] = 0x21;                     /* MIDI track 4: steps 1 and 6 */
+      b[XP_ARP_PLAY + 2] = 2 | 12 << 3; b[XP_MIDI_ARP + 2] = 2 | 13 << 3;   /* OJMP 12 and 13: four bits (0.20.3) */
       sysex(p, msg, pat_make(20, 5, b, msg));
       px->memory(p, PATTERNS + 20 * MX_PATTERN_SIZE, MX_PATTERN_SIZE, m);
       CHECK(m[XP_TR_KEY + 1] == 9 && m[XP_TR_KEY + 2] == 3 && m[0x446 + 4] == 7, "version 5's keys: %d %d %d", m[XP_TR_KEY + 1], m[XP_TR_KEY + 2], m[0x446 + 4]);
       CHECK(m[XU_MASK + 8 * 3 + 7] == 0x21, "the MIDI tracks' steps come with a pattern: %#x", m[XU_MASK + 8 * 3 + 7]);
+      CHECK(m[XP_ARP_PLAY + 2] == (2 | 12 << 3) && m[XP_MIDI_ARP + 2] == (2 | 13 << 3), "an OJMP above 7 comes whole, a track's and a MIDI track's: %#x %#x", m[XP_ARP_PLAY + 2], m[XP_MIDI_ARP + 2]);
       /* versions 2 to 4: a step's chord notes stood the other way round, the step's own note last. Version 3 also
          loses the chord of a step with no trig. Version 2 had its counts a byte further on. */
       for (int v = 2; v <= 4; ++v) {
