@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.20.3. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.20.4. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -133,7 +133,9 @@ list's disc on the screen turns to its place a little faster. 0.20.2: a
 knob's drag or scroll stops turning when the trig held for its lock is let
 go, as in Mono Track and Mono Super. 0.20.3: an arpeggiator's OJMP above 7
 in a pattern's dump (a track's or a MIDI track's) comes in whole; its top bit
-was cut.
+was cut. In 0.20.4, Shift+Enter in EDIT KIT changes machines while keeping
+the track's settings outside SYN. Both ways of confirming also work when
+you select the current machine again.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -421,6 +423,16 @@ short:
 GND GND, SIN and NOIS; SWAVE SAW, PULS and ENS; SID 6581; DPRO WAVE, BBOX, DDRW and
 DENS; FM+ STAT, PAR and DYN; VO VO-6; FX THRU, REVERB, CHORUS, DYNAMIX, RINGMOD,
 PHASER and FLANGER. EDIT KIT lists them by family in the unit's order.
+
+In **KIT → EDIT**, highlight a family or machine, then confirm with Return
+or keypad Enter. Both keys act as ENTER/YES.
+
+- **Shift+Enter** (FUNCTION + ENTER/YES) loads only the machine's SYN
+  defaults. AMP, FILT, EFX and all three LFOs keep their settings.
+- **Enter** resets all seven pages to their defaults.
+
+Both keep the track's LEVEL. To reset just SYN on the current machine,
+leave it selected and press Shift+Enter.
 
 - **GND GND** makes no sound and has no knobs of its own. It is the machine a
   track has before any other: on a track that has played another machine,
@@ -758,6 +770,7 @@ MIDI track's value shows none.
 | Start state, GRID, LIVE and STEP RECORDING of the tracks | same memory |
 | Copy, clear, paste and undo: note, page, machine, melody, track, pattern, SUPER COPY | same memory |
 | KIT: load, save, name, undo; MULTI TRIG, TRIG TRACK, ASSIGN, EDIT KIT | same memory |
+| EDIT KIT (0.20.4), FUNCTION + ENTER/YES across all 22 machines, including changes to and from FX, and reselecting with and without FUNCTION | All 31 comparisons of the kit from LEVEL onwards matched emulated OS 1.32B byte for byte. The editor test covers Shift+Return and Shift+keypad Enter. This checks kit settings. The audio limits during machine changes are described below. |
 | ASSIGN's joystick tabs: the rows, MIRR splitting and joining the tabs, the tab kept from track to track; MIRR, HPF and LPF turned a click at a time (four clicks to switch) | same memory (0.10.0) |
 | GND GND in EDIT KIT: its place in the list, what assigning it and leaving it writes, its knobs | same memory (0.10.0) |
 | TRACK PAGE COPY, CLEAR and PASTE of a MIDI track; a page from a track onto a MIDI track and back; the note a new trig gets in each mode | same memory (0.10.0) |

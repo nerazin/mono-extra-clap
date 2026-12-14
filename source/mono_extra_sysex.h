@@ -269,14 +269,10 @@ static bool mx_command(Super *u, const uint8_t *msg, int n) {
       return true;
    case MX_ASSIGN: {   /* the unit's number of a machine; a third byte of 0 starts only the SYN page anew, else every page */
       int m = -1;
-      double keep[P_LEVEL];
       if (a < 0 || a >= SU_TRACKS || b < 0 || b >= 0x22) return false;
       for (int i = 0; i < MT_MACHINES; ++i) if (su_unit_machine[i] == b) m = i;
       if (m < 0) return false;
-      for (int id = 0; id < P_LEVEL; ++id) keep[id] = mx_get(x, a, id);
-      if (mx_tr(x, a)->machine == m) for (int id = 0; id < P_LEVEL; ++id) mx_put(x, a, id, def_of(m, id));   /* the same machine again: its pages anew all the same */
-      ed_assign(x, a, m);
-      if (c == 0) for (int id = 8; id < P_LEVEL; ++id) mx_put(x, a, id, keep[id]);
+      ed_assign(x, a, m, c == 0);
       su_state_changed(u, "Assign Machine");
       return true;
    }

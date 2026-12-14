@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_3"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_4"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1715,6 +1715,51 @@ int main(int argc, char **argv) {
       CHECK(m[0] == 'F' && m[0x0b] == 41, "kit 6 loaded: %d, level %d", m[0], m[0x0b]);
       CHECK(!kit("loadKitNumber:", 0) && !kit("loadKitNumber:", 129) && !kit("saveKitNumber:", 0) && !kit("saveKitNumber:", 129), "no such kit number");
       pump();
+   }
+
+   {   /* EDIT KIT (0.20.4): Shift+Return and Shift+keypad Enter load SYN alone, even on a reselect. */
+      X->empty_reset(P);
+      pump();
+      void (^tap)(int) = ^(int k) { kd(k); ku(k); };
+      void (^shiftYes)(int) = ^(int k) {
+         kd(XK_SHIFT);
+         key(k, YES, NSEventModifierFlagShift, NO);
+         key(k, NO, NSEventModifierFlagShift, NO);
+         ku(XK_SHIFT);
+      };
+      int16_t initial[MX_KIT_SIZE], edited[MX_KIT_SIZE], now[MX_KIT_SIZE];
+      const int page = XK_PAGES + XK_PER;   /* track 2 */
+      tap(XK_F2);
+      X->memory(P, 0x700028, MX_KIT_SIZE, initial);
+      X->turn(P, XN_LEVEL, -9);
+      const int keys[] = {XK_A, XK_S, XK_D, XK_F, XK_G, XK_H, XK_SEMICOLON};
+      for (int i = 0; i < 7; ++i) {
+         tap(keys[i]);
+         X->turn(P, XN_DATA_A + 7, i == 3 ? -9 : 9);
+         if (i == 1) { X->turn(P, XN_DATA_A + 2, 9); X->turn(P, XN_DATA_A + 3, -9); }
+      }
+      X->turn(P, XN_DATA_A + 4, 8);   /* LFO3 MULT, including its raw kit byte */
+      X->memory(P, 0x700028, MX_KIT_SIZE, edited);
+      for (int i = 0; i < 7; ++i) CHECK(initial[page + 8*i + 7] != edited[page + 8*i + 7], "page %d was not edited", i);
+      tap(XK_O); tap(XK_LEFT); tap(XK_LEFT); tap(XK_DOWN); tap(XK_RETURN);
+      shiftYes(XK_RETURN);   /* GND SIN again, from SYNTH */
+      X->memory(P, 0x700028, MX_KIT_SIZE, now);
+      CHECK(now[page + 7] == initial[page + 7] && !memcmp(now + page + 8, edited + page + 8, 48 * sizeof *now), "Shift+Return reselect");
+      tap(XK_LEFT); tap(XK_DOWN); tap(XK_RIGHT); tap(XK_DOWN);
+      shiftYes(XK_ENTER);   /* SWAVE PULS, from MACHINE */
+      X->memory(P, 0x700028, MX_KIT_SIZE, now);
+      CHECK(now[XK_MACHINE + 1] == 5 && now[page + 4] == 64 && !memcmp(now + page + 8, edited + page + 8, 48 * sizeof *now), "Shift+Enter to PULS");
+      tap(XK_LEFT);
+      for (int i = 0; i < 5; ++i) tap(XK_DOWN);
+      shiftYes(XK_RETURN);   /* FX THRU keeps DEC and REL too */
+      X->memory(P, 0x700028, MX_KIT_SIZE, now);
+      CHECK(now[XK_MACHINE + 1] == 12 && !memcmp(now + page + 8, edited + page + 8, 48 * sizeof *now), "Shift+Return to THRU");
+      tap(XK_RETURN);
+      X->memory(P, 0x700028, MX_KIT_SIZE, now);
+      CHECK(now[XK_MACHINE + 1] == 12 && !memcmp(now + page + 8, initial + page + 8, 48 * sizeof *now), "Return reselect");
+      CHECK(now[XK_LEVEL + 1] == edited[XK_LEVEL + 1] && now[XK_MACHINE] == initial[XK_MACHINE], "LEVEL or another track changed");
+      tap(XK_DELETE); tap(XK_DELETE);
+      noneHeld("after EDIT KIT");
    }
 
    /* ---- closing ---- */

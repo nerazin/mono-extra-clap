@@ -160,34 +160,48 @@ static double su_def(int k) {
    return k % SU_PER == SU_MACHINE ? su_first[k / SU_PER] : k % SU_PER == SU_OUT_AB ? 1 : k % SU_PER == SU_INPUT ? 3 : 0;
 }
 
-/* A track takes a machine, as the unit's assign routine does it from the machine list (0x24144e, mode 1): the kit's SYN page
- * at the machine's defaults, AMP, FILT, EFX and the three LFOs at theirs, the other pages and the level left. The machine
- * itself starts at the track's next note-on (control_frame), the old one going on until then. An effect's DEC and REL
- * are 127 by this way in (a host's parameter), where the unit puts 64 and EDIT KIT does too: one trig holds it open. */
-static void set_machine(Plugin *s, int m) {
-   if (m == s->machine) return;
-   s->machine = m;
-   s->plugin.desc = &descriptors[m];
-   for (int id = 0; id < P_LEVEL; ++id) {
-      set_value(s, id, def_of(m, id));
+/* EDIT KIT and SysEx can explicitly reinitialise a machine already in use. A repeated host parameter
+ * or a kit load leaves it alone. Only a different machine needs to start at the next note-on. */
+typedef enum { MACHINE_HOST, MACHINE_ALL, MACHINE_SYN } MachineInit;
+static void assign_machine(Plugin *s, int m, MachineInit init) {
+   const bool changed = m != s->machine;
+   if (!changed && init == MACHINE_HOST) return;
+   if (changed) {
+      s->machine = m;
+      s->plugin.desc = &descriptors[m];
+   }
+   const int end = init == MACHINE_SYN ? P_AMP : P_LEVEL;
+   for (int id = 0; id < end; ++id) {
+      /* The host defaults hold an effect open. The unit gives it the usual AMP envelope. */
+      set_value(s, id, init == MACHINE_ALL && id >= P_AMP && id < P_FILT ? knob_def[0][id - P_AMP] : def_of(m, id));
       atomic_store_explicit(&s->ui.active[id], -1, memory_order_relaxed);
    }
+   if (!changed) return;
    atomic_store_explicit(&s->start_note, start_of(m, 7), memory_order_relaxed);
    for (int i = 0; i < MT_VOICES; ++i) s->voice[i].assign = true;
+}
+static void set_machine(Plugin *s, int m) { assign_machine(s, m, MACHINE_HOST); }
+
+static void su_changed(Super *u) {
+   atomic_store(&u->changed, true);
+   if (u->host->request_callback) u->host->request_callback(u->host);
+}
+static void su_machine(Super *u, int t, double x, MachineInit init) {
+   atomic_store_explicit(&u->value[SU_PER * t + SU_MACHINE], to_bits(x), memory_order_relaxed);
+   assign_machine(u->track[t], (int)lrint(x), init);
+   su_changed(u);
 }
 
 static void su_pattern_sync(Super *u);
 static void su_scene_sync(Super *u);
 static void su_set(Super *u, int k, double x) {
    x = clamp(x, 0, su_hi(k));
+   if (k < SU_ROUTING && k % SU_PER == SU_MACHINE) { su_machine(u, k / SU_PER, x, MACHINE_HOST); return; }
    if (k >= SU_TR) su_scene_sync(u);   /* first what a load or another pattern put there: the move is of that */
    atomic_store_explicit(&u->value[k], to_bits(x), memory_order_relaxed);
    if (k >= SU_PAT_BANK && k < SU_TR) su_pattern_sync(u);
    if (k >= SU_PAT_BANK) su_scene_sync(u);   /* a setting moved, or another pattern's are the ones to show */
-   if (k < SU_ROUTING && k % SU_PER == SU_MACHINE) set_machine(u->track[k / SU_PER], (int)lrint(x));
-   else if (k != SU_EDIT) return;
-   atomic_store(&u->changed, true);
-   if (u->host->request_callback) u->host->request_callback(u->host);
+   if (k == SU_EDIT) su_changed(u);
 }
 
 /* Word 37's bits that are not the track's own: the buses it goes to, an FX machine's input, the unit's routing mode. */
@@ -214,15 +228,15 @@ static uint32_t su_route(const Super *u, int t) {
  * back until its next note; MULTI ENV is one for the six (track 1's is taken, all six written). */
 static const uint8_t su_unit_machine[MT_MACHINES] = {1, 2, 4, 5, 14, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 11, 3, 6, 7, 32, 33, 0};   /* the unit's numbers */
 /* A new kit, as the unit makes it (0x24333a). */
-static void su_kit_new(uint8_t *b, uint8_t level) {   /* level: the tracks' LEVEL, the unit's 90 (Mono Extra: 127) */
-   static const uint8_t page[9][8] = {{0, 0, 0, 0, 0, 0, 0, 64}, {0, 0, 64, 64, 64, 64, 64, 0}, {0, 127, 0, 0, 0, 32, 64, 64}, {64, 64, 0, 64, 64, 28, 0, 127},
+static const uint8_t su_kit_pages[9][8] = {{0, 0, 0, 0, 0, 0, 0, 64}, {0, 0, 64, 64, 64, 64, 64, 0}, {0, 127, 0, 0, 0, 32, 64, 64}, {64, 64, 0, 64, 64, 28, 0, 127},
       {0, 64, 0, 0, 1, 64, 0, 0}, {0, 64, 0, 0, 1, 64, 0, 0}, {0, 64, 0, 0, 1, 64, 0, 0}, {6, 100, 64, 0, 0, 0, 0, 0}, {0, 0, 127, 127, 0, 0, 0, 0}};
+static void su_kit_new(uint8_t *b, uint8_t level) {   /* level: the tracks' LEVEL, the unit's 90 (Mono Extra: 127) */
    static const int8_t row[6][2][3] = {{{0, 1, 63}}, {{0, 1, -63}}, {{3, 1, -63}}, {{3, 0, 63}}, {{2, 5, 0}}, {{1, 0, 0}}};
    memset(b, 0, MX_KIT_SIZE);
    b[XK_NAME] = 0xff;
    for (int t = 0; t < SU_TRACKS; ++t) {
       b[XK_LEVEL + t] = level;
-      memcpy(b + XK_PAGES + XK_PER * t, page, sizeof page);
+      memcpy(b + XK_PAGES + XK_PER * t, su_kit_pages, sizeof su_kit_pages);
       b[XK_MACHINE + t] = b[XK_ROUTE + t] = 1;
       b[XK_TRIG_POS + t] = 0xff;
       for (int i = 0; i < 12; ++i) {
