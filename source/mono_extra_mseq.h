@@ -335,13 +335,10 @@ static void ms_draw_cell(Extra *x, uint8_t *l, int k) {
    if (lock >= 0) xf_invert(l, cx - 8, cy - 6, 17, k < 4 ? 19 : 16);
 }
 /* The same knob for the editor (mono_extra_draw.h). */
-static void ms_cell(Extra *x, int k, XGCell *c) {
-   const int lock = x->held_step >= 0 ? atomic_load_explicit(&gr_pat(x)->lock[x->held_step][k], memory_order_relaxed) : -1;
-   const int v = lock >= 0 ? lock : *ms_byte(x, x->track, k) & 127;
+static void ms_cell(Extra *x, int k, XGCell *c, int v) {
    c->kind = k == MS_LEN || k == MS_PCHG ? XGC_LIST : XGC_DIAL;
    c->picture = XG_FRAME;   /* a box, as the unit draws for these two */
    c->shown = x->now < x->shown_until[k];
-   c->locked = lock >= 0;
    c->bipolar = k == MS_PB;
    c->value = (int16_t)(v * 100);
    snprintf(c->name, sizeof c->name, "%s", ms_name[k]);

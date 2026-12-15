@@ -61,15 +61,7 @@ typedef struct {
    XLfo lfo[3];                    /* the three LFOs of the track in focus (POLY: of the track that sounds) */
 } XPanel;
 
-/* DATA ENTRY overlays, separate from the kit pointers in XPanel and the unit's LCD. */
-typedef struct {
-   int8_t pos;        /* 0..127 on the dial, -1 if this knob has no lock */
-   bool holding;      /* editing a step, even if this particular knob has no lock */
-   char text[24];     /* the lock's number or list entry */
-} XKnobLock;
-
 /* Implemented by the plug-in. */
-void mx_ui_knob_locks(const clap_plugin_t *p, const XPanel *panel, XKnobLock out[8]);
 void mx_ui_button(const clap_plugin_t *p, int button, bool down);   /* XB_.. went down or up */
 void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks);      /* XN_.. turned by so many of an encoder's clicks, clockwise positive; XN_MASTER too */
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out);  /* what the panel shows at the editor's clock `now` (seconds, any origin): call at every tick */

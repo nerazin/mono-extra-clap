@@ -86,6 +86,7 @@ typedef struct {
 } XGOp;
 
 /* A knob of the main screen's data page. */
+enum { XGL_NONE, XGL_HELD, XGL_PLAYING };   /* parameter lock displayed in this tile */
 enum { XGC_NONE, XGC_DIAL, XGC_LIST };   /* not used on this machine; a dial; a list's entry or a box */
 typedef struct {
    uint8_t kind, shown, locked, bipolar;

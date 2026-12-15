@@ -1,6 +1,6 @@
 # Mono Extra
 
-![Mono Extra playing step 4, with locks on SYN knobs A, C, E and F, six track meters and the three LFO graphs](docs/screenshot.png)
+![Mono Extra playing step 4, with four active locks on the SYN display, six track meters and three LFO graphs](docs/screenshot.png)
 
 The Elektron Monomachine SFX-60 as one CLAP instrument for Bitwig (macOS,
 universal binary): six synth tracks, six MIDI tracks, its sequencer, songs,
@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.21.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.21.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -135,8 +135,9 @@ go, as in Mono Track and Mono Super. 0.20.3: an arpeggiator's OJMP above 7
 in a pattern's dump (a track's or a MIDI track's) comes in whole; its top bit
 was cut. In 0.20.4, Shift+Enter in EDIT KIT changes machines while keeping
 the track's settings outside SYN. Both ways of confirming also work when
-you select the current machine again. In 0.21.0 the DATA ENTRY knobs show
-parameter locks as you edit and play a pattern.
+you select the current machine again. In 0.21.1 parameter locks appear
+on the display as you edit and play a pattern. The DATA ENTRY knobs
+keep their original appearance and point to the kit values.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -178,24 +179,23 @@ in a window or on the MIDI page, nor while a trig is held or a step entered,
 where its two clicks are a lock made and taken off again. The window resizes
 from half to twice its size.
 
-**Reading parameter locks on the DATA ENTRY knobs**
+**Reading parameter locks on the display**
 
 | Holding a trig | Playing the same locks |
 | --- | --- |
-| ![Amber needles and filled labels show the held step's locks](docs/held_dials.png) | ![Amber arcs end at the playing locks while the needles show the kit](docs/playing_dials.png) |
+| ![Filled amber parameter names mark the held step's locks](docs/held_display.png) | ![Amber outlines and outer arcs show the locks in effect](docs/playing_display.png) |
 
-Hold a trig in GRID RECORDING to see its locks on the current page. Each
-locked knob points to the step's value in amber. The label under it gives
-the number or list entry beside the knob's letter. A faint dot marks the
-kit value. The other knobs dim. The same display follows a synth step
-while you enter it in STEP RECORDING.
+Hold a trig in GRID RECORDING. On the display, each locked parameter
+has a filled amber name and shows the step's number or list entry.
+On a dial a faint dot marks the kit value. The same display follows a
+synth step while you enter it in STEP RECORDING.
 
-During playback the needle stays at the kit value. An amber arc leads to
-the active lock and the outlined label shows its value. A dot marks the
-lock even when it equals the kit value. The markers follow slides and
-stay visible across empty steps for as long as the lock applies. Holding
-a trig temporarily shows that step instead. This also works on the MIDI
-page. Opening a menu on the panel hides the indicators.
+During playback, an amber outline marks each active parameter and the
+value appears in amber. The inner arc shows the kit setting. The amber
+outer arc ends at the lock, with a dot even when the two values coincide.
+The display follows slides and keeps showing a lock across empty steps
+for as long as it applies. Holding a trig temporarily shows that step
+instead. This also works on the MIDI page.
 
 Every key of the panel is on the computer keyboard while the editor has the
 keyboard focus. Keys are by position, so the layout holds on any keyboard.
@@ -938,9 +938,11 @@ if it is installed. The editor tests need the window server.
   state saved and loaded under it), how far a drag or a scroll turns a
   list, a switch and ASSIGN's knobs, and that a drag and a trackpad's glide
   stop turning when the held trig changes under them. For the lock display
-  in 0.21.0 it checks the rendered needles, dots, labels and arcs, the
+  in 0.21.1 it checks the parameter names, dots and arcs on the LCD, the
   change between held and playing locks, synth and MIDI slides, and the
-  LFO readouts when PAGE and MULT are locked. These are AppKit tests.
+  LFO readouts when PAGE and MULT are locked. It compares both rows of
+  DATA ENTRY knobs pixel by pixel to check that locks leave them unchanged.
+  These are AppKit tests.
   The new display has not been tested in Bitwig.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
