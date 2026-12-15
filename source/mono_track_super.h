@@ -68,6 +68,17 @@ static const char *const su_routing[3] = {"NORMAL", "AB=MIX", "6xMONO"};
 static const char *const su_per[SU_PER] = {"MACHINE", "OUT AB", "OUT CD", "OUT EF", "INPUT"};
 static const unsigned char su_first[SU_TRACKS] = {MT_SAW, MT_PULS, MT_ENS, MT_STAT, MT_PAR, MT_DYN};
 
+/* Input conversion needs at most 40 host samples at 8 kHz, or 221 native
+ * samples. Fewer than 16 blocks can be waiting at any supported rate. */
+enum { SU_PIPE = 16, SU_TRANSFER = 2 * MT_FRAMES };
+typedef struct {
+   Voice *voice[SU_TRACKS];
+   Plugin *owner[SU_TRACKS];
+   VoiceInit init[SU_TRACKS];
+   int32_t w[SU_TRACKS][MT_WORDS];
+   bool frame_start;
+} SuBlock;
+
 typedef struct {
    clap_plugin_t plugin;
    const clap_host_t *host;
@@ -83,7 +94,9 @@ typedef struct {
    void *parent;
    /* audio thread */
    bool active, direct;
-   uint32_t latency, blocks;
+   uint32_t latency;
+   uint64_t captured, rendered;
+   SuBlock pipe[SU_PIPE];
    uint32_t frame;                    /* Mono Extra: the sample of the block being made, for what goes out of MIDI */
    bool halt;                         /* Mono Extra: the song ended in this block: the sequencers run no further */
    int pos;
@@ -841,9 +854,12 @@ static void su_poly_sync(Super *u) {
    for (int t = 0; t < SU_TRACKS; ++t) m6_transpose(&u->cpu, t);   /* each voice takes the poly track's transpose, or its own again (0x24a596) */
 }
 
-/* One block of all six, as native_frame's of one. In POLY the six are the poly track's voices. */
-static void su_block(Super *u) {
-   const bool frame_start = u->blocks++ % 3 == 0;
+/* Latch the CPU words on the input timeline, after this sample's events.
+ * Initialize at time zero. Start the regular 48-sample clock on block 1
+ * to match Monomodule One's FX phase after its 80-block warm-up. */
+static void su_capture(Super *u) {
+   SuBlock *p = &u->pipe[u->captured % SU_PIPE];
+   const bool frame_start = p->frame_start = u->captured == 0 || u->captured % 3 == 1;
    if (frame_start) { su_cpu_sync(u); su_poly_sync(u); su_scene_sync(u); su_pattern_sync(u); su_joy_sync_all(u); }
    if (frame_start && u->track[0]->seq.pat != u->pat_played) {   /* another pattern began: its kit, if it names one (0x233dc0, 0x23913c) */
       const int kit = atomic_load_explicit(&u->pat_kit[u->pat_played = u->track[0]->seq.pat], memory_order_relaxed);
@@ -852,17 +868,19 @@ static void su_block(Super *u) {
          if (u->host->request_callback) u->host->request_callback(u->host);
       }
    }
-   int32_t w[SU_TRACKS][MT_WORDS], bus[3][MK_BUS];
-   Voice *voice[SU_TRACKS];
+   int32_t (*w)[MT_WORDS] = p->w;
    const int env = frame_start ? u->cpu.env : 0, env_a = frame_start ? u->cpu.env_a : 0;   /* MULTI ENV's commands: one frame carries them (0x247dbe) */
    if (frame_start) u->cpu.env = u->cpu.env_a = 0;
    for (int t = 0; t < SU_TRACKS; ++t) {
       const int track = u->poly ? u->poly_track : t;
-      Plugin *s = u->track[track];
-      Voice *v = voice[t] = &s->voice[u->poly ? t : 0];
+      Plugin *s = p->owner[t] = u->track[track];
+      Voice *v = p->voice[t] = &s->voice[u->poly ? t : 0];
       if (frame_start) {   /* PORTAMENTO ONLY LEGATO's flag: a note sets it, the frame's slew ends it */
          v->cpu.no_port = u->cpu.no_port[t];
-         control_frame(s, v);
+         /* POLY at power-on: all six voices wait for their own first trig.
+          * A quick assignment is for switching POLY on while running. */
+         if (!u->captured && u->poly) v->quick = false;
+         control_frame(s, v, &p->init[t]);
          u->cpu.no_port[t] = v->cpu.no_port;
       }
       memcpy(w[t], v->cpu.block, sizeof w[t]);
@@ -871,6 +889,24 @@ static void su_block(Super *u) {
       w[t][W_MPORT] = (int32_t)u->kit_now[XK_PAGES + 64 + 4] << 16;   /* Mono Extra: MULTI ENV's PORT, the glide of a sequence's transpose (the kit's page 8) */
       w[t][W_TRN] = u->cpu.trn[track];   /* Mono Extra: a played sequence's transpose (mono_extra_start.h) */
       w[t][W_MCMD] = t < MK_TRACKS ? env : env_a;
+   }
+   for (int t = 0; t < SU_TRACKS; ++t) {
+      p->voice[t]->cpu.block[W_NOTE] = p->voice[t]->cpu.block[W_FTRIG] = 0;   /* one-shots: only the frame's first block carries them */
+      Plugin *s = u->track[t];
+      if (!frame_start || (u->poly && t != u->poly_track)) continue;
+      publish_lfos(s);
+      if (s->queued) { memset(s->queue, QUEUE_NONE, sizeof s->queue); s->queued = false; }
+   }
+   u->captured++;
+}
+
+/* The ADC block corresponding to those words is now complete. */
+static void su_render(Super *u) {
+   SuBlock *p = &u->pipe[u->rendered++ % SU_PIPE];
+   int32_t (*w)[MT_WORDS] = p->w, bus[3][MK_BUS];
+   for (int t = 0; t < SU_TRACKS; ++t) {
+      Voice *v = p->voice[t];
+      if (p->frame_start) apply_init(p->owner[t], v, &p->init[t], w[t]);
       memcpy(v->track.ext, u->ext, sizeof u->ext);
       (t < MK_TRACKS ? u->six.b.track : u->six.a.track)[t % MK_TRACKS] = &v->track;
    }
@@ -893,40 +929,43 @@ static void su_block(Super *u) {
 #ifdef MT_CHECK
    if (mt_super_hook) mt_super_hook((const int32_t (*)[MT_WORDS])w, u->adc, (const int32_t (*)[MK_BUS])bus);
 #endif
-   for (int t = 0; t < SU_TRACKS; ++t) {
-      voice[t]->cpu.block[W_NOTE] = voice[t]->cpu.block[W_FTRIG] = 0;   /* one-shots: only the frame's first block carries them */
-      Plugin *s = u->track[t];
-      if (!frame_start || (u->poly && t != u->poly_track)) continue;
-      publish_lfos(s);
-      if (s->queued) { memset(s->queue, QUEUE_NONE, sizeof s->queue); s->queued = false; }
-   }
    for (int b = 0; b < 3; ++b)
       for (int i = 0; i < MK_BUS; ++i) u->out[b][i & 1][i >> 1] = bus[b][i] / 8388608.0;
 }
 
-/* One frame at 44.1 kHz. A block takes the 16 input frames before it, so what an FX machine makes of the input is a block late. */
-static void su_native(Super *u, const double in[2], double out[3][2]) {
-   if (u->pos == 0) su_block(u);
+static void su_collect(Super *u, const double in[2]) {
    for (int c = 0; c < 2; ++c) {
       u->adc[2 * u->pos + c] = word_of(in[c]);
       u->ext[c][u->pos] = u->ext_last[c];
       u->ext_last[c] = u->adc[2 * u->pos + c];
    }
-   for (int b = 0; b < 3; ++b) { out[b][0] = u->out[b][0][u->pos]; out[b][1] = u->out[b][1][u->pos]; }
-   u->pos = (u->pos + 1) % MT_FRAMES;
+   if (++u->pos != MT_FRAMES) return;
+   u->pos = 0;
+   su_render(u);
+   if (!u->direct)
+      for (int b = 0; b < 3; ++b)
+         for (int i = 0; i < MT_FRAMES; ++i)
+            rs_push(&u->down[b], (Frame){{u->out[b][0][i], u->out[b][1][i]}});
 }
 
 static void su_frame(Super *u, const double in[2], double out[3][2]) {
-   if (u->direct) { su_native(u, in, out); return; }
-   rs_push(&u->up, (Frame){{in[0], in[1]}});
-   while (!rs_ready(&u->down[0])) {
-      /* shortcut: the input is taken as it comes, a frame early or late against the output; align it as the FX plug-ins do
-       * (plug_activate's offset) if the input's timing at other rates must be exact. */
-      const Frame f = rs_ready(&u->up) ? rs_pop(&u->up) : (Frame){{0, 0}};
-      double y[3][2];
-      su_native(u, f.x, y);
-      for (int b = 0; b < 3; ++b) rs_push(&u->down[b], (Frame){{y[b][0], y[b][1]}});
+   if (u->direct) {
+      if (!u->captured || (u->pos == MT_FRAMES - 1 && u->captured == u->rendered)) su_capture(u);
+      for (int b = 0; b < 3; ++b) { out[b][0] = u->out[b][0][u->pos]; out[b][1] = u->out[b][1][u->pos]; }
+      su_collect(u, in);
+      return;
    }
+   rs_push(&u->up, (Frame){{in[0], in[1]}});
+   /* The same sample position as rs_ready, without the FIR lookahead.
+    * Capture the controls now, render only when real input is available. */
+   const uint64_t last = (u->captured + 1) * MT_FRAMES - 1;
+   if (!u->captured || (int64_t)floor((double)last * u->up.ratio) <= u->up.last) su_capture(u);
+   while (rs_ready(&u->up)) {
+      const Frame f = rs_pop(&u->up);
+      su_collect(u, f.x);
+   }
+   /* The offset covers both FIRs and a complete input block, including
+    * startup where negative indices in rs_pop read as silence. */
    for (int b = 0; b < 3; ++b) {
       const Frame f = rs_pop(&u->down[b]);
       out[b][0] = f.x[0];
@@ -962,7 +1001,7 @@ static void su_reset(Super *u) {
       at[t] = &u->track[t]->voice[0].track;
    }
    m6_reset(&u->six, at);
-   u->blocks = 0;
+   u->captured = u->rendered = 0;
    u->pos = 0;
    m6_host_reset(&u->cpu);
    memset(u->pos_set, -1, sizeof u->pos_set);
@@ -1016,7 +1055,14 @@ static bool su_activate(const clap_plugin_t *p, double rate, uint32_t min, uint3
    for (int t = 0; t < SU_TRACKS; ++t) { u->track[t]->rate = rate; u->track[t]->direct = true; }
    su_reset(u);
    u->active = true;
-   const uint32_t latency = u->direct ? 0 : (uint32_t)lround(u->down[0].half * rate / NATIVE);
+   /* Reference the stereo path through tracks 1-3. Its two-block transfer
+    * stays in m6_block. Keep one report for all machines and routing changes.
+    * The fractional part of the wait belongs in the output converter. */
+   uint32_t latency = MT_FRAMES + SU_TRANSFER;
+   if (!u->direct) {
+      latency = u->up.half + (uint32_t)ceil((u->down[0].half + latency) * rate / NATIVE);
+      for (int b = 0; b < 3; ++b) u->down[b].offset = latency * NATIVE / rate - SU_TRANSFER;
+   }
    if (latency != u->latency) {
       u->latency = latency;
       const clap_host_latency_t *hl = u->host->get_extension ? u->host->get_extension(u->host, CLAP_EXT_LATENCY) : NULL;

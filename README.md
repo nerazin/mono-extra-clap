@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.21.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.21.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -138,6 +138,9 @@ the track's settings outside SYN. Both ways of confirming also work when
 you select the current machine again. In 0.21.1 parameter locks appear
 on the display as you edit and play a pattern. The DATA ENTRY knobs
 keep their original appearance and point to the kit values.
+0.21.2 aligns the incoming audio with the control clock and updates the
+delay reported to the host. In POLY at startup, each voice now waits
+for its first note before starting its machine.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -484,6 +487,21 @@ their dials and in the host; the unit's pictures for them are not drawn.
   outputs, A/B, C/D and E/F. Each output is hard clipped at 0 dBFS, which is
   where the unit's own 24-bit limiter stops. MASTER VOLUME acts after the
   clip, on A/B only.
+- **Input timing (0.21.2).** Audio, MIDI, automation and the sequencer share
+  the 44.1 kHz engine clock. The plug-in saves each block's control settings
+  while the input converter gathers the audio. After initialization, the
+  first regular control update covers samples 16–31, then updates come every
+  48 samples. A note or edit arriving by the last sample of an update block
+  affects that block. Older projects can sound different on sharp attacks
+  and filter sweeps.
+- **Host delay compensation.** The CLAP report covers both converters when
+  needed, a 16-sample input block and the two-block transfer from tracks 1–3
+  to the stereo outputs. The report is 48, 140 and 280 host samples at 44.1,
+  48 and 96 kHz respectively. It stays fixed when machines or routing change.
+  Filter phase and effect tails belong to the sound. With equal processing,
+  tracks 4–6 reach the stereo buses 32 engine samples earlier than tracks 1–3.
+  In 6xMONO the difference is 16. The transfer from track 3 to track 4 via
+  NEIBOR still takes two blocks.
 - **A machine starts at its track's next note-on**, as on the unit, whose
   DSPs look at a track's machine only when a note trigs it. After the plug-in
   starts (a project opened, the host's reset) no track runs a machine yet,
@@ -918,7 +936,9 @@ if it is installed. The editor tests need the window server.
 - `tests/super_test.c` checks the six-track engine through the bundle:
   parameters, channels, routing, the note handler, kits, patterns and state,
   and Mono Extra's SysEx import (each kind of dump, the older patterns, a
-  file, values out of range).
+  file, values out of range). It measures impulse timing through both DSPs
+  and 6xMONO, and checks notes and automation across control boundaries and
+  resets at 44.1, 48 and 96 kHz with different host buffers.
 - `tests/panel_run.sh` runs the key scripts in `tests/panel/` on the front
   end (`tests/panel_script.c`) and compares what each prints with the file
   beside it. They are the scripts that were compared with the emulated unit;

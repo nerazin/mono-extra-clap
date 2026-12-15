@@ -27,7 +27,7 @@
  *    memory, only of the versions the unit takes; a pattern of versions 2 to 5 is made the newest; the MIDI tracks'
  *    steps come with a pattern; a value out of range is brought into it; a file's dumps go each to its place and are
  *    counted, and the kit to play is loaded
- *  - 48 kHz: it sounds, and reports the resampler's latency
+ *  - input, note and automation timing, reset, host buffer sizes and latency at 44.1, 48 and 96 kHz
  *  - its own parameters' texts round trip */
 #include <clap/clap.h>
 #include <dlfcn.h>
@@ -320,6 +320,77 @@ static void info(const clap_plugin_t *p, int id, clap_param_info_t *pi) {
    const clap_plugin_params_t *params = p->get_extension(p, CLAP_EXT_PARAMS);
    for (uint32_t i = 0; i < params->count(p); ++i) { CHECK(params->get_info(p, i, pi), "info %u", i); if ((int)pi->id == id) return; }
    CHECK(0, "no parameter %d", id);
+}
+
+/* A settled THRU receives an impulse, then a tone with a filter trigger or a level edit.
+ * Re-render after a partial block so a stale ADC, control or output block will show up. */
+enum { IMPULSE = 4096 };
+static void timing_render(const clap_plugin_t *p, int t, int size, int event, bool edit) {
+   static float in[FRAMES];
+   in[IMPULSE] = 0.15f;
+   for (int i = IMPULSE + 1024; i < FRAMES; ++i) in[i] = (float)(0.1 * sin(0.13 * i));
+   set(p, T(t, LEVEL), 127);
+   p->reset(p);
+   for (int pos = 0; pos < FRAMES; pos += size) {
+      const int n = FRAMES - pos < size ? FRAMES - pos : size;
+      float *src[2] = {in + pos, in + pos}, *dst[2] = {out[0] + pos, out[1] + pos};
+      clap_audio_buffer_t ib = {.data32 = src, .channel_count = 2}, ob = {.data32 = dst, .channel_count = 2};
+      Events ev = {{NULL, ev_size, ev_get}, {{{0}}}, 0};
+      ev.api.ctx = &ev;
+      if ((!pos && (edit || event < 0)) || (pos <= event && event < pos + n)) {
+         const uint32_t when = pos ? (uint32_t)(event - pos) : 0;
+         if (pos && edit)
+            ev.v[ev.n++].v = (clap_event_param_value_t){{sizeof ev.v[0].v, when, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0},
+               (clap_id)T(t, LEVEL), NULL, -1, -1, -1, -1, 16};
+         else
+            ev.v[ev.n++].n = (clap_event_note_t){{sizeof ev.v[0].n, when, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0},
+               -1, 0, (int16_t)t, 60, 1.0};
+      }
+      clap_process_t pr = {.steady_time = -1, .frames_count = (uint32_t)n, .audio_inputs = &ib, .audio_inputs_count = 1,
+                           .audio_outputs = &ob, .audio_outputs_count = 1, .in_events = &ev.api};
+      CHECK(p->process(p, &pr) == CLAP_PROCESS_CONTINUE, "timing process");
+   }
+}
+
+static void timing_test(int rate, int latency, int t, int transfer, bool mono) {
+   const clap_plugin_t *p = create(rate);
+   const clap_plugin_latency_t *lat = p->get_extension(p, CLAP_EXT_LATENCY);
+   set(p, OWN + AUTO, 0);
+   set(p, O(t, MACHINE), THRU);
+   set(p, O(t, INPUT), 3);
+   set(p, O(t, OUT_AB), 1);
+   if (mono) set(p, OWN + ROUTING, 2);
+   set(p, T(t, AMP_DEC), 127);
+   set(p, T(t, AMP_REL), 127);
+   CHECK(lat && lat->get(p) == (uint32_t)latency, "%d Hz latency, track %d", rate, t + 1);
+   /* Control blocks start at 16 + 48*k. The last sample belongs to that block. */
+   const int edge = (int)floor((16 + 48 * 128 + 15) * (rate / 44100.0));
+   timing_render(p, t, 127, -1, false);
+   int peak = 0;
+   for (int i = 1; i < 512; ++i)
+      if (fabsf(out[0][IMPULSE + i]) > fabsf(out[0][IMPULSE + peak])) peak = i;
+   /* The neutral filter peaks about eight native samples into the signal. */
+   const double expected = latency + (8 + transfer - 32) * rate / 44100.0;
+   CHECK(fabsf(out[0][IMPULSE + peak]) > 0.001f && fabs(peak - expected) <= 1,
+         "%d Hz track %d impulse at %d, expected %.2f", rate, t + 1, peak, expected);
+   if (!t && !mono) {
+      static float ref[FRAMES];
+      set(p, T(t, 16), 51);   /* a note sweeps a resonant filter */
+      set(p, T(t, 17), 51);
+      set(p, T(t, 19), 110);
+      set(p, T(t, 22), 0);
+      set(p, T(t, 21), 53);
+      set(p, T(t, 23), 127);
+      for (int edit = 0; edit <= 1; ++edit) {
+         timing_render(p, t, 127, edge, edit);
+         memcpy(ref, out[0], sizeof ref);
+         timing_render(p, t, 512, edge - 1, edit);
+         CHECK(!memcmp(ref, out[0], sizeof ref), "%d Hz: same tick, different output (edit %d)", rate, edit);
+         timing_render(p, t, 32, edge + 1, edit);
+         CHECK(memcmp(ref, out[0], sizeof ref), "%d Hz: next tick, unchanged output (edit %d)", rate, edit);
+      }
+   }
+   done(p);
 }
 
 int main(int argc, char **argv) {
@@ -1287,6 +1358,25 @@ int main(int argc, char **argv) {
       CHECK(loud() & 0x08, "and track 4: outputs %x", loud());
       done(p);
    }
+   {  /* The first POLY note uses voice 6. At power-on its machine must
+          start with the note, exactly as track 6 does outside POLY. */
+      const clap_plugin_t *p = create(44100);
+      set(p, OWN + ROUTING, 2);
+      set(p, OWN + AUTO, 0);
+      set(p, OWN + EDIT, 5);
+      set(p, O(5, MACHINE), 5);   /* FM+ STAT */
+      set(p, T(5, AMP_DEC), 127);
+      p->reset(p);
+      render(p, 5, 60, 0);
+      static float first[FRAMES];
+      memcpy(first, out[5], sizeof first);
+      CHECK(rms(5) > 1e-3, "the first note plays on track 6");
+      set(p, OWN + POLY, 1);
+      p->reset(p);
+      render(p, 5, 60, 0);
+      CHECK(!memcmp(first, out[5], sizeof first), "POLY and track 6 start FM+ STAT on the same note");
+      done(p);
+   }
    {  /* a machine change waits for the track's next note-on, as on the unit: until then the old machine goes on */
       const clap_plugin_t *p = create(44100);
       set(p, OWN + ROUTING, 2);
@@ -1795,6 +1885,7 @@ int main(int argc, char **argv) {
          px->waves_erase(p);
          CHECK(px->waves(p) == 0 && params->value_to_text(p, T(0, 0), 2 * 5, text, sizeof text) && strcmp(text, "TEST"), "erased: the factory's name again: %s", text);
          render(p, 0, -1, 0);
+         render(p, 0, -1, 0);   /* compare steady windows: the first still begins with the buffered user wave */
          CHECK(fabs(rms(0) - factory) < 0.02 * factory, "and its sound: %g, was %g", rms(0), factory);
          done(p);
       }
@@ -1858,10 +1949,16 @@ int main(int argc, char **argv) {
       CHECK(heard[0] > 1e-4 && heard[1] > 1e-4 && fabs(heard[0] - heard[1]) > 1e-6, "SID synced to the track before it: %g and %g", heard[0], heard[1]);
       done(p);
    }
+   for (int t = 0; t <= 3; t += 3) {
+      timing_test(44100, 48, t, t ? 0 : 32, false);
+      timing_test(48000, 140, t, t ? 0 : 32, false);
+      timing_test(96000, 280, t, t ? 0 : 32, false);
+   }
+   timing_test(44100, 48, 0, 16, true);   /* 6xMONO takes B's previous block */
    {  /* another rate */
       const clap_plugin_t *p = create(48000);
       const clap_plugin_latency_t *latency = p->get_extension(p, CLAP_EXT_LATENCY);
-      CHECK(latency->get(p) > 0 && latency->get(p) < 200, "latency at 48 kHz: %u", latency->get(p));
+      CHECK(latency->get(p) == 140, "latency at 48 kHz: %u", latency->get(p));
       render(p, 2, 48, 0);
       CHECK(loud() == 3, "48 kHz: outputs %x", loud());
       done(p);
