@@ -141,7 +141,7 @@ static void ku(unsigned short c) { key(c, NO, 0, NO); pump(); }
 
 static BOOL natural;
 /* a trackpad's or wheel's scroll, dy what the fingers do, up positive */
-static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
+static void sendScroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
    CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, trackpad ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, 1, natural ? -dy : dy);
    CGEventSetIntegerValueField(ev, 137, natural);   /* isDirectionInvertedFromDevice; it has no public name */
    CGEventSetIntegerValueField(ev, kCGScrollWheelEventIsContinuous, trackpad);
@@ -150,6 +150,9 @@ static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
    CGEventSetLocation(ev, CGPointMake(w.x, NSScreen.screens[0].frame.size.height - w.y));
    [V scrollWheel:[NSEvent eventWithCGEvent:ev]];
    CFRelease(ev);
+}
+static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
+   sendScroll(x, y, dy, trackpad);
    pump();
 }
 
@@ -467,10 +470,19 @@ int main(int argc, char **argv) {
       CHECK(begins == 1 && ends == 1, "a drag let go: %d begins, %d ends", begins, ends);
       begins = ends = 0;
       natural = NO;
-      scroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
-      scroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
+      /* Drive both events and the 0.3 s idle interval on the editor's test clock. Under Rosetta
+         a real run-loop pass can itself take longer than the interval. */
+      const double start = [[V valueForKey:@"tickNow"] doubleValue];
+      void (^scrollTick)(double) = ^(double elapsed) {
+         ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), start + elapsed);
+      };
+      sendScroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
+      scrollTick(0.20);
+      sendScroll(c.x, c.y, 16, YES); pp->flush(P, &in, &out);
+      scrollTick(0.49);   /* 0.29 s after the second event */
+      pp->flush(P, &in, &out);
       CHECK(begins == 1 && !ends, "a scroll: %d begins, %d ends", begins, ends);
-      ((void (*)(id, SEL, double))objc_msgSend)(V, NSSelectorFromString(@"tickAt:"), [[V valueForKey:@"tickNow"] doubleValue] + 1);   /* a second later on its clock */
+      scrollTick(0.51);
       pp->flush(P, &in, &out);
       CHECK(begins == 1 && ends == 1, "a scroll at rest: %d begins, %d ends", begins, ends);
       /* a lock dragged: one change */
