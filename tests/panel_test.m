@@ -156,6 +156,11 @@ static void scroll(CGFloat x, CGFloat y, int dy, BOOL trackpad) {
 static NSArray *kv(NSString *k) { return [V valueForKey:k]; }
 static NSRect capOf(int b) { return [kv(@"caps")[b] rectValue]; }
 static NSRect dialOf(int n) { return [kv(@"dials")[n] rectValue]; }
+static XKnobLock lockOf(int k) {
+   XKnobLock d;
+   [[V valueForKey:@"knobLocks"] getBytes:&d range:NSMakeRange(k * sizeof d, sizeof d)];
+   return d;
+}
 static NSRect ledOf(int l) { return [kv(@"ledRects")[l] rectValue]; }
 static NSRect lcdRect(void) { return [[V valueForKey:@"lcdRect"] rectValue]; }
 static NSPoint mid(NSRect r) { return NSMakePoint(NSMidX(r), NSMidY(r)); }
@@ -183,6 +188,11 @@ static void rgbAt(NSBitmapImageRep *rep, CGFloat x, CGFloat y, int c[3]) {
    const double sx = rep.pixelsWide / V.bounds.size.width, sy = rep.pixelsHigh / V.bounds.size.height;
    const unsigned char *q = rep.bitmapData + (NSInteger)(y * sy) * rep.bytesPerRow + (NSInteger)(x * sx) * rep.bitsPerPixel / 8;
    c[0] = q[0]; c[1] = q[1]; c[2] = q[2];
+}
+static BOOL amberAt(NSBitmapImageRep *rep, CGFloat x, CGFloat y) {
+   int c[3];
+   rgbAt(rep, x, y, c);
+   return c[0] > 190 && c[1] > 100 && c[1] < 210 && c[2] < 100;
 }
 static int heldCount(void) { int n = 0; for (int b = 0; b < XB_COUNT; ++b) n += X->held(P, b); return n; }
 static void noneHeld(const char *what) { for (int b = 0; b < XB_COUNT; ++b) CHECK(!X->held(P, b), "%s: button %d is held", what, b); }
@@ -238,7 +248,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_20_4"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_21_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1760,6 +1770,112 @@ int main(int argc, char **argv) {
       CHECK(now[XK_LEVEL + 1] == edited[XK_LEVEL + 1] && now[XK_MACHINE] == initial[XK_MACHINE], "LEVEL or another track changed");
       tap(XK_DELETE); tap(XK_DELETE);
       noneHeld("after EDIT KIT");
+   }
+
+   {   /* 0.21.0: the locks on the DATA ENTRY knobs, held and playing */
+      static XPanel pn;
+      void (^press)(int) = ^(int b) { X->button(P, b, true); X->button(P, b, false); };
+      void (^slideFirst)(void) = ^{
+         X->button(P, XB_FUNCTION, true); press(XB_BANK_D); X->button(P, XB_FUNCTION, false);
+         press(XB_TRIG1); press(XB_NO);
+      };
+      void (^readPanel)(void) = ^{ pump(); X->panel(P, 0, &pn); };
+      X->empty_reset(P);
+      press(XB_TRACK1);
+      press(XB_PAGE_SYN + 2);   /* FILT */
+      readPanel();
+      if (!pn.g.main.rec) press(XB_REC);
+      const int a = XN_DATA_A;
+      const NSPoint A = mid(dialOf(a)), B = mid(dialOf(a + 1)), C = mid(dialOf(a + 2));
+      X->button(P, XB_TRIG1, true);
+      X->turn(P, a, 96);
+      X->turn(P, a + 1, -96);
+      X->knob_click(P, a + 2);   /* a lock equal to the kit */
+      readPanel();
+      CHECK(!pn.knob[a] && pn.knob[a + 1] == 127 && lockOf(0).holding && lockOf(0).pos == 96 && !strcmp(lockOf(0).text, "96")
+            && lockOf(1).pos == 31 && !lockOf(2).pos && lockOf(3).holding && lockOf(3).pos < 0, "FILT held: kit %d %d, locks %d %d %d", pn.knob[a], pn.knob[a + 1], lockOf(0).pos, lockOf(1).pos, lockOf(2).pos);
+      const double angle = (135 + 270 * 96 / 127.0) * M_PI / 180;
+      NSBitmapImageRep *rep = render(all);
+      CHECK(amberAt(rep, A.x + 10 * cos(angle), A.y + 10 * sin(angle)) && amberAt(rep, A.x - 23, A.y + 33)
+            && lumAt(rep, A.x - 6, A.y + 6) > 320, "held needle, filled label and kit dot");
+      asked = [NSMutableArray new];
+      X->knob_click(P, a + 2);
+      pump();
+      BOOL redrawn = NO;
+      for (NSValue *r in asked) redrawn |= NSContainsRect(r.rectValue, NSMakeRect(C.x - 27, C.y - 27, 54, 68));
+      asked = nil;
+      CHECK(redrawn && lockOf(2).pos < 0 && !amberAt(render(all), C.x - 23, C.y + 33), "clearing an equal lock repaints the whole knob and label");
+      X->knob_click(P, a + 2);
+      X->turn(P, a + 3, 100);
+      X->button(P, XB_TRIG1, false);
+      X->button(P, XB_TRIG1 + 4, true); X->turn(P, a + 3, 12); X->button(P, XB_TRIG1 + 4, false);
+      slideFirst();
+      pump();
+      CHECK(!lockOf(0).holding && lockOf(0).pos < 0, "released, stopped");
+      CHECK(P->activate(P, 44100, 1, 4096), "activate for lock playback");
+      press(XB_PLAY);
+      play(8500);   /* step 2 is empty, the first step's locks still sound */
+      readPanel();
+      CHECK(!lockOf(0).holding && lockOf(0).pos == 96 && lockOf(1).pos == 31 && !lockOf(2).pos, "playing: %d %d %d", lockOf(0).pos, lockOf(1).pos, lockOf(2).pos);
+      CHECK(lockOf(3).pos > 12 && lockOf(3).pos < 100 && atoi(lockOf(3).text) == lockOf(3).pos, "FILT slide in progress: %d", lockOf(3).pos);
+      rep = render(all);
+      CHECK(amberAt(rep, A.x, A.y - 24) && amberAt(rep, B.x, B.y - 24) && amberAt(rep, C.x - 17, C.y + 17)
+            && amberAt(rep, A.x + 24 * cos(angle), A.y + 24 * sin(angle)), "upward and downward arcs, end points even at the kit value");
+      CHECK(lumAt(rep, A.x - 7, A.y + 7) > 520 && !amberAt(rep, A.x - 23, A.y + 33), "playing leaves the kit needle and outlines the label");
+      X->button(P, XB_TRIG1 + 6, true); pump();
+      CHECK(lockOf(0).holding && lockOf(0).pos < 0, "a held step takes precedence over playback");
+      X->button(P, XB_TRIG1 + 6, false); pump();
+      CHECK(!lockOf(0).holding && lockOf(0).pos == 96, "back to the playing locks");
+      press(XB_KIT); pump();
+      CHECK(lockOf(0).pos < 0, "no lock in the KIT window");
+      press(XB_NO); press(XB_PAGE_SYN); pump();
+      CHECK(lockOf(0).pos < 0, "no FILT lock on SYN");
+      press(XB_PAGE_SYN + 2); press(XB_TRACK1 + 1); pump();
+      CHECK(lockOf(0).pos < 0, "no FILT lock on another track");
+      press(XB_TRACK1); pump();
+      CHECK(lockOf(0).pos == 96, "FILT lock on returning");
+      play(20000); pump();
+      CHECK(lockOf(0).pos < 0 && lockOf(1).pos < 0 && lockOf(2).pos < 0 && lockOf(3).pos == 12, "the next trig ends the other locks and takes D to %d", lockOf(3).pos);
+      press(XB_STOP); play(4096); pump();
+      CHECK(lockOf(3).pos < 0, "STOP clears the lock display");
+      P->deactivate(P);
+
+      press(XB_PAGE_SYN + 4);   /* LFO 1 */
+      X->button(P, XB_TRIG1 + 2, true);
+      X->turn(P, a, 8); X->turn(P, a + 1, 8); X->turn(P, a + 2, 12);
+      X->turn(P, a + 4, 20); X->turn(P, a + 5, 25); X->turn(P, a + 7, 32);
+      readPanel();
+      CHECK(!strcmp(lockOf(0).text, "AMP") && !strcmp(lockOf(1).text, "PAN") && !strcmp(lockOf(2).text, "ONE")
+            && lockOf(2).pos == 95 && !strcmp(lockOf(4).text, "32X"), "LFO list names and normalized positions: %s %s %s %d %s", lockOf(0).text, lockOf(1).text, lockOf(2).text, lockOf(2).pos, lockOf(4).text);
+      CHECK(!strcmp(pn.g.cell[1].number, "PAN") && strstr(pn.g.cell[5].precise, "3/64") && !pn.g.cell[7].precise[0],
+            "DEST, SPD and DPTH read with locked PAGE and MULT: %s %s %s", pn.g.cell[1].number, pn.g.cell[5].precise, pn.g.cell[7].precise);
+      X->button(P, XB_TRIG1 + 2, false);
+      X->button(P, XB_REC, true); press(XB_STOP); X->button(P, XB_REC, false);
+      X->button(P, XB_TRIG1 + 2, true); readPanel();
+      CHECK(lockOf(1).holding && !strcmp(lockOf(1).text, "PAN") && pn.g.cell[1].locked && !strcmp(pn.g.cell[1].number, "PAN"), "STEP RECORDING follows the cursor");
+      X->button(P, XB_TRIG1 + 2, false); press(XB_STOP);
+
+      press(XB_PAGE_SYN);
+      X->button(P, XB_FUNCTION, true); press(XB_TRIGSEL); X->button(P, XB_FUNCTION, false);
+      readPanel();
+      if (!pn.g.main.rec) press(XB_REC);
+      X->button(P, XB_TRIG1, true);
+      X->turn(P, a, 127); X->turn(P, a + 2, -12); X->turn(P, a + 4, -127);
+      readPanel();
+      CHECK(lockOf(0).holding && !strcmp(lockOf(0).text, "INF") && !strcmp(lockOf(2).text, "-12"), "MIDI LEN and PB: %s %s", lockOf(0).text, lockOf(2).text);
+      X->button(P, XB_TRIG1, false);
+      X->button(P, XB_TRIG1 + 4, true); X->turn(P, a + 4, 127); X->button(P, XB_TRIG1 + 4, false);
+      slideFirst();
+      CHECK(P->activate(P, 44100, 1, 4096), "activate for MIDI locks");
+      press(XB_PLAY); play(8500); pump();
+      CHECK(!lockOf(0).holding && lockOf(0).pos == 127 && lockOf(2).pos == 52 && lockOf(6).pos < 0 && lockOf(7).pos < 0,
+            "MIDI playback: %d %d, no spurious CC locks %d %d", lockOf(0).pos, lockOf(2).pos, lockOf(6).pos, lockOf(7).pos);
+      CHECK(lockOf(4).pos > 0 && lockOf(4).pos < 127, "CC 1 slide in progress: %d", lockOf(4).pos);
+      play(20000); pump();
+      CHECK(lockOf(0).pos < 0 && lockOf(2).pos < 0 && lockOf(4).pos == 127, "the next MIDI note returns LEN and PB to the kit");
+      press(XB_STOP); play(4096); pump();
+      CHECK(lockOf(4).pos < 0, "STOP clears the MIDI lock display");
+      P->deactivate(P);
    }
 
    /* ---- closing ---- */

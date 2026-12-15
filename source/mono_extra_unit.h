@@ -34,6 +34,7 @@ enum { MS_TR, MS_SCALE, MS_KEY, MS_ARP, MS_RHYTHM = MS_ARP + 6, MS_SET = MS_RHYT
 typedef struct {
    int8_t state[MS_PARAMS];   /* a lock that waits (its value), -2 a lock in force, -1 the kit's value (0x257d88) */
    uint8_t cur[MS_PARAMS];    /* the locks in force */
+   _Atomic int8_t active[MS_PARAMS];   /* pattern locks for the panel, excluding the initial CC 3 and 4 sends */
    int16_t sent[MS_PARAMS];   /* what was last sent, -1 nothing yet (0x259236) */
    int8_t lfo[MS_PARAMS];     /* what an LFO of the same-numbered track adds, PAGE at MIDI (0x29b9d0, the second layer) */
    uint8_t on[128];           /* the notes sounding: 1 on MIDI out, 2 in the arpeggiator's list */
@@ -901,7 +902,10 @@ static const clap_plugin_t *mx_new(const clap_host_t *host) {
       }
       memset(x->ms[m].state, -1, sizeof x->ms[m].state);
       x->ms[m].state[6] = x->ms[m].state[7] = 0;   /* as the unit starts: CC 3 and CC 4 go out as 0 at a track's first trig, as if locked there (seen on it) */
-      for (int i = 0; i < MS_PARAMS; ++i) x->ms[m].sent[i] = -1;
+      for (int i = 0; i < MS_PARAMS; ++i) {
+         x->ms[m].sent[i] = -1;
+         atomic_init(&x->ms[m].active[i], -1);
+      }
       x->ms[m].late = -1;
    }
    x->ss_pat = x->ss_at = -1;

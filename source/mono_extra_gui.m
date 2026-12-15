@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_20_4
+#define PanelView MonoExtraPanelView_0_21_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -143,6 +143,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    const clap_plugin_t *_p;
    XKeys _xk;
    XPanel _panel, _prev;
+   XKnobLock _locks[8];
    BOOL _havePrev, _focus;
    NSRect _cap[XB_COUNT], _dial[XN_COUNT + 1], _led[XL_COUNT], _lcd, _bezel;
    NSRect _about;         /* the version and the size sign: a click opens the menu */
@@ -239,8 +240,6 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int k = 0; k < 8; ++k) {
       const CGFloat cx = 638 + 62 * (k % 4), cy = 84 + 112 * (k / 4);
       [self knobN:XN_DATA_A + k cx:cx cy:cy];
-      char c[2] = {(char)('A' + k), 0};
-      [self leg:c x:cx y:cy + kDial + 4 size:9 align:L_MID alpha:0.8];
    }
    /* data pages */
    [self leg:"EDIT" x:930 y:14 size:9 align:L_MID alpha:0.8];
@@ -312,6 +311,14 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    }
 }
 
+/* The outer lock arc and the letter/value below it are painted with the dial. Only the dial takes a turn. */
+- (NSRect)knobLabel:(int)n {
+   return NSMakeRect(NSMidX(_dial[n]) - 26, NSMaxY(_dial[n]) + 3, 52, 16);
+}
+- (NSRect)knobArea:(int)n {
+   return n >= XN_DATA_A && n <= XN_DATA_H ? NSUnionRect(NSInsetRect(_dial[n], -6, -6), [self knobLabel:n]) : _dial[n];
+}
+
 /* What a test reads: the natural-coordinate rects, by XB_, XN_ and XL_ number, and of every legend. */
 - (NSArray *)rects:(const NSRect *)r count:(int)n {
    NSMutableArray *a = [NSMutableArray new];
@@ -328,12 +335,14 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int t = 0; t < 6; ++t) for (int c = 0; c < 2; ++c) [a addObject:@[@(_mPeak[t][c]), @(sqrt(_mPow[t][c])), @(_mClip[t][c])]];
    return a;
 }
+- (NSData *)knobLocks { return [NSData dataWithBytes:_locks length:sizeof _locks]; }
 - (NSData *)ledStates { return [NSData dataWithBytes:_panel.led length:sizeof _panel.led]; }
 - (NSValue *)lcdRect { return [NSValue valueWithRect:_lcd]; }
 - (NSValue *)aboutRect { return [NSValue valueWithRect:_about]; }
 - (NSArray *)legends {
    NSMutableArray *a = [NSMutableArray new];
    for (int i = 0; i < _nleg; ++i) [a addObject:[NSValue valueWithRect:_leg[i].r]];
+   for (int n = XN_DATA_A; n <= XN_DATA_H; ++n) [a addObject:[NSValue valueWithRect:[self knobLabel:n]]];
    return a;
 }
 
@@ -349,6 +358,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    mt_gui_read_settings();   /* and whether precise values are hidden */
    [self layout];
    mx_ui_panel(_p, CACurrentMediaTime(), &_panel);
+   mx_ui_knob_locks(_p, &_panel, _locks);
    return self;
 }
 - (BOOL)isFlipped { return YES; }
@@ -386,7 +396,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
       if ([self wants:_leg[i].r]) drawText(_leg[i].t, _leg[i].r, _leg[i].size, NSFontWeightMedium, C(_leg[i].color, _leg[i].alpha), NSTextAlignmentCenter);
    if ([self wants:_about]) [self drawAbout];
    if ([self wants:_bezel]) [self drawLcd:g];
-   for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:_dial[n]]) [self drawKnob:n context:g];
+   for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:[self knobArea:n]]) [self drawKnob:n context:g];
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:[self areaOf:b]]) [self drawCap:b];
    for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
@@ -1259,24 +1269,70 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
    CGContextRestoreGState(g);
    strokeRound(_lcd, 7, 1, C(0xffffff, 0.06));
 }
+static void knobDot(CGContextRef g, CGPoint o, double r, double f, CGFloat radius, NSColor *color) {
+   const double a = knobAngle(f);
+   CGContextSetFillColorWithColor(g, color.CGColor);
+   CGContextFillEllipseInRect(g, CGRectMake(o.x + r * cos(a) - radius, o.y + r * sin(a) - radius, 2 * radius, 2 * radius));
+}
+/* Keep the A-H key visible even when the small keyboard covers the value on the LCD. */
+- (void)drawKnobLabel:(int)n lock:(const XKnobLock *)lock {
+   const NSRect r = [self knobLabel:n];
+   const char letter[] = {(char)('A' + n - XN_DATA_A), 0};
+   if (lock->pos < 0) {
+      NSFont *f = mono(9, NSFontWeightMedium);
+      say(str(letter), f, C(TEXT, lock->holding ? 0.42 : 0.8), NSMakePoint(NSMidX(r), NSMidY(r) + f.capHeight / 2), 1);
+      return;
+   }
+   const BOOL held = lock->holding;
+   fillRound(r, 4, C(held ? AMBER : 0x2a2112, 1));
+   if (!held) strokeRound(r, 4, 1, C(AMBER, 0.9));
+   NSColor *ink = C(held ? DARK : AMBER, 1);
+   NSFont *key = mono(10, NSFontWeightBold);
+   say(str(letter), key, ink, NSMakePoint(r.origin.x + 8, NSMidY(r) + key.capHeight / 2), 1);
+   [C(held ? DARK : AMBER, 0.32) setFill];
+   NSRectFill(NSMakeRect(r.origin.x + 16, r.origin.y + 3, 1, 10));
+   CGFloat size = 10;
+   NSString *value = str(lock->text);
+   NSFont *font = mono(size, NSFontWeightBold);
+   while (font && size > 6 && [value sizeWithAttributes:@{NSFontAttributeName:font}].width > 32)
+      font = mono(size -= 0.5, NSFontWeightBold);
+   if (font) say(value, font, ink, NSMakePoint(r.origin.x + 34, NSMidY(r) + font.capHeight / 2), 1);
+}
 - (void)drawKnob:(int)n context:(CGContextRef)g {
    const NSRect d = _dial[n];
    const CGPoint o = CGPointMake(NSMidX(d), NSMidY(d));
    const int v = _panel.knob[n];
+   const BOOL data = n >= XN_DATA_A && n <= XN_DATA_H;
+   const XKnobLock *lock = data ? &_locks[n - XN_DATA_A] : NULL;
+   const BOOL lit = lock && lock->pos >= 0 && lock->holding;
+   const BOOL active = lock && lock->pos >= 0 && !lock->holding;
+   if (data) [self drawKnobLabel:n lock:lock];
+   const unsigned page = data && _panel.g.has_main && _panel.g.main.page < 8 ? kPage[_panel.g.main.page] : ACCENT;
+   const double base = v / 127.0, shown = lit ? lock->pos / 127.0 : base;
+   CGContextSaveGState(g);
+   if (lock && lock->holding && !lit) CGContextSetAlpha(g, 0.45);
    arc(g, o, 20, 0, 1, 2, C(LINE, 1));
-   const BOOL data = n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.has_main;   /* in the colour of the page they edit, as the screen's tiles */
-   if (v >= 0) arc(g, o, 20, 0, v / 127.0, 2, C(data ? kPage[_panel.g.main.page < 8 ? _panel.g.main.page : 0] : ACCENT, data ? 0.9 : 0.8));
-   fillRound(NSMakeRect(o.x - 16, o.y - 16, 32, 32), 16, C(KNOB, 1));
-   strokeRound(NSMakeRect(o.x - 16, o.y - 16, 32, 32), 16, 1, C(CAP_EDGE, 1));
-   if (v < 0) return;
-   const double a = knobAngle(v / 127.0);
-   CGContextSetStrokeColorWithColor(g, C(VALUE, 1).CGColor);
-   CGContextSetLineWidth(g, 2);
-   CGContextSetLineCap(g, kCGLineCapRound);
-   CGContextBeginPath(g);
-   CGContextMoveToPoint(g, o.x + 5 * cos(a), o.y + 5 * sin(a));
-   CGContextAddLineToPoint(g, o.x + 14 * cos(a), o.y + 14 * sin(a));
-   CGContextStrokePath(g);
+   if (v >= 0) arc(g, o, 20, 0, shown, lit ? 2.8 : 2, lit ? C(AMBER, 1) : C(page, data ? 0.9 : 0.8));
+   if (active) {
+      const double to = lock->pos / 127.0;
+      if (base != to) arc(g, o, 24, fmin(base, to), fmax(base, to), 2, C(AMBER, 1));
+      knobDot(g, o, 24, to, 2.6, C(AMBER, 1));   /* a lock can equal the kit value */
+   }
+   const NSRect face = NSInsetRect(d, 6, 6);
+   fillRound(face, 16, C(lit ? 0x372c1e : KNOB, 1));
+   strokeRound(face, 16, 1, lit ? C(AMBER, 0.5) : C(CAP_EDGE, 1));
+   if (v >= 0) {
+      if (lit) knobDot(g, o, 9, base, 2, C(VALUE, 0.55));
+      const double a = knobAngle(shown);
+      CGContextSetStrokeColorWithColor(g, C(lit ? AMBER : VALUE, 1).CGColor);
+      CGContextSetLineWidth(g, lit ? 2.5 : 2);
+      CGContextSetLineCap(g, kCGLineCapRound);
+      CGContextBeginPath(g);
+      CGContextMoveToPoint(g, o.x + 5 * cos(a), o.y + 5 * sin(a));
+      CGContextAddLineToPoint(g, o.x + 14 * cos(a), o.y + 14 * sin(a));
+      CGContextStrokePath(g);
+   }
+   CGContextRestoreGState(g);
 }
 - (void)drawLed:(int)l context:(CGContextRef)g {
    const NSRect r = _led[l];
@@ -1641,6 +1697,8 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
    mx_ui_panel(_p, now, &_panel);
+   XKnobLock locks[8];
+   mx_ui_knob_locks(_p, &_panel, locks);
    [self checkHolds];
    if (_pin >= 0) {
       const int was = _pinOver;
@@ -1661,9 +1719,13 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       for (int t = 0; t < 6; ++t)
          if (memcmp(&_panel.route[t], &_prev.route[t], sizeof _panel.route[t])) [self setNeedsDisplayInRect:_route[t]];
       [self followLfos];
-      for (int n = 0; n <= XN_COUNT; ++n)
-         if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
+      for (int n = 0; n <= XN_COUNT; ++n) {
+         const int k = n - XN_DATA_A;
+         const BOOL changed = k >= 0 && k < 8 && (_panel.g.main.page != _prev.g.main.page || memcmp(&locks[k], &_locks[k], sizeof locks[k]));
+         if (changed || _panel.knob[n] != _prev.knob[n]) [self setNeedsDisplayInRect:[self knobArea:n]];
+      }
    }
+   memcpy(_locks, locks, sizeof locks);
    _prev = _panel;
    [self meters:now];
    [self turnDiscs];

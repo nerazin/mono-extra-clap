@@ -231,6 +231,7 @@ static void ms_trig_play(Extra *x, int i, bool down);
 static void ms_mode(Extra *x, bool on);
 static int ms_ch(const Extra *x, int m);
 static uint8_t *ms_byte(Extra *x, int m, int i);
+static void ms_value_text(int i, int v, char *out, size_t cap);
 
 /* A TRIG key as a key of the keyboard: sixteen semitones up from the TRIG OCTAVE's C, velocity 80, with FUNCTION 127,
  * on the track in focus (0x21c448). */
@@ -558,18 +559,73 @@ static void mx_value_text(const Plugin *s, int id, double v, char *out, uint32_t
    if (bipolar(s->machine, id)) snprintf(out, cap, "%+d", n - 64); else snprintf(out, cap, "%d", n);
    if (bipolar(s->machine, id) && n == 64) snprintf(out, cap, "0");
 }
+
+/* A held step takes precedence over playback for the whole row of knobs, as in Mono Super.
+ * The playhead alone can't tell us what is sounding: locks can last past their step or slide. */
+void mx_ui_knob_locks(const clap_plugin_t *p, const XPanel *panel, XKnobLock out[8]) {
+   const Extra *x = mx_of(p);
+   const Plugin *s = mx_tr(x, x->track);
+   const bool midi = x->page == MS_PAGE;
+   const bool holding = (midi ? x->held_step : mx_pin_step(x)) >= 0;
+   const bool window = mx_top(x) != W_NONE;
+   /* MIDI tracks keep a lock through STOP until the next trig. Hide it while stopped. */
+   const bool midi_idle = midi && atomic_load_explicit(&x->run_pub, memory_order_relaxed) != 1;
+   int page = -1;
+   memset(out, 0, 8 * sizeof *out);
+   for (int k = 0; k < 8; ++k) {
+      XKnobLock *d = &out[k];
+      d->pos = -1;
+      if (window) continue;
+      d->holding = holding;
+      if (holding) {   /* same snapshot, including the list names and the position of a short list */
+         const XGCell *c = &panel->g.cell[k];
+         if (c->locked) {
+            d->pos = (int8_t)lrint(c->value / 100.0);
+            snprintf(d->text, sizeof d->text, "%s", c->number);
+         }
+         continue;
+      }
+      if (midi_idle || panel->knob[XN_DATA_A + k] < 0) continue;
+      const int id = midi ? k : mx_param(x->page, k);
+      int v = atomic_load_explicit(midi ? &x->ms[x->track].active[k] : &s->ui.active[id], memory_order_relaxed);
+      if (v < 0) continue;
+      if (midi) {
+         d->pos = (int8_t)v;
+         ms_value_text(k, v, d->text, sizeof d->text);
+      } else {
+         v = (int)clamp(v, 0, hi_of(id));
+         d->pos = (int8_t)lrint(v * 127.0 / hi_of(id));
+         if (list_field(id) == L_PAGE) page = v;
+         if (list_field(id) == L_DEST && page >= 0)
+            snprintf(d->text, sizeof d->text, "%s", dest_name(s->machine, page, v));
+         else mx_value_text(s, id, v, d->text, sizeof d->text);
+      }
+   }
+}
 /* What a knob's value does, in real units, as Mono Track's editor writes it in brackets ("1.2 kHz", "1/16"), or the text
  * it reads as there when that is no number ("+7.02 st (3/2)"); empty if neither, or while precise values are hidden. */
 static bool mx_plain_number(const char *t) {
    for (; *t; ++t) if (!strchr("0123456789+-. ", *t)) return false;
    return true;
 }
-static void mx_precise_text(const Plugin *s, int id, double v, char *out, size_t cap) {
+/* A second knob can change the meaning of the first, e.g. MULT and SPD. Use both from the same step. */
+static double mx_edit_value(const Extra *x, int id) {
+   const int at = mx_pin_step(x);
+   const int lock = at >= 0 ? atomic_load_explicit(&gr_pat(x)->lock[at][id], memory_order_relaxed) : -1;
+   return lock >= 0 ? clamp(lock, 0, hi_of(id)) : value(mx_tr(x, x->track), id);
+}
+static void mx_precise_text(const Extra *x, int id, double v, char *out, size_t cap) {
    char unit[64], own[32];
    *out = 0;
    if (atomic_load_explicit(&precise_hidden, memory_order_relaxed)) return;   /* the editor's setting (mt_ui_hide_precise) */
+   const Plugin *s = mx_tr(x, x->track);
    const int by = beside(s->machine, id);
-   text_for(s, id, v, by < 0 ? 0 : value(s, by), unit, sizeof unit, false);
+   const double side = by < 0 ? 0 : mx_edit_value(x, by);
+   if (list_field(id) == L_DPTH) {
+      if (lrint(mx_edit_value(x, id - L_DPTH + L_PAGE)) != 0) return;
+      const int wave = (int)lrint(mx_edit_value(x, id - L_DPTH + L_WAVE));
+      unit_text(s, depth_kind(wave), id, v, side, unit, sizeof unit);
+   } else text_for(s, id, v, side, unit, sizeof unit, false);
    mx_value_text(s, id, v, own, sizeof own);
    if (!strcmp(unit, own) || mx_plain_number(unit)) return;
    const char *open = strstr(unit, " (");
@@ -607,21 +663,26 @@ static void mx_draw_cell(Extra *x, uint8_t *l, int k) {
    const double v = lock >= 0 ? lock : value(s, id);
    const int field = list_field(id);
    mx_value_text(s, id, v, text, sizeof text);
-   if (c) {
+   if (c) {   /* The editor also shows the step being entered. Keep the 1-bit LCD's held-trig rule. */
+      const int at = mx_pin_step(x);
+      const int edit = at >= 0 && x->held_step < 0 ? atomic_load_explicit(&gr_pat(x)->lock[at][id], memory_order_relaxed) : lock;
+      const double cv = edit >= 0 ? clamp(edit, 0, hi_of(id)) : v;
       c->kind = XGC_DIAL;
       c->shown = x->now < x->shown_until[k];
-      c->locked = lock >= 0;
+      c->locked = edit >= 0;
       c->bipolar = bipolar(s->machine, id);
-      c->value = (int16_t)lround(clamp(v * 127.0 / hi_of(id), 0, 127) * 100);
+      c->value = (int16_t)lround(clamp(cv * 127.0 / hi_of(id), 0, 127) * 100);
       snprintf(c->name, sizeof c->name, "%s", last ? last + 1 : name);
-      snprintf(c->number, sizeof c->number, "%s", text);
-      mx_precise_text(s, id, v, c->precise, sizeof c->precise);
+      if (field == L_DEST) snprintf(c->number, sizeof c->number, "%s", dest_name(s->machine, (int)lrint(mx_edit_value(x, id - 1)), (int)lrint(cv)));
+      else if (cv != v) mx_value_text(s, id, cv, c->number, sizeof c->number);
+      else snprintf(c->number, sizeof c->number, "%s", text);
+      mx_precise_text(x, id, cv, c->precise, sizeof c->precise);
       int entry = 0, n;
       if (field >= 0 && field != L_SPD && field != L_INTL && field != L_DPTH) {
          c->kind = XGC_LIST;
          c->picture = field == L_PAGE || field == L_DEST ? XG_SHEET : field == L_WAVE ? XG_WAVE : XG_BALL;
-         c->pic_arg = (uint8_t)(field == L_DEST ? 1 : field == L_PAGE ? 0 : field == L_WAVE ? (int)lrint(v) : xd_switch_at((int)lrint(v), lfo_size[field]));
-      } else if ((n = mx_syn_switch(s, id, v, &entry))) {
+         c->pic_arg = (uint8_t)(field == L_DEST ? 1 : field == L_PAGE ? 0 : field == L_WAVE ? (int)lrint(cv) : xd_switch_at((int)lrint(cv), lfo_size[field]));
+      } else if ((n = mx_syn_switch(s, id, cv, &entry))) {
          c->kind = XGC_LIST;
          c->picture = n > 7 ? XG_SHEET : XG_BALL;
          c->pic_arg = (uint8_t)(n > 7 ? 1 : xd_switch_at(entry, n) | (n == 2 ? XG_BALL_01 : 0) | (n == 3 ? XG_BALL_TICK : 0));

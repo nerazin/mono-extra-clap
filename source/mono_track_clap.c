@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.20.4"
+#define MT_VERSION "0.21.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -1493,12 +1493,15 @@ static void number_text(int m, int id, double v, char *out, uint32_t cap) {
    else snprintf(out, cap, stepped(id) ? "%.0f" : "%.1f", v);
 }
 /* What a knob's value is in: BASE's and WDTH's are to the note while the filter follows it; DPTH's and ADD's on PTCH alone. */
+static MuKind depth_kind(int wave) {
+   return wave < 6 ? MU_DPTH : wave == 10 ? MU_DPTH_RND : wave & 1 ? MU_DPTH_DOWN : MU_DPTH_UP;   /* EXP, IEXP, RMP and IRMP go one way */
+}
 static MuKind kind_of(const Plugin *s, int id) {
    const MuKind kind = mu_kind(s->machine, id);
    if (kind == MU_DPTH || kind == MU_ADD) {
       const int wave = kind == MU_DPTH ? (int)lrint(value(s, id - L_DPTH + L_WAVE)) : 0;
       if (lrint(value(s, kind == MU_DPTH ? id - L_DPTH + L_PAGE : id - 2)) != 0) return MU_NONE;
-      return wave < 6 ? kind : wave == 10 ? MU_DPTH_RND : wave & 1 ? MU_DPTH_DOWN : MU_DPTH_UP;   /* EXP, IEXP, RMP and IRMP go one way */
+      return kind == MU_ADD ? kind : depth_kind(wave);
    }
    return kind == MU_BASE && value(s, P_HPKEY) >= 0.5 ? MU_BASE_KEY : kind == MU_WDTH && value(s, P_LPKEY) >= 0.5 ? MU_WDTH_KEY : kind;
 }
@@ -1510,8 +1513,7 @@ static void real_text(const Plugin *s, MuKind kind, double x, char *out, uint32_
    else note_text(s, x, false, out, cap);
 }
 /* A knob, and what it does at the value that reads so. */
-static void unit_text(const Plugin *s, int id, double v, double by, char *out, uint32_t cap) {
-   const MuKind kind = kind_of(s, id);
+static void unit_text(const Plugin *s, MuKind kind, int id, double v, double by, char *out, uint32_t cap) {
    double x = stepped(id) ? lrint(clamp(v, 0, 127)) : lrint(clamp(v, 0, 127) * 10) / 10.0;
    const int32_t side = kind == MU_INTL ? tick_of(atomic_load_explicit(&s->ui.bpm, memory_order_relaxed)) : knob_word(by);   /* INTL's is the tempo */
    const int step = mu_step(kind, knob_word(v), side), reads = mu_step(kind, knob_word(x), side);
@@ -1525,7 +1527,8 @@ static void unit_text(const Plugin *s, int id, double v, double by, char *out, u
 /* hide: the unit's own text alone (Mono Extra's LCD asks so whatever the setting). */
 static void text_for(const Plugin *s, int id, double v, double by, char *out, uint32_t cap, bool hide) {
    const int m = s->machine;
-   if (!hide && kind_of(s, id)) unit_text(s, id, v, by, out, cap);
+   const MuKind kind = hide ? MU_NONE : kind_of(s, id);
+   if (kind) unit_text(s, kind, id, v, by, out, cap);
    else if (list_field(id) >= 0) {
       const int k = (int)lrint(clamp(v, 0, hi_of(id)));
       switch (list_field(id)) {

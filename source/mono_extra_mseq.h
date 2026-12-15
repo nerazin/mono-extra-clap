@@ -150,6 +150,8 @@ static void ms_step(Extra *x, Super *u, int m, int k, int step) {
    for (int i = 0; i < MS_PARAMS; ++i) {
       const int l = atomic_load_explicit(&q->lock[step][i], memory_order_relaxed);
       if (l >= 0) { t->state[i] = (int8_t)l; locked = true; }
+      if (l >= 0 || (bits & (MT_TRIG_AMP | MT_TRIG_OFF | MT_TRIG_NONE)))
+         atomic_store_explicit(&t->active[i], (int8_t)l, memory_order_relaxed);
    }
    if (!(bits & (MT_TRIG_AMP | MT_TRIG_OFF | MT_TRIG_NONE)) && !locked) return;
    bool moved[MS_PARAMS] = {false};   /* a lock came into force, or one that was is over (0x233eae, and the clock routine's part) */
@@ -254,6 +256,7 @@ static void mx_ms_clock(void *super, const Plugin *s, int64_t c, int step) {
          if (v < 0) continue;
          t->cur[i] = (uint8_t)(v & 127);
          t->state[i] = -2;
+         atomic_store_explicit(&t->active[i], (int8_t)t->cur[i], memory_order_relaxed);
          ms_param(x, u, m, i);
       }
       int at = x->mo_n;
