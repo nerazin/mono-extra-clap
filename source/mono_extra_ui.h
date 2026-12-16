@@ -529,6 +529,46 @@ void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back) {
       }
    if (back) { x->page = 4 + l; mx_knobs_fresh(x); }
 }
+/* Use the very same step as a turn or a pin drop. Outside an edit the audio
+ * thread supplies the destination, including an LFO moving another's DEST. */
+bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3]) {
+   Extra *x = mx_of(p);
+   if (mx_top(x)) return false;
+   const Plugin *s = mx_tr(x, x->track);
+   const int at = mx_pin_step(x);
+   const MtPattern *q = at >= 0 ? gr_pat(x) : NULL;
+   for (int l = 0; l < 3; ++l) {
+      const int id = P_LFO + 8 * l;
+      const bool preview = x->pin == l && x->track == x->pin_track && x->pin_page >= 0;
+      int edit[3] = {-1, -1, -1};
+      if (q) for (int i = 0; i < 3; ++i)
+         edit[i] = atomic_load_explicit(&q->lock[at][id + (i == 2 ? L_DPTH : i)], memory_order_relaxed);
+      if (preview) { edit[0] = x->pin_page; edit[1] = x->pin_dest; }
+      out[l] = mt_ui_lfo_route(&s->plugin, l, q || preview ? edit : NULL);
+      /* ms_lfo_tick addresses the kit's MIDI parameter directly, outside POLY. */
+      if (out[l].page == 8) {
+         out[l].available = !mx_own(x, SU_POLY) && (q || ((int)lrint(value(s, id)) == 8 &&
+                             (int)lrint(value(s, id + L_DEST)) == out[l].dest));
+      }
+   }
+   return true;
+}
+void mx_ui_route_jump(const clap_plugin_t *p, int l, int page) {
+   Extra *x = mx_of(p);
+   if (mx_top(x) || x->pin >= 0 || l < 0 || l > 2 || page < 0 || page > 8) return;
+   /* Changing sequencer would release a held trig. Stay on the source in
+    * that case, as for PTCH, whose range is on the LFO page itself. */
+   const bool cross = page == 8 ? !x->midi : page >= 1 && page <= 4 && x->midi;
+   if (mx_pin_step(x) >= 0) x->drop = 0;
+   if (cross && (mx_pin_step(x) >= 0 || x->rec & XR_STEP)) page = 0;
+   else if (cross) {
+      const int t = x->track;
+      ms_mode(x, page == 8);
+      if (x->midi) x->track = t; else mx_focus(x, t);
+   }
+   x->page = page ? page - 1 : 4 + l;
+   mx_knobs_fresh(x);
+}
 void mx_ui_touch(const clap_plugin_t *p, bool held) {
    Extra *x = mx_of(p);
    x->touching = held;

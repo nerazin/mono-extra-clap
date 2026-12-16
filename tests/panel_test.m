@@ -246,7 +246,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_21_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_22_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1473,8 +1473,12 @@ int main(int argc, char **argv) {
    for (int b = 0; b < XB_COUNT; ++b) {
       const NSRect r = capOf(b);
       if (b > XB_PAGE_SYN + 3) { X->button(P, b, true); X->button(P, b, false); pump(); }   /* an LFO's key draws its graph brighter while its page is shown (0.19.0): shown before and after */
-      const uint64_t up = hashRect(r);
       const NSPoint c = mid(capOf(b));
+      /* Compare with the pointer in the same place before and after the press.
+       * Merely hovering over an LFO key now lights its outline. */
+      [V mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:at(c.x, c.y) modifierFlags:0 timestamp:0 windowNumber:W.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
+      pump();
+      const uint64_t up = hashRect(r);
       mouse(NSEventTypeLeftMouseDown, c.x, c.y);
       pump();
       const uint64_t down = hashRect(r);
@@ -1919,6 +1923,91 @@ int main(int argc, char **argv) {
       CHECK(pos(0) < 0 && pos(2) < 0 && pos(4) == 127, "the next MIDI note returns LEN and PB to the kit");
       press(XB_STOP); play(4096); readPanel();
       CHECK(pos(4) < 0, "STOP clears the MIDI lock display");
+      P->deactivate(P);
+   }
+
+   {   /* 0.22.0: the three routes below the LCD, including a shared target. */
+      static XPanel pn;
+      const MtLfoRoute *r = (const MtLfoRoute *)((const char *)(__bridge void *)V + ivar_getOffset(class_getInstanceVariable(V.class, "_routes")));
+      void (^press)(int) = ^(int b) { X->button(P, b, true); X->button(P, b, false); };
+      void (^readPanel)(void) = ^{ pump(); X->panel(P, 0, &pn); };
+      unsigned (^hover)(CGFloat, CGFloat) = ^unsigned(CGFloat x, CGFloat y) {
+         [V mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:at(x, y) modifierFlags:0 timestamp:0 windowNumber:W.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
+         pump();
+         return [[V valueForKey:@"_routeHot"] unsignedIntValue];
+      };
+      const clap_plugin_params_t *pp = P->get_extension(P, CLAP_EXT_PARAMS);
+      void (^set)(int, int) = ^(int id, int value) {
+         const clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, id, NULL, -1, -1, -1, -1, value};
+         const clap_input_events_t in = {NULL, one_size, one_get};
+         const clap_output_events_t out = {NULL, ev_push};
+         one = &e.header;
+         pp->flush(P, &in, &out);
+         one = NULL;
+      };
+      X->empty_reset(P);
+      press(XB_TRACK1); press(XB_PAGE_SYN + 2); readPanel();
+      const NSPoint A = mid([kv(@"tileRects")[0] rectValue]);
+      const NSRect badges = NSMakeRect(A.x - 19, A.y + 16, 38, 12);
+      const NSRect knobs = NSMakeRect(610, 55, 242, 188);
+      const uint64_t empty = hashRect(badges), kit = hashRect(knobs);
+      CHECK(!strcmp(r[0].name, "PTCH 2OCT") && !r[0].depth, "initial LFO1 %s", r[0].name);
+      for (int l = 0; l < 3; ++l) { set(32 + 8 * l, 3); set(33 + 8 * l, 0); set(39 + 8 * l, 36 + l); }
+      readPanel();
+      CHECK(mt_lfo_sources(r, 3, 0) == 7 && !strcmp(r[1].name, "FILT BASE") && r[2].depth == 38, "three routes to BASE");
+      CHECK(hashRect(knobs) == kit, "markers changed the DATA ENTRY knobs");
+      NSBitmapImageRep *rep = render(all);
+      for (int i = -1; i <= 1; ++i) {
+         int rgb[3];
+         rgbAt(rep, A.x + 12.5 * i - 3.5, A.y + 22, rgb);
+         CHECK(rgb[0] > 210 && rgb[1] < 180 && rgb[2] > 150, "source badge %d: %d %d %d", i + 2, rgb[0], rgb[1], rgb[2]);
+      }
+      CHECK(hover(A.x, A.y) == 7 && hover(638, 84) == 7 && hover(925, 176) == 2, "hover from LCD, knob or LFO key");
+      set(39, 0); set(40, 8); set(41, 5); set(48, 5); set(49, 5); readPanel();
+      CHECK(!r[0].depth && !strcmp(r[1].name, "MIDI CC 2") && !strcmp(r[2].name, "LFO1 SPD") && hashRect(badges) == empty,
+            "zero depth and other pages have no badges");
+      press(XB_PAGE_SYN); readPanel();
+      const NSRect filterKey = NSMakeRect(882, 76, 98, 22);
+      const uint64_t unlit = hashRect(filterKey);
+      CHECK(hover(175, 275) == 1 && hashRect(filterKey) != unlit, "off-page destination lights its page key");
+      const int before = begins;
+      click(175, 275); readPanel();
+      CHECK(pn.g.main.page == 2 && begins == before, "zero-depth jump to FILT should only navigate");
+      click(455, 275); readPanel();
+      CHECK(pn.g.main.page == 4 && mt_lfo_sources(r, 5, 5) == 4, "jump to LFO1 SPD");
+      click(320, 275); readPanel();
+      CHECK(pn.g.main.midi && pn.g.main.page == 7 && mt_lfo_sources(r, 8, 5) == 2, "jump to MIDI CC 2");
+      click(175, 275); readPanel();
+      CHECK(!pn.g.main.midi && pn.g.main.page == 2 && pn.g.main.track == 0, "back to the same track");
+      set(48, 0); set(49, 4); readPanel();
+      click(455, 275); readPanel();
+      CHECK(pn.g.main.page == 6 && !strcmp(r[2].name, "PTCH 2OCT"), "pitch opens its own range");
+      press(XB_TRACK1 + 1); readPanel();
+      CHECK(!mt_lfo_sources(r, 8, 5) && !r[1].depth, "the route followed to another track");
+      press(XB_TRACK1); readPanel();
+      CHECK(mt_lfo_sources(r, 8, 5) == 2, "the route did not return");
+      press(XB_KIT); readPanel();
+      CHECK(![[V valueForKey:@"_showRoutes"] boolValue], "a menu has active routes");
+      press(XB_NO); press(XB_PAGE_SYN + 1); readPanel();
+      if (!pn.g.main.rec) press(XB_REC);
+      X->button(P, XB_TRIG1, true);
+      CHECK(X->pin_take(P, 0) && X->pin_over(P, 5), "pin over AMP VOL");
+      readPanel();
+      CHECK(!strcmp(r[0].name, "AMP VOL"), "pin preview on a held step");
+      X->pin_end(P, true, true);
+      X->turn(P, XN_DATA_H, 52); readPanel();
+      CHECK(!strcmp(r[0].name, "AMP VOL") && r[0].depth == 52, "locked route %s %d", r[0].name, r[0].depth);
+      click(175, 275); readPanel();
+      CHECK(pn.g.main.page == 1 && X->held(P, XB_TRIG1), "jump during a held lock");
+      X->button(P, XB_TRIG1, false); readPanel();
+      CHECK(!strcmp(r[0].name, "FILT BASE") && !r[0].depth, "kit route restored");
+      CHECK(P->activate(P, 44100, 1, 4096), "start for route playback");
+      press(XB_PLAY); play(8500); readPanel();
+      CHECK(!strcmp(r[0].name, "AMP VOL") && r[0].depth == 52, "playing locked route %s %d", r[0].name, r[0].depth);
+      X->button(P, XB_TRIG1 + 6, true); readPanel();
+      CHECK(!strcmp(r[0].name, "FILT BASE") && !r[0].depth, "a held step takes precedence over playback");
+      X->button(P, XB_TRIG1 + 6, false); press(XB_STOP); play(4096); readPanel();
+      CHECK(!r[0].depth, "STOP clears playing route");
       P->deactivate(P);
    }
 

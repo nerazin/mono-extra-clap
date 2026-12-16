@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_21_1
+#define PanelView MonoExtraPanelView_0_22_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -156,6 +156,10 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    BOOL _pinLoose;          /* taken by a right-click: no button is down, and a press where it can point drops it */
    NSPoint _pinAt;
    NSTrackingArea *_moves;
+   MtLfoRoute _routes[3];
+   NSPoint _routePoint;
+   unsigned _routeHot;
+   BOOL _showRoutes;
    double _lastY, _acc, _scrollAcc;
    BOOL _dragTurned;        /* the knob pressed has turned: its release is no click */
    BOOL _scrollHeld;
@@ -349,6 +353,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    mt_gui_read_settings();   /* and whether precise values are hidden */
    [self layout];
    mx_ui_panel(_p, CACurrentMediaTime(), &_panel);
+   [self followRoutes];
    return self;
 }
 - (BOOL)isFlipped { return YES; }
@@ -391,6 +396,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int b = 0; b < XB_COUNT; ++b) if ([self wants:[self areaOf:b]]) [self drawCap:b];
    for (int t = 0; t < 6; ++t) if ([self wants:_meter[t]]) [self drawMeter:t context:g];
    for (int t = 0; t < 6; ++t) if ([self wants:_route[t]]) [self drawRoute:t];
+   if (_showRoutes) [self drawLfoRoutes];
    if (_pin >= 0) [self drawPin:g];
    if ([self focused]) strokeRound(self.bounds, 0, 1, C(ACCENT, 0.55));
 }
@@ -1113,6 +1119,70 @@ static void sayFit(NSString *t, CGFloat size, NSFontWeight weight, NSColor *c, d
 /* The main screen's grid, in LCD pixels: a margin round it all, the left column, a gutter, four columns of tiles in two
  * rows. Everything on the left lines up with the tiles' rows. */
 static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (128 - 1.2 - 47.4 - 3 * 0.8) / 4, kTileH = (64 - 2 * 1.2 - 0.8) / 2;
+/* Keep the destinations in the gap between the bezel and the panel divider. */
+static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22); }
+- (unsigned)routeUnderMouse {
+   if (_pin >= 0) return 1u << _pin;
+   for (int l = 0; l < 3; ++l)
+      if (NSPointInRect(_routePoint, routeRect(l)) || NSPointInRect(_routePoint, [self pinRect:l]) ||
+          NSPointInRect(_routePoint, _cap[XB_PAGE_SYN + 4 + l])) return 1u << l;
+   if (_panel.g.has_main) for (int k = 0; k < 8; ++k)
+      if (NSPointInRect(_routePoint, [self tileRect:k]) || NSPointInRect(_routePoint, _dial[XN_DATA_A + k]))
+         return mt_lfo_sources(_routes, _panel.g.main.page + 1, k);
+   return 0;
+}
+- (void)followRoutes {
+   MtLfoRoute routes[3] = {0};
+   const BOOL show = mx_ui_lfo_routes(_p, routes);
+   if (show != _showRoutes) [self.window invalidateCursorRectsForView:self];
+   const BOOL changed = show != _showRoutes || memcmp(routes, _routes, sizeof routes);
+   _showRoutes = show;
+   if (changed) memcpy(_routes, routes, sizeof routes);
+   const unsigned hot = show ? [self routeUnderMouse] : 0;
+   if (changed || hot != _routeHot) {
+      _routeHot = hot;
+      [self setNeedsDisplayInRect:NSUnionRect(routeRect(0), routeRect(2))];
+      [self setNeedsDisplayInRect:_bezel];
+      [self setNeedsDisplayInRect:NSMakeRect(861, 30, 120, 202)];
+   }
+}
+- (void)drawLfoRoutes {
+   for (int l = 0; l < 3; ++l) {
+      const MtLfoRoute *r = &_routes[l];
+      const BOOL hot = (_routeHot >> l) & 1, dim = !r->depth || !r->available;
+      const NSRect box = routeRect(l);
+      if (hot) {
+         strokeRound(NSInsetRect(_cap[XB_PAGE_SYN + 4 + l], -1, -1), 5, 1, C(kPage[4], 1));
+         if (r->available && r->page >= 1 && r->page <= 7 && r->page != 5 + l)
+            strokeRound(NSInsetRect(_cap[XB_PAGE_SYN + r->page - 1], -1, -1), 5, 1, C(kPage[4], 1));
+      }
+      if (![self wants:box]) continue;
+      fillRound(box, 4, C(hot ? 0x3e2e3c : 0x24262f, 1));
+      if (hot) strokeRound(NSInsetRect(box, 0.5, 0.5), 4, 1, C(kPage[4], 1));
+      NSColor *accent = C(dim && !hot ? MUTED : kPage[4], 1);
+      const CGFloat x = NSMinX(box), y = NSMidY(box) - 6.5;
+      drawText((char[]){'1' + l, 0}, NSMakeRect(x + 6, y, 9, 14), 10.5, NSFontWeightBold, accent, NSTextAlignmentLeft);
+      drawText("›", NSMakeRect(x + 16, y, 8, 14), 11, NSFontWeightSemibold, C(MUTED, 1), NSTextAlignmentLeft);
+      drawText(r->name, NSMakeRect(x + 26, y, 68, 14), 10, NSFontWeightSemibold, C(dim && !hot ? MUTED : VALUE, 1), NSTextAlignmentLeft);
+      char depth[8] = "–";
+      if (r->available) snprintf(depth, sizeof depth, "D %d", r->depth);
+      drawText(depth, NSMakeRect(x + 94, y + 0.5, 30, 14), 9.5, NSFontWeightSemibold, accent, NSTextAlignmentRight);
+   }
+}
+- (void)paintSources:(int)k tile:(NSRect)tile {
+   const XGMain *m = &_panel.g.main;
+   const unsigned mask = mt_lfo_sources(_routes, m->page + 1, k);
+   const BOOL hot = mt_lfo_highlight(_routes, _routeHot, m->page + 1, k);
+   if (hot) strokeRound(tile, 5, 1.5, C(kPage[4], 1));
+   const CGFloat d = m->song ? 8.5 : 10.5, y = NSMidY(tile) + (m->song ? 1 : 22);
+   CGFloat cx = NSMidX(tile) - 0.5 * (d + 2) * (__builtin_popcount(mask) - 1);
+   for (int l = 0; l < 3; ++l) if (mask >> l & 1) {
+      fillRound(NSMakeRect(cx - d / 2, y - d / 2, d, d), d / 2, C((_routeHot >> l & 1) ? VALUE : kPage[4], 1));
+      NSFont *font = mono(m->song ? 7 : 9, NSFontWeightBold);
+      say([NSString stringWithFormat:@"%d", l + 1], font, C(DARK, 1), NSMakePoint(cx, y + font.capHeight / 2), 1);
+      cx += d + 2;
+   }
+}
 - (void)paintMain:(CGContextRef)g {
    const XGMain *m = &_panel.g.main;
    if (!_panel.g.has_main) return;
@@ -1218,6 +1288,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       fillRound(tile, 5, C(c->kind == XGC_NONE ? TILE_OFF : held ? 0x2a2112 : TILE, 1));
       if (c->shown && !c->locked) strokeRound(tile, 5, 1, C(pc, 0.55));
       if (c->kind == XGC_NONE) continue;
+      if (_showRoutes) [self paintSources:k tile:tile];
       NSColor *hue = C(c->locked ? AMBER : pc, 1);
       if (c->locked) {
          const NSRect label = px(x0 + 1.6, y0 + nameY - 2.35, kTileW - 3.2, 4.7);
@@ -1227,7 +1298,7 @@ static const double kM = 1.2, kGap = 0.8, kLeftW = 45, kGridX = 47.4, kTileW = (
       sayFit(str(c->name), S * 2.9, NSFontWeightBold, held ? C(ON, 1) : playing || c->shown ? hue : soft,
              cx, y0 + nameY, kTileW - (c->locked ? 4.8 : 1.5));
       if (m->song) {   /* SONG MODE: the values as numbers, or in real units */
-         sayFit(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, c->locked ? hue : C(VALUE, 1), cx, y0 + th - 4.3, kTileW - 1.5);
+         sayFit(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, c->locked ? hue : C(VALUE, 1), cx, y0 + th - 3.7, kTileW - 1.5);
          continue;
       }
       const double lineY = y0 + th - 4.0, midY = (y0 + nameY + 1.0 + lineY - 1.0) / 2;   /* the value's line; the picture between it and the name */
@@ -1666,6 +1737,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       if (mx_ui_pin(_p) != _pin) [self letGoPin];   /* a state was loaded under it */
       else { [self aimPin]; if (_pinOver != was) self.needsDisplay = YES; }
    }
+   [self followRoutes];
    if (!_havePrev) {
       _havePrev = YES;
       self.needsDisplay = YES;
@@ -1839,8 +1911,16 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       if (_pinOver != XPIN_NONE) [self endPin:YES back:(e.modifierFlags & NSEventModifierFlagOption) != 0];
       return;
    }
-   for (int l = 0; l < 3; ++l)
+   _routePoint = p;
+   for (int l = 0; l < 3; ++l) {
       if (NSPointInRect(p, [self pinRect:l])) { if (ctrl) [self rightPin:p]; else [self startPin:l at:p loose:NO]; return; }
+      if (_showRoutes && NSPointInRect(p, routeRect(l))) {
+         [self scrollRests];
+         mx_ui_route_jump(_p, l, _routes[l].available ? _routes[l].page : 0);
+         [self tickAt:_tickNow];
+         return;
+      }
+   }
    if (NSPointInRect(p, _about)) { [self openMenu]; return; }   /* the editor may be gone */
    for (int t = 0; t < 6; ++t)
       if (NSPointInRect(p, _meter[t])) { _mClip[t][0] = _mClip[t][1] = NO; [self setNeedsDisplayInRect:_meter[t]]; return; }   /* its clip lamps go out */
@@ -1875,6 +1955,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    mx_ui_turn(_p, _dragKnob, clicks * (e.modifierFlags & NSEventModifierFlagControl ? kPressed : 1));
 }
 - (void)mouseUp:(NSEvent *)e {
+   _routePoint = [self pointOf:e];
    if (_pin >= 0) {   /* let go where it points, it stays; anywhere else it goes back. Option: the LFO's page after (the user's) */
       if (_pinLoose) return;
       [self movePin:[self pointOf:e]];
@@ -1940,6 +2021,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
 - (void)resetCursorRects {
    if (_pin >= 0) [self addCursorRect:self.bounds cursor:NSCursor.closedHandCursor];
    else for (int l = 0; l < 3; ++l) [self addCursorRect:[self pinRect:l] cursor:NSCursor.openHandCursor];
+   if (_showRoutes && _pin < 0) for (int l = 0; l < 3; ++l) [self addCursorRect:routeRect(l) cursor:NSCursor.pointingHandCursor];
 }
 /* What those rects say where the pointer is, at once: AppKit leaves the pointer alone while a button is down. */
 - (void)pinCursor {
@@ -2000,7 +2082,10 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    [self takeKeys];
    [self rightPin:p];
 }
-- (void)mouseMoved:(NSEvent *)e { if (_pin >= 0 && _pinLoose) [self movePin:[self pointOf:e]]; }
+- (void)mouseMoved:(NSEvent *)e {
+   _routePoint = [self pointOf:e];
+   if (_pin >= 0 && _pinLoose) [self movePin:_routePoint];
+}
 /* Its line from the LED to the pointer, a frame on what it points at, and PTCH, which no knob stands for. */
 - (void)drawPin:(CGContextRef)g {
    const unsigned hue = kPage[4 + _pin];
@@ -2031,12 +2116,12 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    _over = [[NSTrackingArea alloc] initWithRect:_about options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways owner:self userInfo:nil];
    [self addTrackingArea:_over];
    if (_moves) [self removeTrackingArea:_moves];   /* a loose pin follows the pointer */
-   _moves = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil];
+   _moves = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil];
    [self addTrackingArea:_moves];
 }
 - (void)setHot:(BOOL)hot { if (hot != _hot) { _hot = hot; [self setNeedsDisplayInRect:_about]; } }
-- (void)mouseEntered:(NSEvent *)e { (void)e; [self setHot:YES]; }
-- (void)mouseExited:(NSEvent *)e { (void)e; [self setHot:NO]; }
+- (void)mouseEntered:(NSEvent *)e { if (e.trackingArea == _moves) _routePoint = [self pointOf:e]; else [self setHot:YES]; }
+- (void)mouseExited:(NSEvent *)e { if (e.trackingArea == _moves) _routePoint = NSZeroPoint; else [self setHot:NO]; }
 /* The version; the sizes, which resize this window, and the present one made the default; the unit's memory: a file of
  * its SysEx dumps read into it, and the kit memory by number. */
 - (NSMenu *)sizeMenu {

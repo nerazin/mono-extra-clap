@@ -1,6 +1,6 @@
 # Mono Extra
 
-![Mono Extra playing step 4, with four active locks on the SYN display, six track meters and three LFO graphs](docs/screenshot.png)
+![Mono Extra playing step 4 with four active locks and LFO3 on SUBX, three LFO destinations below the display and six track meters](docs/screenshot.png)
 
 The Elektron Monomachine SFX-60 as one CLAP instrument for Bitwig (macOS,
 universal binary): six synth tracks, six MIDI tracks, its sequencer, songs,
@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.21.2. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.22.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -141,6 +141,8 @@ keep their original appearance and point to the kit values.
 0.21.2 aligns the incoming audio with the control clock and updates the
 delay reported to the host. In POLY at startup, each voice now waits
 for its first note before starting its machine.
+0.22.0 adds three clickable LFO destinations below the display and
+numbered markers on the corresponding LCD tiles.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -279,6 +281,27 @@ of the track that sounds).
 * With DPTH at 0 the graph is faint, as the LFO moves nothing; the graph of
   the page shown is a little brighter.
 * RND shows its eight steps as last played.
+
+**LFO destinations.** The strip below the main display shows all three
+assignments on the current track. For example, `3 › SYN SUBX  D 38`
+means LFO3 controls SUBX at depth 38. Click the readout to go to that
+page. Hover over a readout or an LFO key to light the destination page
+key and outline the tile when it is visible. Hover over a tile or its
+DATA ENTRY knob to see every LFO driving that control.
+
+* The numbers on the LCD identify the sources. A zero depth dims the
+  readout and removes its number from the tile. The physical knobs keep
+  pointing to the kit. Amber still shows parameter locks.
+* `PTCH` shows the pitch range. Clicking it opens that LFO's page.
+  An unavailable destination, such as a hidden synth slot or MIDI in
+  POLY, shows a dash for depth and also takes you to the source.
+* A jump to or from MIDI SEQ keeps the same track number. When that jump
+  would release a held step or interrupt STEP RECORDING, the shortcut
+  opens the source LFO in the current mode.
+* The strip follows playing locks and modulation of PAGE, DEST or DPTH.
+  Hold a trig in GRID or enter a step in STEP RECORDING to inspect its
+  assignment instead. Unlocked fields come from the kit. The strip also
+  previews a pin drag and hides while a menu is open.
 
 **The pin** (the plug-in's own, since 0.20.0; Mono Track and Mono Super have
 it): the LED beside each LFO key, ringed, is where that LFO can be taken and
@@ -962,8 +985,12 @@ if it is installed. The editor tests need the window server.
   change between held and playing locks, synth and MIDI slides, and the
   LFO readouts when PAGE and MULT are locked. It compares both rows of
   DATA ENTRY knobs pixel by pixel to check that locks leave them unchanged.
-  These are AppKit tests.
-  The new display has not been tested in Bitwig.
+  In 0.22.0 it checks the routing strip, hover, shared targets, zero depth,
+  pitch and MIDI jumps, track changes, pin previews and the priority of
+  held steps over playing locks. These offscreen AppKit tests have not
+  been repeated in Bitwig. The firmware audio comparison matched for
+  240,000 blocks with fixed machines and 12,000 blocks with 183 changes
+  to GND GND.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

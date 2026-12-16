@@ -6,6 +6,10 @@
 #include <clap/clap.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include "mono_lfo_route.h"
+
+/* edit: PAGE, DEST and DPTH of the step being edited, -1 for each kit value. NULL follows playback. */
+MtLfoRoute mt_ui_lfo_route(const clap_plugin_t *p, int l, const int edit[3]);
 
 enum {
    P_SYN = 0, P_AMP = 8, P_FILT = 16, P_EFX = 24, P_DTIM = 27, P_LFO = 32, P_LEVEL = 56,
@@ -43,6 +47,7 @@ typedef struct {
    _Atomic uint32_t keys_count;               /* held before it << 8, so a key played while another is down is a chord's */
    /* each LFO as it runs, on the track (POLY: the newest voice) */
    _Atomic int32_t lfo_pos[3];                /* place in the cycle, 0..0x800000 */
+   _Atomic uint32_t lfo_route[3];             /* provenance and destination together, see control_frame */
    _Atomic int32_t lfo_inc[3];                /* the step it moves by, 384 samples apart */
    _Atomic int8_t lfo_wave[3], lfo_depth[3];  /* the wave played (0-10) and DPTH, LFO modulation included */
    _Atomic int8_t lfo_rnd[3][8];              /* RND's eight steps, as last played, in 2^-7 of full scale */
