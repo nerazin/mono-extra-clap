@@ -20,6 +20,8 @@ typedef struct {
    int32_t rnd_a, rnd_b, acc, delta, start;
    int seg, page, dest;     /* RND's last segment; the target, as of the last evaluation */
    int32_t hold_pos;        /* not the OS's, for the editor: pos when hold was taken, -1 before the first trig */
+   int target;              /* editor only: page * 8 + destination actually applied, zero for pitch, MIDI or gated off */
+   int32_t before, after;   /* values immediately around this addition, including the firmware's clipping */
 } MtLfo;
 
 /* One KIT ASSIGN row of the KEY VEL or KEY TRK tab: its target and what it adds. */
@@ -141,6 +143,7 @@ static void mt_lfo_step(MtHost *h, int32_t elapsed, int32_t tick) {
 static void mt_lfo_apply(MtHost *h, int trig) {
    for (int l = 0; l < 3; ++l) {
       MtLfo *s = &h->lfo[l];
+      s->target = 0;
       if (!s->gate) continue;
       if (trig) {
          const int mode = mt_list(h->shadow[l][L_TRIG], 5);
@@ -148,16 +151,21 @@ static void mt_lfo_apply(MtHost *h, int trig) {
          else s->acc = s->start;
       }
       const int32_t v = s->acc;
-      if (!v) continue;
       int32_t *p;
       if (s->page == 0) p = &h->block[W_PMOD];
       else if (s->page == 1) p = &h->block[W_SYN + s->dest];
       else if (s->page <= 4) p = &h->block[(s->page - 2) * 8 + s->dest];
       else if (s->page <= 7) p = &h->shadow[s->page - 5][s->dest];
       else continue;       /* MIDI: nothing on an audio track */
+      if (s->page) {
+         s->target = s->page * 8 + s->dest;
+         s->before = s->after = *p;
+      }
+      if (!v) continue;
       *p = mt_i32((int64_t)*p + v);
       if (v > 0) { if (*p > 0x7effff) *p = 0x7effff; }
       else if (*p < 0) *p = 0;
+      if (s->target) s->after = *p;
    }
 }
 

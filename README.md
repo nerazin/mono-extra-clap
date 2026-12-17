@@ -1,6 +1,6 @@
 # Mono Extra
 
-![Mono Extra playing step 4 with four active locks and LFO3 on SUBX, three LFO destinations below the display and six track meters](docs/screenshot.png)
+![Mono Extra playing step 4 with a lock, host modulation and LFO3 together on SUBX](docs/screenshot.png)
 
 The Elektron Monomachine SFX-60 as one CLAP instrument for Bitwig (macOS,
 universal binary): six synth tracks, six MIDI tracks, its sequencer, songs,
@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.22.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.23.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -143,6 +143,8 @@ delay reported to the host. In POLY at startup, each voice now waits
 for its first note before starting its machine.
 0.22.0 adds three clickable LFO destinations below the display and
 numbered markers on the corresponding LCD tiles.
+0.23.0 shows live LFO movement and host modulation around the LCD dials,
+alongside parameter locks.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -197,7 +199,7 @@ synth step while you enter it in STEP RECORDING.
 
 During playback, an amber outline marks each active parameter and the
 value appears in amber. The inner arc shows the kit setting. The amber
-outer arc ends at the lock, with a dot even when the two values coincide.
+arc ends at the lock, with a dot even when the two values coincide.
 The display follows slides and keeps showing a lock across empty steps
 for as long as it applies. Holding a trig temporarily shows that step
 instead. This also works on the MIDI page.
@@ -302,6 +304,24 @@ DATA ENTRY knob to see every LFO driving that control.
   Hold a trig in GRID or enter a step in STEP RECORDING to inspect its
   assignment instead. Unlocked fields come from the kit. The strip also
   previews a pin drag and hides while a menu is open.
+
+**Read the LCD dial from the inside out.** During playback the inner arc
+shows the kit value, amber ends at the lock and violet shows what the host
+adds. The pink arc starts where the LFOs take over. Its moving dot shows
+the result of all the LFOs on that control. Each addition can hit a limit.
+When the LFOs cancel, the dot returns to the start of the arc. The value in
+the middle stays on the kit or the lock so you can still read it.
+
+For example, set FILT BASE to 24, lock a trig to 58 and add 24 with a
+Bitwig modulator. While the step plays, amber ends at 58 and violet at 82.
+Route all three LFOs to BASE to see one pink arc starting at 82, with the
+numbers 1, 2 and 3 below it. The DATA ENTRY knob stays at 24.
+
+In POLY the display follows the newest voice. The live arc hides when
+you hold a different lock on that control. SONG's compact display keeps
+the source numbers only. The MIDI page follows the instrument's MIDI
+sender for pitch bend, program change and CC. When several LFOs address
+one MIDI slot, the last source sets its offset.
 
 **The pin** (the plug-in's own, since 0.20.0; Mono Track and Mono Super have
 it): the LED beside each LFO key, ringed, is where that LFO can be taken and
@@ -991,6 +1011,13 @@ if it is installed. The editor tests need the window server.
   been repeated in Bitwig. The firmware audio comparison matched for
   240,000 blocks with fixed machines and 12,000 blocks with 183 changes
   to GND GND.
+  In 0.23.0 the panel test checks the three colored dots over successive
+  frames with a lock, CLAP modulation and three LFOs on BASE. It checks
+  both limits, page changes, the return to the kit and the unchanged DATA
+  ENTRY knobs. It also checks a fractional host offset on DEST and compares
+  a MIDI dial with outgoing pitch bend. Core tests cover clipping after each addition, gates,
+  cancellation and LFO-to-LFO modulation. The same firmware comparisons
+  matched again. The new arcs have not been tested in Bitwig.
 - `tests/clap_test.c` and `tests/gui_test.m` are Mono Track's and check a
   single track and its old editor, which the bundle keeps only for them,
   behind a factory of their own (`works.reconstruction.monoextra.tracks`)

@@ -531,7 +531,7 @@ void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back) {
 }
 /* Use the very same step as a turn or a pin drop. Outside an edit the audio
  * thread supplies the destination, including an LFO moving another's DEST. */
-bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3]) {
+bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3], MxMotion *motion) {
    Extra *x = mx_of(p);
    if (mx_top(x)) return false;
    const Plugin *s = mx_tr(x, x->track);
@@ -549,6 +549,28 @@ bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3]) {
       if (out[l].page == 8) {
          out[l].available = !mx_own(x, SU_POLY) && (q || ((int)lrint(value(s, id)) == 8 &&
                              (int)lrint(value(s, id + L_DEST)) == out[l].dest));
+      }
+   }
+   MtLfoSpan spans[UI_LOCKS];
+   if (x->page != MS_PAGE) mt_ui_lfo_spans(&s->plugin, out, spans);
+   for (int k = 0; k < 8; ++k) {
+      motion->host[k] = -1;
+      if (x->page == MS_PAGE) {
+         const unsigned mask = mt_lfo_sources(out, 8, k);
+         const uint16_t v = atomic_load_explicit(&x->ms[x->track].motion[k], memory_order_relaxed);
+         if (mask && (v & 0x4000) && !q)
+            motion->lfo[k] = (MtLfoSpan){100 * ((v >> 7) & 127), 100 * (v & 127), mask};
+         continue;
+      }
+      const int id = mx_param(x->page, k);
+      const int active = atomic_load_explicit(&s->ui.active[id], memory_order_relaxed);
+      const int lock = q ? atomic_load_explicit(&q->lock[at][id], memory_order_relaxed) : active;
+      if (lock == active) motion->lfo[k] = spans[id];
+      const double mod = atomic_load_explicit(&s->ui.mod[id], memory_order_relaxed);
+      if (mod) {
+         const double base = lock >= 0 ? lock : value(s, id);
+         const double v = mt_ui_mod_value(id, base, mod);
+         motion->host[k] = (int16_t)lrint(v * 12700 / hi_of(id));
       }
    }
    return true;

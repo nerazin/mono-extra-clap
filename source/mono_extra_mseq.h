@@ -85,6 +85,10 @@ static void ms_arp_tick(Super *u) {
 static void ms_param(Extra *x, Super *u, int m, int i) {
    MsTrack *t = &x->ms[m];
    const int ch = ms_ch(x, m), v = (t->state[i] == -2 ? t->cur[i] : ms_kit(u, m, i)) + t->lfo[i];   /* the lock or the kit's value, and an LFO's part */
+   /* The MIDI layer uses the last source for a slot. Out-of-range values
+    * are suppressed by the sender, so never draw a clipped audio sum here. */
+   const bool valid = i >= MS_PB && v >= 0 && v <= 127 && (i != MS_PCHG || v);
+   atomic_store_explicit(&t->motion[i], valid ? 0x4000 | ((v - t->lfo[i]) << 7) | v : 0, memory_order_relaxed);
    if (i < MS_PB || v < 0 || v > 127 || v == t->sent[i]) return;
    t->sent[i] = (int16_t)v;
    if (i == MS_PB) mx_out(u, 3, 0xe0 | ch, 0, v);

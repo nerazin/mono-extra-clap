@@ -19,6 +19,8 @@ enum {
                                                           * at its end (0) or now (1); 78 was PATTERN, A01-H16, before 0.21.0 */
 };
 enum { UI_STEPS = 64, UI_PAGE = 16, UI_LOCKS = 56, UI_VOICES = 6, UI_PATTERNS = 128, UI_CHORD = 5 };
+void mt_ui_lfo_spans(const clap_plugin_t *p, const MtLfoRoute routes[3], MtLfoSpan out[UI_LOCKS]);
+double mt_ui_mod_value(int id, double base, double mod);  /* SYN through LFO3 */
 /* A step's trigs, the unit's masks (pattern + 8t + 0x30·bit): its trig byte has AMP 1, FILT 2, LFO 4, NOTE OFF 8 and
  * trigless 0x40, which a placed step keeps when its three trigs go (a note on ALL sets 0x47). */
 enum { UI_AMP, UI_FILT, UI_LFO, UI_OFF, UI_NONE, UI_MASKS };
@@ -48,6 +50,7 @@ typedef struct {
    /* each LFO as it runs, on the track (POLY: the newest voice) */
    _Atomic int32_t lfo_pos[3];                /* place in the cycle, 0..0x800000 */
    _Atomic uint32_t lfo_route[3];             /* provenance and destination together, see control_frame */
+   _Atomic uint64_t lfo_motion[3];            /* destination, contributors, pre-LFO and final words from one control frame */
    _Atomic int32_t lfo_inc[3];                /* the step it moves by, 384 samples apart */
    _Atomic int8_t lfo_wave[3], lfo_depth[3];  /* the wave played (0-10) and DPTH, LFO modulation included */
    _Atomic int8_t lfo_rnd[3][8];              /* RND's eight steps, as last played, in 2^-7 of full scale */

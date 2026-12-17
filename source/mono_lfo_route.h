@@ -11,6 +11,13 @@ typedef struct {
    char name[16];
 } MtLfoRoute;
 
+/* A destination's movement after host modulation and assignments. Coordinates
+ * use 0..12700 (hundredths of a knob step), in the dial's own scale. */
+typedef struct {
+   uint16_t from, to;
+   uint32_t sources;
+} MtLfoSpan;
+
 /* PTCH has its range on the source's DEST knob. Unused slots can also be
  * inspected there. Zero-depth assignments can be traced without a badge. */
 static inline bool mt_lfo_highlight(const MtLfoRoute routes[3], unsigned hot, int page, int dest) {
@@ -20,6 +27,13 @@ static inline bool mt_lfo_highlight(const MtLfoRoute routes[3], unsigned hot, in
          if (r->page == page && r->dest == dest) return true;
       } else if (page == 5 + l && dest == 1) return true;
    }
+   return false;
+}
+
+/* Keep the dial the same size as a modulated DPTH passes through zero. */
+static inline bool mt_lfo_assigned(const MtLfoRoute routes[3], int page, int dest) {
+   for (int l = 0; l < 3; ++l)
+      if (routes[l].available && routes[l].page == page && routes[l].dest == dest) return true;
    return false;
 }
 

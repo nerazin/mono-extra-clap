@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.22.0"
+#define MT_VERSION "0.23.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -147,6 +147,21 @@ static double hi_of(int id) {
 static int lfo_raw(int field, double v) {
    const int n = lfo_size[field], k = (int)lrint(v);
    return n ? (k * 128 + n - 1) / n : k;
+}
+static int32_t mod_word(int id, double amount) {
+   const int n = id >= P_LFO ? lfo_size[(id - P_LFO) % 8] : 0;
+   return amount == 0 ? 0 : (int32_t)lrint(amount * (n ? 128.0 / n : 1.0) * 65536.0);
+}
+/* A fractional host offset can cross a list boundary before or after
+ * half a step. Use the same raw byte and fixed-point offset as the CPU. */
+double mt_ui_mod_value(int id, double base, double mod) {
+   if (id >= P_LFO && lfo_size[(id - P_LFO) % 8]) {
+      const int field = (id - P_LFO) % 8;
+      const int64_t w = (int64_t)lfo_raw(field, base) * 65536 + mod_word(id, mod);
+      const int32_t sh = w < 0 ? 0 : w > 0x7f0000 ? 0x7f0000 : (int32_t)w;
+      return field == L_DEST ? mt_dest(sh) : mt_list(sh, lfo_size[field]);
+   }
+   return clamp(base + mod, 0, 127);
 }
 static bool stepped(int id) { return (id >= P_LFO && id < P_LEVEL) || is_switch(id) || id == P_BEND || id >= P_ASSIGN; }
 /* The list fields: an LFO's, and ASSIGN's PAGE and DEST, which read as an LFO's do. -1 for the others. */
@@ -391,10 +406,37 @@ static uint32_t route_bits(unsigned page, unsigned dest, unsigned depth) {
    return (page << 10) | (dest << 7) | depth;
 }
 
+/* Each target gets one atomic reading, even if all three LFOs arrive there.
+ * The first input and last output include the actual gates, order and limits.
+ * The accumulator itself can already have advanced by the end of the frame. */
+static void publish_motion(MtUi *ui, const MtHost *h) {
+   unsigned used = 0;
+   for (int l = 0; l < 3; ++l) {
+      const MtLfo *first = &h->lfo[l];
+      const int target = first->target;
+      uint64_t motion = 0;
+      if (target && !(used >> l & 1)) {
+         unsigned sources = 1u << l;
+         const MtLfo *last = first;
+         for (int j = l + 1; j < 3; ++j) if (h->lfo[j].target == target) {
+            sources |= 1u << j;
+            last = &h->lfo[j];
+         }
+         used |= sources;
+         /* ONLY LEGATO can override PORT after the LFOs. */
+         if (target != 8 + P_AMP + 7 || h->block[W_PORT] == last->after)
+            motion = ((uint64_t)target << 49) | ((uint64_t)sources << 46)
+                   | ((uint64_t)first->before << 23) | (uint32_t)last->after;
+      }
+      atomic_store_explicit(&ui->lfo_motion[l], motion, memory_order_relaxed);
+   }
+}
+
 /* What the editor draws by each LFO tab: the newest voice's LFOs, and where each voice's held value was sampled. */
 static void publish_lfos(Plugin *s) {
    _Static_assert(UI_VOICES == MT_VOICES, "one held value per voice");
    const MtHost *h = &s->voice[s->poly ? s->alloc.voice[0] : 0].cpu;
+   publish_motion(&s->ui, h);
    const int holds = s->poly && s->alloc.count ? s->alloc.count : 1;
    atomic_store_explicit(&s->ui.lfo_holds, (int8_t)holds, memory_order_relaxed);
    for (int l = 0; l < 3; ++l) {
@@ -422,8 +464,7 @@ static void control_frame(Plugin *s, Voice *v, VoiceInit *init) {
    int32_t mod[MT_KNOBS + 24];
    bool any = false;
    for (int p = 0; p < P_LEVEL; ++p) {
-      const int n = p >= P_LFO ? lfo_size[(p - P_LFO) % 8] : 0;   /* a list's step is 128 / n raw values */
-      mod[p] = s->mod[p] == 0 ? 0 : (int32_t)lrint(s->mod[p] * (n ? 128.0 / n : 1.0) * 65536.0);
+      mod[p] = mod_word(p, s->mod[p]);
       any |= mod[p] != 0;
    }
    for (int p = 0; p < MT_KNOBS; ++p) h->knob[p] = (int32_t)lrint(clamp(active_or(s, p), 0, 127) * 65536.0);
@@ -621,7 +662,10 @@ static void seq_clear(Plugin *s) {
 }
 
 static void reset(Plugin *s) {
-   for (int l = 0; l < 3; ++l) atomic_store_explicit(&s->ui.lfo_route[l], 0, memory_order_relaxed);
+   for (int l = 0; l < 3; ++l) {
+      atomic_store_explicit(&s->ui.lfo_route[l], 0, memory_order_relaxed);
+      atomic_store_explicit(&s->ui.lfo_motion[l], 0, memory_order_relaxed);
+   }
    for (int i = 0; i < MT_VOICES; ++i) {
       Voice *v = &s->voice[i];
       v->settled = v->quick = v->reload = v->gate = v->assign = false;
@@ -1366,6 +1410,31 @@ MtLfoRoute mt_ui_lfo_route(const clap_plugin_t *p, int l, const int edit[3]) {
    if (page == 1 && !r.available) snprintf(r.name, sizeof r.name, "SYN %c", 'A' + dest);
    else snprintf(r.name, sizeof r.name, "%s %s", group, dest_name(s->machine, page, dest));
    return r;
+}
+/* List knobs have one position per entry, although their backing words are
+ * continuous. Use the same selection thresholds as mt_lfo_evaluate. */
+static uint16_t motion_pos(int id, int32_t w) {
+   if (id >= P_LFO) {
+      const int field = (id - P_LFO) % 8, n = lfo_size[field];
+      if (n) {
+         const int i = field == L_DEST ? mt_dest(w) : mt_list(w, n);
+         return (uint16_t)((12700 * i + (n - 1) / 2) / (n - 1));
+      }
+   }
+   return (uint16_t)((w * 100 + 32768) >> 16);
+}
+void mt_ui_lfo_spans(const clap_plugin_t *p, const MtLfoRoute routes[3], MtLfoSpan out[UI_LOCKS]) {
+   const Plugin *s = p->plugin_data;
+   memset(out, 0, UI_LOCKS * sizeof *out);
+   for (int l = 0; l < 3; ++l) {
+      const uint64_t v = atomic_load_explicit(&s->ui.lfo_motion[l], memory_order_relaxed);
+      const int id = (int)(v >> 49) - 8;
+      if (id < 0 || id >= UI_LOCKS) continue;
+      const unsigned sources = (v >> 46) & 7;
+      const unsigned visible = sources & mt_lfo_sources(routes, 1 + id / 8, id % 8);
+      if (!visible) continue;
+      out[id] = (MtLfoSpan){motion_pos(id, (v >> 23) & 0x7fffff), motion_pos(id, v & 0x7fffff), visible};
+   }
 }
 static bool bipolar(int m, int id) {
    if (id < P_AMP) return machines[m].bipolar >> id & 1;
@@ -2419,6 +2488,7 @@ static Plugin *plugin_new(const clap_host_t *host, int m) {
    for (int l = 0; l < 3; ++l) {
       atomic_init(&s->ui.lfo_pos[l], 0);
       atomic_init(&s->ui.lfo_route[l], 0);
+      atomic_init(&s->ui.lfo_motion[l], 0);
       atomic_init(&s->ui.lfo_inc[l], 0);
       atomic_init(&s->ui.lfo_wave[l], 0);
       atomic_init(&s->ui.lfo_depth[l], 0);

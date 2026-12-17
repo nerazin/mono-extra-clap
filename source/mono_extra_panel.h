@@ -78,7 +78,11 @@ bool mx_ui_pin_take(const clap_plugin_t *p, int lfo);               /* LFO 0-2 i
 bool mx_ui_pin_over(const clap_plugin_t *p, int over);              /* it is over this now: whether it can point there */
 void mx_ui_pin_end(const clap_plugin_t *p, bool keep, bool back);   /* let go: kept where it points, or put back; back: the LFO's page is shown after */
 int mx_ui_pin(const clap_plugin_t *p);                              /* the LFO in hand, -1 none (a state loaded meanwhile takes it away) */
-bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3]);
+typedef struct {
+   MtLfoSpan lfo[8];
+   int16_t host[8];  /* endpoint in 0..12700, -1 if not modulated */
+} MxMotion;
+bool mx_ui_lfo_routes(const clap_plugin_t *p, MtLfoRoute out[3], MxMotion *motion);
 void mx_ui_route_jump(const clap_plugin_t *p, int l, int page);    /* the destination shown when the mouse went down */
 int mx_ui_lock_step(const clap_plugin_t *p);                        /* the step a DATA ENTRY knob's turn would lock now (a held trig's, the one STEP RECORDING enters), -1: the kit's value */
 int mx_ui_knob_values(const clap_plugin_t *p, int knob, int *clicks); /* how many values XN_.. has now and the clicks one takes (0: not known): the editor turns a short range slower */

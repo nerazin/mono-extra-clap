@@ -37,8 +37,13 @@ static const void *host_ext(const clap_host_t *h, const char *id) {
    (void)h;
    return !strcmp(id, CLAP_EXT_GUI) ? (const void *)&host_gui : !strcmp(id, CLAP_EXT_PARAMS) ? (const void *)&host_params : !strcmp(id, CLAP_EXT_UNDO) ? (const void *)&host_undo : NULL;
 }
+static int lastBend;
 static bool ev_push(const clap_output_events_t *o, const clap_event_header_t *e) {
    (void)o;
+   if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_MIDI) {
+      const uint8_t *b = ((const clap_event_midi_t *)e)->data;
+      if ((b[0] & 0xf0) == 0xe0) lastBend = b[2];
+   }
    begins += e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
    ends += e->type == CLAP_EVENT_PARAM_GESTURE_END;
    values += e->type == CLAP_EVENT_PARAM_VALUE;
@@ -246,7 +251,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_22_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_23_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1959,7 +1964,7 @@ int main(int argc, char **argv) {
       NSBitmapImageRep *rep = render(all);
       for (int i = -1; i <= 1; ++i) {
          int rgb[3];
-         rgbAt(rep, A.x + 12.5 * i - 3.5, A.y + 22, rgb);
+         rgbAt(rep, A.x + 11.5 * i - 3.2, A.y + 24.1, rgb);
          CHECK(rgb[0] > 210 && rgb[1] < 180 && rgb[2] > 150, "source badge %d: %d %d %d", i + 2, rgb[0], rgb[1], rgb[2]);
       }
       CHECK(hover(A.x, A.y) == 7 && hover(638, 84) == 7 && hover(925, 176) == 2, "hover from LCD, knob or LFO key");
@@ -2008,6 +2013,84 @@ int main(int argc, char **argv) {
       CHECK(!strcmp(r[0].name, "FILT BASE") && !r[0].depth, "a held step takes precedence over playback");
       X->button(P, XB_TRIG1 + 6, false); press(XB_STOP); play(4096); readPanel();
       CHECK(!r[0].depth, "STOP clears playing route");
+      P->deactivate(P);
+
+      /* 0.23.0. Stack a real playing lock, a host offset and three LFOs
+       * and follow the pink dot without losing either underlying marker. */
+      X->empty_reset(P);
+      press(XB_TRACK1); press(XB_PAGE_SYN + 2); readPanel();
+      if (!pn.g.main.rec) press(XB_REC);
+      set(16, 24);
+      for (int l = 0; l < 3; ++l) {
+         const int id = 32 + 8 * l;
+         set(id, 3); set(id + 1, 0); set(id + 4, 2 + l); set(id + 5, 64); set(id + 7, 24);
+      }
+      readPanel();
+      const uint64_t baseKnobs = hashRect(knobs);
+      X->button(P, XB_TRIG1, true); X->turn(P, XN_DATA_A, 34); X->button(P, XB_TRIG1, false);
+      CHECK(P->activate(P, 44100, 1, 4096), "start for stacked modulation");
+      const MxMotion *motion = (const MxMotion *)((const char *)(__bridge void *)V + ivar_getOffset(class_getInstanceVariable(V.class, "_motion")));
+      clap_event_param_mod_t m = {{sizeof m, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0}, 16, NULL, -1, -1, -1, -1, 24};
+      press(XB_PLAY);
+      one = &m.header;
+      play(2048);
+      int low = 12700, high = 0;
+      for (int i = 0; i < 12; ++i) {
+         play(512); readPanel();
+         const MtLfoSpan span = motion->lfo[0];
+         CHECK(pn.knob[XN_DATA_A] == 24 && pn.g.cell[0].locked == XGL_PLAYING && pn.g.cell[0].value == 5800 && motion->host[0] == 8200,
+               "stack changed a layer: kit %d lock %d host %d", pn.knob[XN_DATA_A], pn.g.cell[0].value, motion->host[0]);
+         CHECK(span.sources == 7 && span.from == 8200 && span.to <= 12700, "stack %d: %u, %d to %d", i, span.sources, span.from, span.to);
+         low = MIN(low, span.to); high = MAX(high, span.to);
+         rep = render(all);
+         for (int j = 0; j < 3; ++j) {
+            const double f = (j == 0 ? 5800 : j == 1 ? 8200 : span.to) / 12700.0;
+            const double angle = (120 + 300 * f) * M_PI / 180, radius = 15.6 + j * 3.4;
+            int rgb[3];
+            rgbAt(rep, A.x + radius * cos(angle), A.y - 2.2 + radius * sin(angle), rgb);
+            CHECK(j == 0 ? rgb[0] > 200 && rgb[2] < 110 : j == 1 ? rgb[0] < 210 && rgb[2] > 205 : rgb[0] > 215 && rgb[2] > 155,
+                  "stack endpoint %d frame %d: %d %d %d", j, i, rgb[0], rgb[1], rgb[2]);
+         }
+      }
+      CHECK(high - low > 100 && hashRect(knobs) == baseKnobs, "movement %d..%d, physical knobs must stay put", low, high);
+      press(XB_PAGE_SYN + 1); readPanel();
+      CHECK(!motion->lfo[0].sources && motion->host[0] < 0, "stack leaked onto AMP");
+      press(XB_PAGE_SYN + 2); readPanel();
+      CHECK(motion->lfo[0].sources == 7, "stack did not return");
+      for (int i = 0; i < 2; ++i) {
+         m.amount = i ? -127 : 127; one = &m.header;
+         play(512); readPanel();
+         CHECK(motion->lfo[0].sources == 7 && motion->host[0] == (i ? 0 : 12700) &&
+               motion->lfo[0].from == motion->host[0], "host and LFO disagree at the limit");
+      }
+      m.amount = 24; one = &m.header; play(512);
+      for (int l = 0; l < 3; ++l) set(39 + 8 * l, 0);
+      readPanel();
+      CHECK(!motion->lfo[0].sources && motion->host[0] == 8200 && pn.g.cell[0].locked == XGL_PLAYING, "removing pink lost violet or amber");
+      m.amount = 0; one = &m.header;
+      press(XB_STOP); play(4096); readPanel();
+      CHECK(!motion->lfo[0].sources && motion->host[0] < 0 && !pn.g.cell[0].locked && pn.knob[XN_DATA_A] == 24, "stack failed to clear");
+      /* LFO1 moves LFO2's DEST. An offset of 0.75 still selects entry 2. */
+      set(32, 6); set(33, 1); set(39, 32); set(41, 2);
+      m.param_id = 41; m.amount = .75; one = &m.header;
+      press(XB_PAGE_SYN + 5); play(4096); readPanel();
+      CHECK(motion->lfo[1].sources == 1 && motion->lfo[1].from == 3629 && motion->host[1] == 3629,
+            "list offset: %d / %d", motion->lfo[1].from, motion->host[1]);
+      m.amount = 0; one = &m.header; play(512);
+      /* Follow the MIDI sender's actual bend with three sources on its slot. */
+      for (int l = 0; l < 3; ++l) { set(32 + 8*l, 8); set(33 + 8*l, 2); set(39 + 8*l, 16 + l); }
+      readPanel(); click(175, 275);
+      lastBend = -1; press(XB_PLAY);
+      int bends = 0;
+      for (int i = 0; i < 10; ++i) {
+         play(2048); readPanel();
+         if (lastBend < 0) continue;
+         ++bends;
+         CHECK(motion->lfo[2].sources == 7 && motion->lfo[2].to == 100 * lastBend,
+               "MIDI dot %d, last bend %d", motion->lfo[2].to, lastBend);
+      }
+      CHECK(bends >= 5, "MIDI LFO test did not send enough bends");
+      press(XB_STOP); play(4096);
       P->deactivate(P);
    }
 

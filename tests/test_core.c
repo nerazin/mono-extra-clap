@@ -1267,8 +1267,53 @@ static void more_values(void) {
       }
 }
 
+/* The editor reads the actual additions. Start from a locked BASE with a
+ * host offset. Clipping after each source differs from clipping their sum. */
+static void check_motion(void) {
+   MtHost h = {0};
+   int32_t mod[MT_LOCKS] = {0};
+   const int id = 16, one = 65536;
+   h.knob[id] = 24 * one;
+   mt_host_reset(&h);
+   mt_host_lock(&h, id, 58 * one);
+   mod[id] = 24 * one;
+   for (int l = 0; l < 3; ++l) {
+      h.lfo[l].page = 3;
+      h.lfo[l].gate = 1;
+   }
+   h.lfo[0].acc = 60 * one;
+   h.lfo[1].acc = -40 * one;
+   h.lfo[2].acc = 20 * one;
+   mt_host_rebuild(&h, mod);
+   near_to("unmodulated lock", 0, h.word[W_BASE], 58 * one, 0);
+   near_to("after host", 0, h.lfo[0].before, 82 * one, 0);
+   near_to("upper clip", 0, h.lfo[0].after, 0x7effff, 0);
+   near_to("post-clip subtraction", 1, h.lfo[1].after, 0x7effff - 40 * one, 0);
+   near_to("all three", 2, h.lfo[2].after, 0x7effff - 20 * one, 0);
+   near_to("last endpoint reaches DSP", 2, h.lfo[2].after, h.block[W_BASE], 0);
+   mod[id] = -54 * one;
+   h.lfo[0].gate = 0;
+   mt_host_rebuild(&h, mod);
+   near_to("gate clears previous target", 0, h.lfo[0].target, 0, 0);
+   near_to("first open gate", 1, h.lfo[1].before, 4 * one, 0);
+   near_to("lower clip", 1, h.lfo[1].after, 0, 0);
+   near_to("addition after lower clip", 2, h.block[W_BASE], 20 * one, 0);
+   h.lfo[1].acc = -2 * one;
+   h.lfo[2].acc = 2 * one;
+   mt_host_rebuild(&h, mod);
+   near_to("opposing movements cancel", 2, h.lfo[2].after, h.lfo[1].before, 0);
+   h.lfo[2].page = 5;
+   h.lfo[2].dest = L_SPD;
+   h.raw[0][L_SPD] = 77;
+   mt_host_rebuild(&h, mod);
+   near_to("retargeted LFO", 2, h.lfo[2].target, 5 * 8 + L_SPD, 0);
+   near_to("LFO to LFO", 2, h.lfo[2].after, 79 * one, 0);
+   near_to("LFO to LFO readout", 2, h.lfo[2].after, h.shadow[0][L_SPD], 0);
+}
+
 int main(void) {
    mt_tables();
+   check_motion();
    int bad = 0;
    uint32_t t = 2166136261u;
    for (int k = 0; k < 127; ++k) t = st_fnv(t, mt_fdecay[k]);

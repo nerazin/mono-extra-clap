@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_22_0
+#define PanelView MonoExtraPanelView_0_23_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -157,6 +157,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    NSPoint _pinAt;
    NSTrackingArea *_moves;
    MtLfoRoute _routes[3];
+   MxMotion _motion;
    NSPoint _routePoint;
    unsigned _routeHot;
    BOOL _showRoutes;
@@ -537,6 +538,16 @@ static void ringDot(CGContextRef g, NSPoint c, CGFloat r, double f, CGFloat radi
    const double a = (120 + 300 * f) * M_PI / 180;
    CGContextSetFillColorWithColor(g, color.CGColor);
    CGContextFillEllipseInRect(g, CGRectMake(c.x + r * cos(a) - radius, c.y + r * sin(a) - radius, 2 * radius, 2 * radius));
+}
+static void layerArc(CGContextRef g, NSPoint mid, CGFloat r, double from, double to, CGFloat stop, NSColor *ink) {
+   if (fabs(from - to) > 0.001) {
+      ringPath(g, mid, r, fmin(from, to), fmax(from, to));
+      CGContextSetStrokeColorWithColor(g, ink.CGColor);
+      CGContextSetLineCap(g, kCGLineCapRound);
+      CGContextSetLineWidth(g, 1.8);
+      CGContextStrokePath(g);
+   }
+   ringDot(g, mid, r, to, stop, ink);
 }
 /* A dial: its track, the value's arc (from the top when bipolar) and a dot at the value. */
 static void gauge(CGContextRef g, NSPoint c, CGFloat r, double f, BOOL bipolar, NSColor *track, NSColor *arc, NSColor *dot, CGFloat width) {
@@ -1133,7 +1144,12 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
 }
 - (void)followRoutes {
    MtLfoRoute routes[3] = {0};
-   const BOOL show = mx_ui_lfo_routes(_p, routes);
+   MxMotion motion = {0};
+   const BOOL show = mx_ui_lfo_routes(_p, routes, &motion);
+   if (memcmp(&_motion, &motion, sizeof motion)) {
+      _motion = motion;
+      if (show && _panel.g.has_main && !_panel.g.main.song) [self setNeedsDisplayInRect:_bezel];
+   }
    if (show != _showRoutes) [self.window invalidateCursorRectsForView:self];
    const BOOL changed = show != _showRoutes || memcmp(routes, _routes, sizeof routes);
    _showRoutes = show;
@@ -1174,11 +1190,11 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
    const unsigned mask = mt_lfo_sources(_routes, m->page + 1, k);
    const BOOL hot = mt_lfo_highlight(_routes, _routeHot, m->page + 1, k);
    if (hot) strokeRound(tile, 5, 1.5, C(kPage[4], 1));
-   const CGFloat d = m->song ? 8.5 : 10.5, y = NSMidY(tile) + (m->song ? 1 : 22);
+   const CGFloat d = m->song ? 8.5 : 9.5, y = NSMidY(tile) + (m->song ? 1 : 24.1);
    CGFloat cx = NSMidX(tile) - 0.5 * (d + 2) * (__builtin_popcount(mask) - 1);
    for (int l = 0; l < 3; ++l) if (mask >> l & 1) {
       fillRound(NSMakeRect(cx - d / 2, y - d / 2, d, d), d / 2, C((_routeHot >> l & 1) ? VALUE : kPage[4], 1));
-      NSFont *font = mono(m->song ? 7 : 9, NSFontWeightBold);
+      NSFont *font = mono(m->song ? 7 : 8, NSFontWeightBold);
       say([NSString stringWithFormat:@"%d", l + 1], font, C(DARK, 1), NSMakePoint(cx, y + font.capHeight / 2), 1);
       cx += d + 2;
    }
@@ -1301,9 +1317,23 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
          sayFit(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, c->locked ? hue : C(VALUE, 1), cx, y0 + th - 3.7, kTileW - 1.5);
          continue;
       }
-      const double lineY = y0 + th - 4.0, midY = (y0 + nameY + 1.0 + lineY - 1.0) / 2;   /* the value's line; the picture between it and the name */
+      const BOOL routed = _showRoutes && mt_lfo_assigned(_routes, m->page + 1, k);
+      const BOOL host = _showRoutes && _motion.host[k] >= 0;
+      const MtLfoSpan span = _motion.lfo[k];
+      const double lineY = y0 + th - 4.0, midY = (y0 + nameY + lineY) / 2 - (routed ? 1.9 / S : 0);
       const NSPoint mid = pt(cx, midY);
+      const double shown = c->value / 12700.0, kit = _panel.knob[XN_DATA_A + k] / 127.0;
+      const CGFloat lockR = routed ? 15.6 : 6.5 * S;
+      if (host) layerArc(g, mid, routed ? 19 : 23.5, shown, _motion.host[k] / 12700.0, 1.6, C(0xb18cff, 1));
+      if (span.sources) layerArc(g, mid, 22.4, span.from / 12700.0, span.to / 12700.0, 1.6, C(kPage[4], 1));
       if (c->kind == XGC_LIST) {
+         if (playing && (routed || host)) layerArc(g, mid, lockR, kit, shown, 1.6, hue);
+         CGContextSaveGState(g);
+         if (routed) {
+            CGContextTranslateCTM(g, mid.x, mid.y);
+            CGContextScaleCTM(g, 0.72, 0.72);
+            CGContextTranslateCTM(g, -mid.x, -mid.y);
+         }
          NSColor *pic = c->shown || c->locked ? hue : C(pc, 0.85);
          if (c->picture == XG_WAVE) waveShape(g, NSMakeRect(mid.x - 5.6 * S, mid.y - 3.2 * S, 11.2 * S, 6.4 * S), c->pic_arg, pic, 2);
          else if (c->picture == XG_SHEET) sheet(g, NSMakeRect(mid.x - 4.5 * S, mid.y - 4.5 * S, 9 * S, 9 * S), c->pic_arg, pic);
@@ -1313,22 +1343,18 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
             for (int i = 0; i < 5; ++i) { [pic setFill]; CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * (0.2 + 0.15 * i) - 1.1, NSMidY(r) - 1.1, 2.2, 2.2)); }
          }
          else disc(g, mid, 4.6 * S, _turn[k] >= 0 ? _turn[k] : c->pic_arg & 7, c->pic_arg, pic, C(SCREEN, 1), C(VALUE, 1));
+         CGContextRestoreGState(g);
          sayFit(str(c->number), S * 3, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, lineY, kTileW - 1.2);
          continue;
       }
       /* The LCD shows both positions. The panel's DATA ENTRY knobs always point to the kit. */
-      const double shown = c->value / 12700.0, kit = _panel.knob[XN_DATA_A + k] / 127.0;
-      gauge(g, mid, 5 * S, playing ? kit : shown, c->bipolar, C(TRACK, 1), held ? hue : C(pc, 1), C(VALUE, 1), 2.4);
-      if (playing) {
-         if (fabs(kit - shown) > 0.001) {
-            ringPath(g, mid, 6.5 * S, fmin(kit, shown), fmax(kit, shown));
-            CGContextSetStrokeColorWithColor(g, hue.CGColor);
-            CGContextSetLineWidth(g, 1.8);
-            CGContextStrokePath(g);
-         }
-         ringDot(g, mid, 6.5 * S, shown, 2.25, hue);
-      } else if (held) ringDot(g, mid, 6.5 * S, kit, 1.85, C(VALUE, 0.6));
-      sayFit(str(c->number), S * 3.2, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, midY, 7.4);
+      /* FILT's lavender and the LFO pages' pink can read as a second
+       * modulation. Use white for the inner scale when those inks meet. */
+      const BOOL neutral = (host && pc == kPage[2]) || (routed && pc == kPage[4]) || (playing && pc == kPage[1] && (host || routed));
+      gauge(g, mid, routed ? 12.2 : 5 * S, playing ? kit : shown, c->bipolar, C(TRACK, 1), held ? hue : C(neutral ? VALUE : pc, 1), C(VALUE, 1), routed ? 1.9 : 2.4);
+      if (playing) layerArc(g, mid, lockR, kit, shown, routed ? 1.6 : 2.25, hue);
+      else if (held) ringDot(g, mid, lockR, kit, 1.65, C(VALUE, 0.6));
+      sayFit(str(c->number), S * 3.2, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, midY, routed ? 6.5 : 7.4);
       if (c->precise[0]) sayFit(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), cx, lineY, kTileW - 1.2);
    }
 }
