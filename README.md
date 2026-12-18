@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.23.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.23.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -145,6 +145,9 @@ for its first note before starting its machine.
 numbered markers on the corresponding LCD tiles.
 0.23.0 shows live LFO movement and host modulation around the LCD dials,
 alongside parameter locks.
+0.23.1 applies host modulation of LEVEL in the next 48-sample frame, as
+for the other parameters. Earlier it went through the knob smoothing,
+which took about 30 ms.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.

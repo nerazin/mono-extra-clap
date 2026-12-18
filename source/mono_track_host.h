@@ -30,6 +30,7 @@ typedef struct { int page, dest; int32_t value; } MtAssign;
 typedef struct {
    int32_t knob[MT_KNOBS];  /* what each knob sends (value << 16): SYN 0-7, AMP 8-15, FILT 16-23, EFX 24-31 */
    int32_t level;           /* LEVEL << 16 */
+   int32_t level_mod;       /* the host's modulation of LEVEL (word units), added after the slew as the knobs' is */
    int32_t raw[3][8];       /* the LFO pages' values, 0..127 */
    int32_t bend;            /* what KIT ASSIGN adds to word 30 */
    MtAssign assign[12];     /* KIT ASSIGN's rows in the order applied (0x010003ba): JOY R, L, U, D, VEL, KEY, then the second row of each */
@@ -182,6 +183,10 @@ static void mt_host_shadows(MtHost *h, const int32_t *mod) {
  * LFO pages), or NULL. */
 static void mt_host_rebuild(MtHost *h, const int32_t *mod) {
    memcpy(h->block, h->word, sizeof h->block);
+   if (h->level_mod) {
+      const int64_t v = (int64_t)h->block[W_LEVEL] + h->level_mod;
+      h->block[W_LEVEL] = v < 0 ? 0 : v > 0x7f0000 ? 0x7f0000 : (int32_t)v;
+   }
    mt_host_shadows(h, mod);
    if (mod)
       for (int k = 0; k < MT_KNOBS; ++k)
@@ -298,14 +303,13 @@ static void mt_host_frame(MtHost *h, const int32_t *mod) {
          *w = mt_i32((int64_t)*w * 3 + h->knob[k]) >> 2;
       }
       h->word[W_PMOD] = mt_i32((int64_t)h->word[W_PMOD] * 3 + (64 << 16)) >> 2;
+      h->word[W_LEVEL] = mt_i32((int64_t)h->word[W_LEVEL] * 3 + h->level) >> 2;
       mt_host_rebuild(h, mod);
       if (h->no_port > 0) {
          h->no_port = 0;
          h->block[W_PORT] = 0;
          if (!mt_port_kept(h)) h->word[W_PORT] = 0;
       }
-      h->word[W_LEVEL] = mt_i32((int64_t)h->word[W_LEVEL] * 3 + h->level) >> 2;
-      h->block[W_LEVEL] = h->word[W_LEVEL];
    }
    if ((f & 7) == 0) mt_lfo_step(h, 24, tick);
 }

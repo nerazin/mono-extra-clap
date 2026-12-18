@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.23.0"
+#define MT_VERSION "0.23.1"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -470,7 +470,8 @@ static void control_frame(Plugin *s, Voice *v, VoiceInit *init) {
    for (int p = 0; p < MT_KNOBS; ++p) h->knob[p] = (int32_t)lrint(clamp(active_or(s, p), 0, 127) * 65536.0);
    for (int l = 0; l < 3; ++l)
       for (int k = 0; k < 8; ++k) h->raw[l][k] = lfo_raw(k, active_or(s, P_LFO + 8 * l + k));
-   h->level = (int32_t)lrint(clamp(value(s, P_LEVEL) + s->mod[P_LEVEL], 0, 127) * 65536.0);
+   h->level = (int32_t)lrint(clamp(value(s, P_LEVEL), 0, 127) * 65536.0);
+   h->level_mod = (int32_t)lrint(s->mod[P_LEVEL] * 65536.0);   /* not slewed: Bitwig's modulation sounds at once, as on the other knobs */
    h->bend = mf_bend(s->bend, (int)lrint(value(s, P_BEND)));
    for (int i = 0; i < 4; ++i) {   /* VEL 1, KEY 1, VEL 2, KEY 2 */
       const int id = P_ASSIGN + 6 * (i & 1) + 3 * (i >> 1), page = (int)lrint(value(s, id)), dest = (int)lrint(value(s, id + 1));

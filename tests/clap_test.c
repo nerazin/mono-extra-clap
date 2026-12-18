@@ -132,6 +132,7 @@ static void set_params(const clap_plugin_t *p, const Set *set, int n) {
  * in_l/in_r and ext_l/ext_r, when set, are the input and the sidechain. */
 static double note_vel = 1.0;
 static float *in_l, *in_r, *ext_l, *ext_r;
+static struct { int at[2]; double amount[2]; } lv_mod = {{-1, -1}, {0, 0}};   /* the host's modulation of TRK LV at these frames */
 static void render(int m, const Set *set, int nset, int key, int hold, double rate, float *l, float *r, int frames) {
    const clap_plugin_t *p = create(m);
    set_params(p, set, nset);
@@ -149,6 +150,9 @@ static void render(int m, const Set *set, int nset, int key, int hold, double ra
          ev.v[ev.n++].n = (clap_event_note_t){{sizeof ev.v[0].n, (uint32_t)(100 - at), CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, 0, (int16_t)key, note_vel};
       if (key >= 0 && at <= 100 + hold && 100 + hold < at + n)
          ev.v[ev.n++].n = (clap_event_note_t){{sizeof ev.v[0].n, (uint32_t)(100 + hold - at), CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_OFF, 0}, -1, 0, 0, (int16_t)key, 0.0};
+      for (int i = 0; i < 2; ++i)
+         if (lv_mod.at[i] >= at && lv_mod.at[i] < at + n)
+            ev.v[ev.n++].mo = (clap_event_param_mod_t){{sizeof ev.v[0].mo, (uint32_t)(lv_mod.at[i] - at), CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0}, LEVEL, NULL, -1, -1, -1, -1, lv_mod.amount[i]};
       float *data[2] = {l + at, r + at};
       clap_audio_buffer_t out;
       memset(&out, 0, sizeof out);
@@ -1453,6 +1457,16 @@ int main(int argc, char **argv) {
    for (unsigned i = 0; i < sizeof sections / sizeof sections[0]; ++i) {
       render(2, &sections[i].s, 1, 48, 66150, 44100, l, r, N);
       CHECK(diff(l, base_l, 2000, N) > 1e-4, "%s has no effect", sections[i].name);
+   }
+   /* TRK LV's modulation is not slewed (the knob's own value is, as on the unit): -127 silences the track within two
+      frames, 0 brings it back as fast. The slew it went through before 0.21.1 / 0.23.1 took about 30 ms. */
+   {
+      lv_mod.at[0] = 20000; lv_mod.amount[0] = -127; lv_mod.at[1] = 30000; lv_mod.amount[1] = 0;
+      const Set sustain[1] = {{AMP + 2, 127}};   /* DEC 127: the note holds its level */
+      render(2, sustain, 1, 48, 66150, 44100, l, r, N);
+      lv_mod.at[0] = lv_mod.at[1] = -1;
+      const double before = rms(l, 15000, 20000), off = rms(l, 20000 + 120, 30000), back = rms(l, 30000 + 120, 35000);
+      CHECK(before > 1e-3 && off == 0 && fabs(back / before - 1) < 0.05, "TRK LV modulated: %g, %g, %g", before, off, back);
    }
    /* the delay's echoes outlast the note */
    {
