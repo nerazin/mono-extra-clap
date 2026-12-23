@@ -63,6 +63,16 @@ static void arp_draw(Extra *x, uint8_t *l) {
    fn_cell(l, 74 + dx, 19, "PLAY", play[ap_get(x, A_PLAY)]);
    snprintf(text, sizeof text, "%dOCT", ap_get(x, A_RNGE) + 1);
    fn_cell(l, 96 + dx, 19, "RNGE", text);
+   if (xg_on && !mt_ui_precise_hidden()) {
+      char unit[32];
+      const int clocks = ap_get(x, A_SPD) + 1;
+      su_clock_text(mx_tr(x, t), clocks, unit, sizeof unit);
+      xg_put(l, XG_UNIT, 31 + dx, 40, 20, 0, 0, unit);
+      su_clock_text(mx_tr(x, t), clocks * (ap_get(x, A_LEN) + 1), unit, sizeof unit);
+      char loop[40];
+      snprintf(loop, sizeof loop, "LEN %s", unit);
+      xg_put(l, XG_UNIT, 63 + dx, 40, 38, 0, 0, loop);
+   }
    if (!x->midi) {
       xd_tiny(l, 20 + dx, 44, "TRIG:", 1);
       for (int i = 0; i < 3; ++i) xd_value(l, 43 + dx + (29 * i + 1) / 2, 44, mx_own(x, a + A_TRIG + i) ? trig[i] : "---", i == x->col);
@@ -342,6 +352,12 @@ static void menv_draw(Extra *x, uint8_t *l) {
       const int cx = i < 4 ? 35 + 18 * i : 96, y = i < 4 ? 12 : 34, v = i < 4 ? mx_own(x, SU_MENV + i) : menv_port(x), k = i < 4 ? i : 7;
       xd_tiny_mid(l, 2 * cx, y, i < 4 ? name[i] : "PORT", 1);
       xd_dial(l, cx, y + 12, v);
+      if (xg_on && !mt_ui_precise_hidden()) {
+         char unit[32] = "";
+         if (i < 4) su_detail(mx_su(x), SU_MENV + i, v, unit, sizeof unit);
+         else real_text(mx_tr(x, x->track), MU_PORT, mu_value(MU_PORT, v << 16, 0), unit, sizeof unit);
+         xg_put(l, XG_UNIT, cx, y + 20, 17, 0, 0, unit);
+      }
       if (x->now < x->shown_until[k]) { snprintf(text, sizeof text, "%d", v); xd_window(l, cx, y + 4, 15, 9); xd_tiny_mid(l, 2 * cx + 15, y + 6, text, 1); }
    }
    xf_text(l, 31, 36, "MULTI", XF_FONT_BOLD, 1);

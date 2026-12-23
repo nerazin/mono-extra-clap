@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.24.3. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.25.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -151,7 +151,8 @@ which took about 30 ms.
 0.24.0 added INTL to the graphs on all three LFO keys. In 0.24.1 the
 gated waveform scrolls in place of the dot. 0.24.2 corrects the HALF
 marker for RMP and IRMP. 0.24.3 keeps that correction and restores the
-original ramp outline.
+original ramp outline. 0.25.0 adds [precise values](#precise-values) for
+the newer machines, mixer, setup controls and MIDI page.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -508,6 +509,42 @@ short:
   LIVE and STEP RECORDING, their own arpeggiators, transposes, swing and
   slide tracks and mutes.
 
+### Precise values
+
+The knob keeps its original number. The second line shows what the setting
+does. For example, on SID 6581, PW at 32 reads **25.0%**, PWAD at 64 reads
+**1.35 Hz** and MFRQ at its centre reads **523 Hz**. The host shows the same
+detail in parentheses. **Hide Precise Values** in the size menu hides these
+readouts across instances. A host that supports text entry can still use
+units such as `25%`, `523 Hz`, `-12 st`, `4 hits` or `10 bits`.
+
+| Control | How to read it |
+| --- | --- |
+| SID 6581 | PW is the positive part of the pulse cycle before the PWAD sweep. It falls to zero at 64 and rises again. Typing a percentage keeps the current half of the sweep where possible. MFRQ is the internal modulation rate. PRCH takes pitch from the preceding track. |
+| VO-6 | VOC1 and VOC2 are the vowel's target formant frequencies. VOIC shows the noise share. CLEN is the extra time the selected consonant uses, CVOL its gain. A control the consonant ignores reads **unused**. |
+| DPRO WAVE | WP locates the window between two waves. WPM gives the rate of its sweep. SFRQ gives the internal sync rate rounded to whole processing blocks. |
+| DPRO BBOX | PTCH is relative to 64. STRT is the fraction of the sample skipped, up to 49.6% before rounding. RTRG counts the first hit too, with **loop** at 127. RTIM is the gap between hits. |
+| DPRO DDRW | MIX shows the share of WAV2. WID gives the two pitch offsets in cents, widest in the middle of MIX. TIME is the fade on changing waves, rounded to blocks at the current tempo. BR1 and BR2 show the effective bit depth inside each voice. |
+| GND NOIS | TUNE changes the pitch used by key tracking and the next track's PRCH. The noise source itself has no fundamental pitch. |
+| AMP PAN | The dB value is the difference between the two channel gains. At the nominal centre the right channel is about 0.1 dB louder. |
+
+ARP SPD shows one step and LEN shows a full pass through the rhythm track.
+MULTI ENV shows attack time, decay and release time to −60 dB from full
+level, and sustain gain. Decay stops at sustain. A pitch assignment's ADD
+shows its reach at full input. SPLIT KEY uses C4 for MIDI note 60.
+
+The LCD shows track gain below LEV. MASTER VOLUME shows the gain on A/B
+after clipping. At 127, LEVEL reads −0.1 dB and MASTER reads 0.0 dB. The
+MIDI page shows the nominal note length, outgoing velocity, pitch bend as
+a percentage and the controller or channel pressure assigned to each CC
+slot. SONG keeps the CC values in the smaller space. The 1-bit LCD used
+for hardware comparisons is unchanged.
+
+Switches, wave names, intervals and ratios keep their existing labels.
+HPQ and LPQ stay in knob steps because the resonance depends on the
+moving cutoff. LFO DPTH and assignment ADD stay in steps for destinations
+other than pitch. Their effect depends on the target and its current value.
+
 ### Machines
 
 GND GND, SIN and NOIS; SWAVE SAW, PULS and ENS; SID 6581; DPRO WAVE, BBOX, DDRW and
@@ -540,7 +577,7 @@ leave it selected and press Shift+Enter.
   modulation; it ignores PORT and TUNE) and RTRG's retriggers.
 - **DPRO DDRW** has two voices on Digibank waves, WAV1 and WAV2, detuned by
   WID and mixed by MIX; a newly picked wave fades in over TIME, and BR1 and
-  BR2 clip the waves.
+  BR2 reduce the bit depth of each voice.
 - **DPRO DENS** has four voices of one Digibank wave at PCH2-4's intervals,
   with ENS's chorus.
 
@@ -745,6 +782,19 @@ Not built or simplified:
   name's tail, four bytes of a pattern) are zero here.
 
 ## Accuracy
+
+### Precise values in 0.25.0
+
+The readout tests measure the oscillator phases, sync and retrigger
+counters, vowel filter coefficients, sample offsets, fade steps, detuning
+and envelope gains in the native cores. The CLAP tests check formatting,
+typed values and changes to related parameters. The editor tests check
+all 21 machines with SYN controls. GND GND has none. The audio comparison
+with emulated OS 1.32B matched all 25,344,000 output words in 264,000
+blocks. The displays were checked offscreen in AppKit. These units are
+calculated by the plug-in. They have not been measured on a physical unit.
+
+### Hardware comparisons in the emulators
 
 Two kinds of check were made, against two emulators. Nothing was compared
 with a physical unit, and the plug-in has not been opened in a host.

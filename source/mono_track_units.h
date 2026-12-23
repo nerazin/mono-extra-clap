@@ -19,18 +19,20 @@ typedef enum {
    MU_EQF, MU_EQG, MU_SRR, MU_DSND, MU_DFB, MU_DWID, MU_DPTH, MU_DPTH_UP, MU_DPTH_DOWN, MU_DPTH_RND, MU_ADD,
    MU_TUNE, MU_LIN, MU_UNIW, MU_UNIW_PULS, MU_PW, MU_PWAD, MU_FINE, MU_OPER, MU_ENV, MU_TONE,
    MU_MIX, MU_RING, MU_WIDE, MU_INTL, MU_DEP_PH,
-   MU_DAMP, MU_CHRW, MU_SUBX, MU_RED, MU_RWAVE, MU_EWAVE, MU_FBFM, MU_FEN, MU_VEN
+   MU_DAMP, MU_CHRW, MU_SUBX, MU_RED, MU_RWAVE, MU_EWAVE, MU_FBFM, MU_FEN, MU_VEN,
+   MU_VOC1, MU_VOC2, MU_VOIC, MU_CLEN, MU_CVOL, MU_SID_PW, MU_MFRQ, MU_WPM, MU_SFRQ,
+   MU_PTCH, MU_STRT, MU_RTRG, MU_RTIM, MU_DMIX, MU_DTIME, MU_BR, MU_WID_DD, MU_PAN, MU_MFALL, MU_MSUS
 } MuKind;
 /* MU_NOTE: a length in whole notes. MU_TIMES: to 1FRQ's ratio. MU_BLEND: from one sound to the next, 1 a step (white, pink, red).
  * MU_RANGE: the knob's row, whose text is the range of its delay lines' corners. */
-typedef enum { MU_HZ, MU_MS, MU_DB, MU_PERCENT, MU_RATIO, MU_DEGREES, MU_NOTE, MU_TIMES, MU_OCT, MU_CENTS, MU_ST, MU_BLEND, MU_RANGE, MU_RAD } MuUnit;
+typedef enum { MU_HZ, MU_MS, MU_DB, MU_PERCENT, MU_RATIO, MU_DEGREES, MU_NOTE, MU_TIMES, MU_OCT, MU_CENTS, MU_ST, MU_BLEND, MU_RANGE, MU_RAD, MU_BITS, MU_HITS } MuUnit;
 
-/* Knobs not listed have no unit of their own: PAN, HPQ and LPQ, and what reads as a word or a ratio on the unit. BASE and WDTH are MU_BASE_KEY and MU_WDTH_KEY while the
+/* Knobs not listed have no unit of their own: HPQ and LPQ, and what reads as a word or a ratio on the unit. BASE and WDTH are MU_BASE_KEY and MU_WDTH_KEY while the
  * filter's key tracking is on. DPTH and ADD have one only on PTCH, DPTH by its wave. Ids as the plug-in's parameters have them. */
 enum { MU_ID_BASE = 16, MU_ID_DSND = 28, MU_ID_DBAS = 30, MU_ID_LFO = 32, MU_ID_LEVEL = 56, MU_ID_ASSIGN = 66 };
 static MuKind mu_kind(int machine, int id) {
    static const uint8_t page[3][8] = {
-      {MU_ATK, MU_HOLD, MU_ADEC, MU_ADEC, MU_DIST, MU_VOL, 0, MU_PORT},                       /* AMP */
+      {MU_ATK, MU_HOLD, MU_ADEC, MU_ADEC, MU_DIST, MU_VOL, MU_PAN, MU_PORT},                  /* AMP */
       {MU_BASE, MU_WDTH, 0, 0, MU_ATK, MU_FDEC, MU_OFS, MU_OFS},                              /* FILT */
       {MU_EQF, MU_EQG, MU_SRR, 0, MU_DSND, MU_DFB, MU_HP, MU_DWID},                           /* EFX; DTIM's echo is the wrapper's */
    };
@@ -39,7 +41,7 @@ static MuKind mu_kind(int machine, int id) {
    if (id >= 8) return (MuKind)page[id / 8 - 1][id % 8];
    static const uint8_t kind[MT_MACHINES][8] = {
       {0, 0, 0, 0, 0, 0, 0, MU_TUNE},                                                         /* SIN */
-      {MU_WIDE, MU_RED},                                                                      /* NOIS: no pitch; STON reads ON and OFF */
+      {MU_WIDE, MU_RED, 0, 0, 0, 0, 0, MU_TUNE},                                             /* NOIS: TUNE moves key tracking and PRCH */
       {MU_LIN, MU_UNIW, MU_LIN, 0, MU_SUBX, MU_LIN, MU_LIN, MU_TUNE},                         /* SAW: UNIX against UNIL */
       {MU_LIN, MU_UNIW_PULS, MU_LIN, MU_LIN, MU_PW, MU_PWAD, 0, MU_TUNE},                     /* PULS: PWRS reads ON and OFF */
       {0, 0, 0, MU_EWAVE, MU_PW, MU_MIX, MU_CHRW, MU_TUNE},                                   /* ENS: CHRL, CHRW */
@@ -53,11 +55,11 @@ static MuKind mu_kind(int machine, int id) {
       {MU_RWAVE, MU_RING, 0, MU_RING, 0, 0, 0, MU_INP},                                       /* RINGMOD: EXT as MIX */
       {MU_CNTR, MU_DEP_PH, MU_SPD, MU_MIX, MU_FB_PH, MU_WID, 0, MU_INP},                      /* PHASER */
       {MU_DEL_FL, MU_DEP_FL, MU_SPD, MU_MIX, MU_FB_FL, MU_WID, 0, MU_INP},                    /* FLANGER */
-      {0, 0, 0, 0, 0, 0, 0, MU_TUNE},                                                         /* VO-6 */
-      {0, 0, 0, 0, 0, 0, 0, MU_TUNE},                                                         /* SID: Mono Extra's five have their knobs as the unit's numbers and lists */
-      {0, 0, 0, 0, 0, 0, 0, MU_TUNE},                                                         /* WAVE */
-      {0},                                                                                    /* BBOX: no TUNE */
-      {0, 0, 0, 0, 0, 0, 0, MU_TUNE},                                                         /* DDRW */
+      {MU_VOC1, MU_VOC2, 0, MU_VOIC, 0, MU_CLEN, MU_CVOL, MU_TUNE},                          /* VO-6 */
+      {MU_SID_PW, MU_PWAD, 0, 0, 0, 0, MU_MFRQ, MU_TUNE},                                    /* SID */
+      {0, MU_MIX, MU_WPM, 0, 0, MU_SFRQ, 0, MU_TUNE},                                        /* WAVE: WP as a share of the window */
+      {MU_PTCH, MU_STRT, 0, 0, MU_RTRG, MU_RTIM},                                             /* BBOX */
+      {0, MU_DMIX, 0, MU_DTIME, MU_BR, MU_WID_DD, MU_BR, MU_TUNE},                            /* DDRW */
       {0, 0, 0, 0, 0, MU_MIX, MU_CHRW, MU_TUNE},                                              /* DENS: ENS's chorus */
       {0},                                                                                    /* GND GND: no knobs */
    };
@@ -66,6 +68,9 @@ static MuKind mu_kind(int machine, int id) {
 /* The knob a value also depends on: DEP sweeps by a part of DEL, WDTH counts from BASE, DWID from DBAS, and a level typed for DSND keeps
  * its side. -1: none. (DPTH and ADD depend on their own DEST, the range.) */
 static int mu_beside(MuKind kind) {
+   if (kind == MU_CLEN || kind == MU_CVOL) return MV_CONS;
+   if (kind == MU_SID_PW) return 0;   /* typing a duty cycle keeps the current half of the sweep */
+   if (kind == MU_WID_DD) return 1;   /* MIX */
    return kind == MU_DEP_CH || kind == MU_DEP_FL || kind == MU_DEP_PH || kind == MU_FEN ? 0 : kind == MU_VEN ? 2 : kind == MU_WDTH ? MU_ID_BASE : kind == MU_DWID ? MU_ID_DBAS : kind == MU_DSND ? MU_ID_DSND : -1;
 }
 /* The step the DEC and REL of both envelopes are read at: what is past a whole one is the next one's. */
@@ -75,7 +80,10 @@ static int mu_step(MuKind kind, int32_t w, int32_t beside) {
    switch (kind) {
    case MU_FAST: case MU_SLOW: case MU_DEC: case MU_DAMP: case MU_HP: case MU_LP: case MU_LP_CH: case MU_ATK: case MU_PORT: case MU_EQG: case MU_TONE: return w >> 16;
    case MU_ADEC: case MU_FDEC: return mu_step_up(w);
-   case MU_SRR: case MU_UNIW: return ms_hi(ms_rnd(ms_mpy(w, 0x80)));
+   case MU_SRR: case MU_UNIW: case MU_WID_DD: return ms_hi(ms_rnd(ms_mpy(w, 0x80)));
+   case MU_RTRG: return (w + 0x8000) >> 16;
+   case MU_DTIME: return w <= 0x8000 ? 0 : 1 + (w >> 16);
+   case MU_SFRQ: return w != 0;
    case MU_DWID: return md_sat(md_w(w) + md_w(beside)) >> 16;
    default: return 0;
    }
@@ -84,9 +92,16 @@ static MuUnit mu_unit(MuKind kind) {
    switch (kind) {
    case MU_SPD: case MU_SPD16: case MU_HP: case MU_LP: case MU_LP_CH: case MU_CNTR: return MU_HZ;
    case MU_EQF: case MU_SRR: case MU_DWID: case MU_PWAD: case MU_TONE: return MU_HZ;
+   case MU_VOC1: case MU_VOC2: case MU_MFRQ: case MU_WPM: case MU_SFRQ: return MU_HZ;
+   case MU_CVOL: case MU_PAN: case MU_MSUS: return MU_DB;
+   case MU_VOIC: case MU_SID_PW: case MU_STRT: case MU_DMIX: return MU_PERCENT;
+   case MU_PTCH: return MU_ST;
+   case MU_RTRG: return MU_HITS;
+   case MU_BR: return MU_BITS;
+   case MU_WID_DD: return MU_CENTS;
    case MU_EQG: case MU_DSND: case MU_LIN: case MU_OPER: case MU_ENV: return MU_DB;   /* ENV above its centre: a time */
    case MU_DFB: case MU_PW: case MU_MIX: case MU_RING: case MU_WIDE: return MU_PERCENT;   /* and SUBX, below */
-   case MU_INTL: return MU_NOTE;
+   case MU_INTL: case MU_DTIME: return MU_NOTE;
    case MU_RED: case MU_RWAVE: case MU_EWAVE: return MU_BLEND;
    case MU_DAMP: return MU_RANGE;
    case MU_FBFM: return MU_RAD;
@@ -136,16 +151,17 @@ static mc_acc mu_base(int32_t w) {
 static double mu_place_hz(int place) { return mc_omega(place < 0 ? 0 : place > 0x63f ? 0x63f : place) * 88200 / (2 * 3.14159265358979323846); }
 /* With the key tracking a position is the note's pitch above: octaves above the machine's frequency. */
 static double mu_place_oct(int place) { return place / 128.0 - 1; }
-/* The blocks in which a level that is multiplied by d each block, and cut off to 24 bits, falls by 60 dB. While it loses many LSBs a
+/* Blocks for a level multiplied by d and cut to 24 bits each block to reach a fraction of full scale. While it loses many LSBs a
  * block the cut takes another half on average; below that it is summed up over the levels at which it loses 1, 2, 3... of them. */
-static double mu_fall_blocks(int32_t d) {
-   const double lose = 1 - d / 8388608.0, full = MF_ONE, low = 0.001 * MF_ONE;
+static double mu_fall_to(int32_t d, double fraction) {
+   const double lose = 1 - d / 8388608.0, full = MF_ONE, low = fraction * MF_ONE;
    double blocks = 0, at = fmin(full, 200 / lose);
    if (full > at || at < low) blocks = log((full * lose + 0.5) / (fmax(at, low) * lose + 0.5)) / -log1p(-lose);
    for (int m = 1; m <= 200; ++m)
       if (m / lose > low && (m - 1) / lose < at) blocks += (fmin(at, m / lose) - fmax(low, (m - 1) / lose)) / m;
    return blocks;
 }
+static double mu_fall_blocks(int32_t d) { return mu_fall_to(d, 0.001); }
 
 /* The samples a second SRR takes the sound down to, off at 0. A block's first one comes earlier than its step says, since the phase
  * carried over loses half its fraction, so they are up to 2.5% more. The phase ends in one cycle of at most 48 blocks, whatever it was. */
@@ -166,12 +182,80 @@ static double mu_srr_hz(int k) {
 /* What a change of word 30 is in semitones. */
 static double mu_semitones(int32_t pmod) { return pmod / 65536.0 * 352 * 12 / 2048; }
 
+/* DDRW waits until the fade reaches 0x7fff00 before accepting another wave.
+ * The stored progress loses the low word at every block. TIME 0 ignores tempo. */
+static double mu_fade_whole(int32_t w, int32_t tick) {
+   const ms_acc a = ms_mpy(w <= 0x8000 ? 0x7eb852 : tick, dp_rate[w >> 16 & 127]);
+   const int32_t step = ms_sat(ms_shl((ms_mpysu(0x21d10, ms_lo(a)) >> 24) + ms_mpy(0x21d10, ms_hi(a)), 11));
+   return step > 0 ? ceil(0x7fff00 / (double)step) * 16 * tick / (44100.0 * 5760) : 0;
+}
+
+/* The two voices detune in opposite directions, most at the centre of MIX. */
+static double mu_dd_cents(int32_t w, int32_t mix, int voice) {
+   const int i = mu_step(MU_WID_DD, w, 0);
+   const int32_t depth = 0x7fffff - abs(2 * mix - 0x800000);
+   const int32_t delta = ms_sat(ms_mpy(depth, dp_ratio[voice][i] - 0x400000));
+   return 1200 * log2(1 + delta / 4194304.0);
+}
+
 /* What word w does, in the unit of mu_unit. beside: the word of the knob mu_beside names; for DPTH and ADD their DEST's.
  * Infinite: GATE off, LP and WDTH open, SRR and DSND off, a decay that holds, a level at 0. 0: an LFO stands still, no HOLD, PORT off. */
 static double mu_value(MuKind kind, int32_t w, int32_t beside) {
    const double t = w / 8388608.0;
    const int k = w >> 16, whole = (w + 0x8000) >> 16, range = (beside + 0x8000) >> 16 & 7;
    switch (kind) {
+   case MU_VOC1: case MU_VOC2: {   /* vowel targets, before the consonant moves them. VO-6 runs these at 44.1 kHz */
+      const int32_t f = kind == MU_VOC1 ? 0x3c0d29 + ms_sat(ms_mpy(0x1300a8, w)) : 0x49f427 + ms_sat(ms_mpy(0x19aa73, w));
+      return mu_place_hz(ms_hi(ms_mpy(f, 0x614)) + 139) / 2;
+   }
+   case MU_VOIC: return 100 * (w >> 9) / 16384.0;   /* noise share of the source crossfade */
+   case MU_CLEN: {   /* extra hold, also used to delay the vowel or its cut */
+      const MvSetup *c = &mv_setup[mv_index(beside)];
+      if (!c->hold_clen && !c->wait_clen && c->count != 2) return NAN;
+      const int32_t q = ms_sat(ms_mpy(w, w));
+      return ms_sat(ms_mpy(0x562, ms_sat(ms_mpy(q, q)))) * 16 / 44.1;
+   }
+   case MU_CVOL: {
+      const MvSetup *c = &mv_setup[mv_index(beside)];
+      if (!c->vol_cvol) return NAN;
+      return 20 * log10(ms_sat(ms_w(c->vol) + ms_mpy(c->vol_cvol, w)) / 8388608.0);
+   }
+   case MU_SID_PW: return 100 * fabs(t - 0.5);   /* positive part of the signed phase above |2 PW|, with PWAD at rest */
+   case MU_MFRQ: {
+      const ms_acc a = dp_index_freq(ms_mpy(0x2000, w) + ms_w(0x800)) >> 18;
+      return ms_sat(dp_lsr(dp_uu(ms_lo(a), 0xfd9fb3), 2)) * (12 * 44100.0 / 16777216);
+   }
+   case MU_WPM: return (w >> 10) * (44100.0 / 16 / 16777216);
+   case MU_SFRQ: {   /* unlike MFRQ, sync resets the window on whole block boundaries */
+      if (!w) return 0;
+      const ms_acc f = dp_index_freq(ms_mpy(0x1a00, w) + ms_w(0x1000));
+      const int blocks = ms_lo(dp_div(ms_w(0xac44), ms_sat(ms_shl(f, 12)), 17)) >> 4;
+      return 44100.0 / 16 / (blocks ? blocks : 1);
+   }
+   case MU_PTCH: return (ms_hi(ms_mpy(0x2000, w)) - 4096) * (12.0 / 2048);   /* BBOX relative to PTCH 64 */
+   case MU_STRT: return 50 * t;   /* half the scaled sample length, before the cut to whole words */
+   case MU_RTRG: return whole >= 127 ? INFINITY : whole + 1;   /* initial hit included */
+   case MU_RTIM: return ceil(8388608.0 / (0xc00 + ms_hi(ms_mpy(0x60000, w)))) * 16 / 44.1;
+   case MU_DMIX: return 100 * ms_sat(ms_shl(ms_mpy(0x2a9296, w), 1)) / (double)0x547ae1;
+   case MU_DTIME: return mu_fade_whole(w, beside);
+   case MU_BR: {   /* the intermediate sample is an integer from -down to down-1 */
+      MonoDdrw d;
+      dd_bright(&d, w);
+      return 1 + log2(d.x[0x31]);
+   }
+   case MU_WID_DD: return mu_dd_cents(w, beside, 2);
+   case MU_PAN: {   /* channel gain difference, positive to the right */
+      int32_t p[2];
+      ms_pan(w, p);
+      return p[0] <= 1 ? -INFINITY : p[1] <= 1 ? INFINITY : 20 * log10(p[0] / (double)p[1]);
+   }
+   /* MULTI ENV is squared at LEVEL. Its -60 dB point is -30 dB at the envelope,
+    * and its sustain is already squared once in mk_env. */
+   case MU_MFALL: return k < 127 ? mu_fall_to(-mf_decay[k], sqrt(0.001)) * 16 / 44.1 : INFINITY;
+   case MU_MSUS: {
+      const int32_t env = mc_sat(mc_mpy(w, w)), gain = mc_sat(mc_mpy(env, env));
+      return gain ? 20 * log10(gain / 8388608.0) : -INFINITY;
+   }
    case MU_INP: return w ? 40 * log10(2 * t) : -INFINITY;                                      /* x 4 INP^2 */
    case MU_SPD: return mu_rate_hz(w, 0x9566);
    case MU_SPD16: return mu_rate_hz(w, 0x956);
@@ -290,12 +374,14 @@ static void mu_digits(double x, const char *unit, char *out, size_t cap) {
 /* Cents, one decimal below ten, without their unit. */
 static void mu_cents(double x, char out[16]) { snprintf(out, 16, "%.*f", x >= 0.05 && x < 9.95, x); }
 static void mu_text(MuKind kind, double x, char *out, size_t cap) {
-   const bool rate = kind == MU_SPD || kind == MU_SPD16 || kind == MU_PWAD;
+   const bool rate = kind == MU_SPD || kind == MU_SPD16 || kind == MU_PWAD || kind == MU_WPM;
    const char *sign = x < 0 ? MU_MINUS : "+";
    char t[32];
+   if (isnan(x)) { snprintf(out, cap, "unused"); return; }   /* VO-6: depends on CONS */
    switch (mu_unit(kind)) {
    case MU_HZ:
-      if (kind == MU_FEN) {   /* up or down */
+      if (kind == MU_SFRQ && !x) snprintf(out, cap, "off");
+      else if (kind == MU_FEN) {   /* up or down */
          if (fabs(x) >= 999.5) mu_digits(fabs(x) / 1000, " kHz", t, sizeof t); else mu_digits(fabs(x), " Hz", t, sizeof t);
          snprintf(out, cap, "%s%s", fabs(x) < 0.005 ? "" : sign, t);
       } else if (rate && !(x > 0)) snprintf(out, cap, "stopped");
@@ -309,14 +395,26 @@ static void mu_text(MuKind kind, double x, char *out, size_t cap) {
       if (x >= 999.5) mu_digits(x / 1000, " s", t, sizeof t);
       else if (kind == MU_SLOW) snprintf(t, sizeof t, "%.*f ms rise", x < 9.95, x);   /* only while the gain's target rises */
       else mu_digits(x, " ms", t, sizeof t);
-      snprintf(out, cap, "%s%s", mu_beside(kind) >= 0 ? MU_PLUSMINUS : "", t);
+      snprintf(out, cap, "%s%s", kind == MU_DEP_CH || kind == MU_DEP_FL ? MU_PLUSMINUS : "", t);
       break;
    case MU_DB:
-      if (kind == MU_ENV && x > 0) mu_digits(x < 999.5 ? x : x / 1000, x < 999.5 ? " ms" : " s", out, cap);
+      if (kind == MU_PAN) {
+         if (isinf(x)) snprintf(out, cap, "%s", x < 0 ? "left" : "right");
+         else if (fabs(x) < 0.05) snprintf(out, cap, "center");
+         else snprintf(out, cap, "%c %.1f dB", x < 0 ? 'L' : 'R', fabs(x));
+      } else if (kind == MU_ENV && x > 0) mu_digits(x < 999.5 ? x : x / 1000, x < 999.5 ? " ms" : " s", out, cap);
       else if (isinf(x)) snprintf(out, cap, kind == MU_DSND ? "off" : MU_MINUS "\xe2\x88\x9e dB");
       else snprintf(out, cap, "%s%.1f dB", fabs(x) < 0.05 ? "" : sign, fabs(x));
       break;
-   case MU_PERCENT: snprintf(out, cap, "%s%.*f%%", fabs(x) >= 0.05 && (kind == MU_FB_CH || kind == MU_FB_PH || kind == MU_FB_FL) ? sign : "", fabs(x) < 99.95, fabs(x)); break;   /* a feedback has a sign */
+   case MU_PERCENT:
+      if (kind == MU_VOIC) snprintf(out, cap, "%.1f%% noise", x);
+      else snprintf(out, cap, "%s%.*f%%", fabs(x) >= 0.05 && (kind == MU_FB_CH || kind == MU_FB_PH || kind == MU_FB_FL) ? sign : "", fabs(x) < 99.95, fabs(x));
+      break;
+   case MU_BITS: snprintf(out, cap, "%.*f bits", fabs(x - round(x)) >= 0.05, x); break;
+   case MU_HITS:
+      if (isinf(x)) snprintf(out, cap, "loop");
+      else snprintf(out, cap, "%.0f hit%s", x, x == 1 ? "" : "s");
+      break;
    case MU_RATIO: mu_digits(x, ":1", out, cap); break;
    case MU_DEGREES: snprintf(out, cap, "%.0f" MU_DEGREE, x); break;
    case MU_TIMES: snprintf(out, cap, MU_CROSS "%.3f", x); break;
@@ -366,12 +464,23 @@ static void mu_text(MuKind kind, double x, char *out, size_t cap) {
    case MU_RAD: snprintf(out, cap, "%.2f rad", x); break;
    }
 }
+/* DDRW's lower interval depends on MIX as well as the upper interval.
+ * The small spacing near zero fits better as a single signed pair. */
+static void mu_dd_text(int32_t w, int32_t mix, char *out, size_t cap) {
+   const double up = mu_dd_cents(w, mix, 2), down = -mu_dd_cents(w, mix, 1);
+   if (up < 9.95) { mu_text(MU_WID_DD, up, out, cap); return; }
+   snprintf(out, cap, MU_MINUS "%.0f/+%.0f ct", down, up);
+}
 /* A text with a unit, as typed: "8 Hz", "1.2k", "250 ms", "-20 dB", "35%", "2:1", "90 deg", "x2", "-12 st", "20 ct", "2 oct". Its value in the knob's unit. */
 static bool mu_read(MuKind kind, const char *text, double *x) {
    char t[48];
    size_t n = 0;
    if (mu_unit(kind) == MU_CENTS && strchr(text, '/')) text = strchr(text, '/') + 1;   /* UNIW's two: the one above */
    while (*text == ' ') ++text;
+   if (kind == MU_PAN && (*text == 'L' || *text == 'l' || *text == 'R' || *text == 'r')) {
+      if (*text == 'L' || *text == 'l') t[n++] = '-';
+      for (++text; *text == ' '; ++text) {}
+   }
    if (!strncmp(text, MU_PLUSMINUS, 2)) text += 2;
    if (!strncmp(text, MU_MINUS, 3)) { t[n++] = '-'; text += 3; }
    bool times = false;
@@ -391,7 +500,7 @@ static bool mu_read(MuKind kind, const char *text, double *x) {
    const bool ms = !strcasecmp(unit, "ms"), s = !strcasecmp(unit, "s");
    switch (mu_unit(kind)) {
    case MU_HZ:
-      if ((kind == MU_SPD || kind == MU_SPD16 || kind == MU_PWAD) && (ms || s) && *x > 0) { *x = (ms ? 1000 : 1) / *x; return true; }   /* its period */
+      if ((kind == MU_SPD || kind == MU_SPD16 || kind == MU_PWAD || kind == MU_WPM) && (ms || s) && *x > 0) { *x = (ms ? 1000 : 1) / *x; return true; }   /* its period */
       if (!strcasecmp(unit, "khz") || !strcasecmp(unit, "k")) { *x *= 1000; return true; }
       return !strcasecmp(unit, "hz");
    case MU_MS:
@@ -400,7 +509,9 @@ static bool mu_read(MuKind kind, const char *text, double *x) {
    case MU_DB:
       if (kind == MU_ENV && (ms || s)) { *x *= s ? 1000 : 1; return *x > 0; }
       return !strcasecmp(unit, "db") && !(kind == MU_ENV && *x > 0);
-   case MU_PERCENT: return !strcmp(unit, "%");
+   case MU_PERCENT: return !strcmp(unit, "%") || (kind == MU_VOIC && !strcasecmp(unit, "% noise"));
+   case MU_BITS: return !strcasecmp(unit, "bit") || !strcasecmp(unit, "bits");
+   case MU_HITS: return !strcasecmp(unit, "hit") || !strcasecmp(unit, "hits");
    case MU_RATIO: return !strcmp(unit, ":1");
    case MU_DEGREES: return !strcmp(unit, MU_DEGREE) || !strcasecmp(unit, "deg");
    case MU_TIMES:
@@ -416,7 +527,7 @@ static bool mu_read(MuKind kind, const char *text, double *x) {
    case MU_CENTS: case MU_ST: {
       const double ct = !strcasecmp(unit, "ct") || !strcasecmp(unit, "cent") || !strcasecmp(unit, "cents") ? 1 : !strcasecmp(unit, "st") ? 100 : !strcasecmp(unit, "oct") ? 1200 : 0;
       *x *= mu_unit(kind) == MU_ST ? ct / 100 : ct;
-      if (mu_unit(kind) == MU_ST && kind != MU_ADD) *x = kind == MU_DPTH_DOWN ? -fabs(*x) : fabs(*x);   /* DPTH has no sign of its own */
+      if (mu_unit(kind) == MU_ST && kind != MU_ADD && kind != MU_PTCH) *x = kind == MU_DPTH_DOWN ? -fabs(*x) : fabs(*x);   /* DPTH has no sign of its own */
       return ct > 0;
    }
    case MU_NOTE: case MU_BLEND: case MU_RANGE: return false;
@@ -432,7 +543,8 @@ static bool mu_find(MuKind kind, double x, int32_t beside, double *v) {
    int at = 0;
    for (int k = 0; k <= 1270; ++k) {
       const double y = mu_value(kind, mu_word(k / 10.0), beside), gap = fabs(y - x);
-      if (isinf(y) || (unit == MU_NOTE && !(y > 0))) continue;
+      if (!isfinite(y) || (unit == MU_NOTE && !(y > 0))) continue;
+      if (kind == MU_SID_PW && ((k < 640 && beside > 0x400000) || (k > 640 && beside <= 0x400000))) continue;
       if (kind == MU_ENV && (x > 0) != (y > 0)) continue;   /* a time, or a level */
       if (kind == MU_DSND && (k >= 640) != (beside >= 0x400000)) continue;
       lo = fmin(lo, y);
@@ -453,12 +565,17 @@ static bool mu_find(MuKind kind, double x, int32_t beside, double *v) {
 /* As typed, with a unit or a word. False: no such text, or out of reach. Not MU_NOTE's. */
 static bool mu_typed(MuKind kind, const char *text, int32_t beside, double *v) {
    double x = 0;
+   if (kind == MU_PAN && (!strcasecmp(text, "center") || !strcasecmp(text, "centre") || !strcasecmp(text, "0 dB"))) { *v = 64; return true; }
+   if (kind == MU_SID_PW) {
+      if (!mu_read(kind, text, &x) || x < 0 || x > 50) return false;
+      return mu_find(kind, x, x > 49.21875 ? 0 : beside, v);
+   }
    const bool every = mu_unit(kind) == MU_BLEND || mu_unit(kind) == MU_RANGE;   /* their texts are words: any step's may be typed */
    for (int k = 0; k <= 127; k += every ? 1 : k ? 63 : 64) {   /* else the ends that are words: "stopped", "off", "open", "holds"; DSND is off in the middle */
       char t[32];
       if (!every && (k == 64) != (kind == MU_DSND)) continue;
       mu_text(kind, mu_value(kind, k << 16, beside), t, sizeof t);
-      if (!strcasecmp(text, t)) { *v = k; return true; }
+      if (!strcasecmp(text, t) && strcmp(t, "unused")) { *v = k; return true; }
    }
    return mu_read(kind, text, &x) && mu_find(kind, x, beside, v);
 }

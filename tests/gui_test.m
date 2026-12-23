@@ -1519,7 +1519,7 @@ int main(int argc, char **argv) {
       const int pan = P_AMP + 6;
       char t[CLAP_NAME_SIZE];
       PA->value_to_text(P, pan, 64, t, sizeof t);
-      CHECK(!strcmp(t, "0.0"), "PAN at the centre reads %s", t);
+      CHECK(!strcmp(t, "0.0 (R 0.1 dB)"), "PAN at the centre reads %s", t);
       move(4, 300);
       const uint64_t plain = viewHash();
       move(kx(1, 6), ky(6));
@@ -2664,9 +2664,9 @@ int main(int argc, char **argv) {
          pump();
       };
       const SEL enter = @selector(insertNewline:), esc = @selector(cancelOperation:);
-      enum { MACHINES = 16, ENS = 11 };
-      static const char *const fx[MACHINES] = {"thru", "reverb", "chorus", "dynamix", "ringmod", "phaser", "flanger", "sin", "nois", "saw", "puls", "ens", "fmstat", "fmpar", "fmdyn", "vo6"};
-      static const int lines[MACHINES] = {1, 7, 8, 8, 4, 7, 7, 1, 2, 7, 7, 5, 6, 5, 6, 1};   /* knobs of SYN with a second line; 7 of AMP, 6 of FILT, all of EFX and the LFO's SPD, INTL and DPTH have one */
+      enum { MACHINES = 21, ENS = 11, DENS = 20 };
+      static const char *const fx[MACHINES] = {"thru", "reverb", "chorus", "dynamix", "ringmod", "phaser", "flanger", "sin", "nois", "saw", "puls", "ens", "fmstat", "fmpar", "fmdyn", "vo6", "sid", "wave", "bbox", "ddrw", "dens"};
+      static const int lines[MACHINES] = {1, 7, 8, 8, 4, 7, 7, 1, 3, 7, 7, 5, 6, 5, 6, 6, 4, 4, 4, 6, 3};   /* knobs of SYN with a second line; 8 of AMP, 6 of FILT, all of EFX and the LFO's SPD, INTL and DPTH have one */
       W = [[NSWindow alloc] initWithContentRect:NSMakeRect(-6000, -6000, MT_GUI_W, MT_GUI_H) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
       W.releasedWhenClosed = NO;
       clap_window_t pw = {CLAP_WINDOW_API_COCOA, {(__bridge void *)W.contentView}};
@@ -2682,7 +2682,7 @@ int main(int argc, char **argv) {
          CHECK(g->create(P, CLAP_WINDOW_API_COCOA, false) && g->set_parent(P, &pw) && g->show(P), "%s gui", fx[f_]);
          V = W.contentView.subviews.firstObject;
          draw();
-         CHECK(sized(8.5) == lines[f_] + 25, "%s: %d second lines, with AMP's, FILT's, EFX's, SPD's, INTL's, DPTH's and TRK LV's", fx[f_], sized(8.5));
+         CHECK(sized(8.5) == lines[f_] + 26, "%s: %d second lines, with AMP's, FILT's, EFX's, SPD's, INTL's, DPTH's and TRK LV's", fx[f_], sized(8.5));
          snprintf(name, sizeof name, "29_units_%s", fx[f_]);
          shot(dir, name);
          for (int k = 0; k < 8; ++k) {
@@ -2694,7 +2694,7 @@ int main(int argc, char **argv) {
                const size_t n = [NSString stringWithUTF8String:t].length;
                if (n > most) { most = n; at_[3] = v; strcpy(longest, t); }
             }
-            for (int j = 0; j < 4 && strchr(longest, '(') && !(f_ == ENS && k < 3); ++j) {   /* PCH2-4's ratios are the unit's, and larger */
+            for (int j = 0; j < 4 && strchr(longest, '(') && !((f_ == ENS || f_ == DENS) && k < 3); ++j) {   /* PCH2-4's ratios are the unit's, and larger */
                setp(P_SYN + k, at_[j]);
                draw();
                char both[CLAP_NAME_SIZE];
@@ -2796,7 +2796,7 @@ int main(int argc, char **argv) {
                   setp(P_AMP + k, at_[j]);
                   draw();
                   CHECK(PA->value_to_text(P, P_AMP + k, at_[j], t, sizeof t), "text");
-                  const BOOL has = k != 6 && k != 10 && k != 11;   /* PAN, HPQ, LPQ */
+                  const BOOL has = k != 10 && k != 11;   /* HPQ, LPQ */
                   snprintf(both, sizeof both, has ? "%s (%s)" : "%s", top(1 + k / 8, k % 8), low(1 + k / 8, k % 8));
                   CHECK(!strcmp(t, both), "knob %d at %d: drawn '%s', not '%s'", k, at_[j], both, t);
                   const Text *a = under(kx(1 + k / 8, k % 8), ky(k % 8) + 49, 8.5);
@@ -3026,7 +3026,7 @@ int main(int argc, char **argv) {
       click(200, 7);
       CHECK(menu.numberOfItems == 9 && menu.itemArray[7].isSeparatorItem && !strcmp(menu.itemArray[8].title.UTF8String, "Hide Precise Values") && menu.itemArray[8].enabled && !menu.itemArray[8].state, "the line: %s", menu.itemArray.lastObject.title.UTF8String);
       draw();
-      CHECK(sized(8.5) == 33 && sized(7.5) == 3, "before: %d second lines, %d cycles", sized(8.5), sized(7.5));
+      CHECK(sized(8.5) == 34 && sized(7.5) == 3, "before: %d second lines, %d cycles", sized(8.5), sized(7.5));
       const uint64_t shownHash = viewHash();
       CGFloat (^name)(void) = ^CGFloat { for (int i = 0; i < texts; ++i) if (!strcmp(text[i].t, "LFO1") && text[i].size == 12) return text[i].r.origin.y; return -1; };
       CHECK(name() == 18, "LFO1 over its cycle: %g", name());
@@ -3070,7 +3070,7 @@ int main(int argc, char **argv) {
       textRescans = 0;
       toggle();
       draw();
-      CHECK(sized(8.5) == 33 && sized(7.5) == 3 && textRescans == 2 && viewHash() == shownHash, "shown again: %d, %d, %d rescans", sized(8.5), sized(7.5), textRescans);
+      CHECK(sized(8.5) == 34 && sized(7.5) == 3 && textRescans == 2 && viewHash() == shownHash, "shown again: %d, %d, %d rescans", sized(8.5), sized(7.5), textRescans);
       CHECK(!strcmp(read(), "editor_width 1710\nhide_precisely 7\nno\xe9l and the rest\nhide_precise 0\n"), "the file: %s", file);
       /* another process changes the file: the open editor sees it within a moment, and the hosts hear */
       textRescans = 0;
@@ -3083,13 +3083,13 @@ int main(int argc, char **argv) {
       unlink(settings);
       wait();
       draw();
-      CHECK(sized(8.5) == 33 && textRescans == 4, "the file gone: %d second lines, %d rescans", sized(8.5), textRescans);
+      CHECK(sized(8.5) == 34 && textRescans == 4, "the file gone: %d second lines, %d rescans", sized(8.5), textRescans);
       static const char *const no[] = {"", "hide_precise", "hide_precise 0", "hide_precise x\n", "hide_precisely 1\n", "  hide_precise 1\n", "#hide_precise 1\n", "hide_precise -1\n"};
       for (int i = 0; i < 8; ++i) {
          write_(no[i]);
          wait();
          draw();
-         CHECK(sized(8.5) == 33, "'%s' hides", no[i]);
+         CHECK(sized(8.5) == 34, "'%s' hides", no[i]);
       }
       /* it cannot be saved: a line in the log, and nothing changes */
       write_("editor_width 1400\n");
@@ -3097,7 +3097,7 @@ int main(int argc, char **argv) {
       chmod(settings, 0444);
       toggle();
       draw();
-      CHECK(sized(8.5) == 33 && !strcmp(read(), "editor_width 1400\n"), "an unwritable file: %d second lines, %s", sized(8.5), file);
+      CHECK(sized(8.5) == 34 && !strcmp(read(), "editor_width 1400\n"), "an unwritable file: %d second lines, %s", sized(8.5), file);
       chmod(settings, 0644);
       NSString *log = [NSString stringWithContentsOfFile:[NSString stringWithFormat:@"%s/Library/Logs/Mono Extra.log", home] encoding:NSUTF8StringEncoding error:nil];
       CHECK([log containsString:@"could not save the settings"], "the log says nothing");

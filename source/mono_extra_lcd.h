@@ -59,7 +59,7 @@ static void xd_ring(uint8_t *l, int cx, int cy) {
    }
    xg_end();
 }
-static void xd_dial_as(uint8_t *l, int cx, int cy, double value, int number) {   /* number: the editor writes it in the dial, 1 as it is, 2 from -64 */
+static XGOp *xd_dial_as(uint8_t *l, int cx, int cy, double value, int number) {   /* number: the editor writes it in the dial, 1 as it is, 2 from -64 */
    const double a = (-150.0 + 300.0 * clamp(value, 0, 127) / 127.0) * 3.14159265358979 / 180.0;
    XGOp *o = xg_begin(l, XG_DIAL, cx, cy, 11, 11, (int)lround(clamp(value, 0, 127) * 100));
    if (o) o->font = (uint8_t)number;
@@ -67,6 +67,7 @@ static void xd_dial_as(uint8_t *l, int cx, int cy, double value, int number) {  
    xf_pixel(l, cx - 5, cy + 5, 1); xf_pixel(l, cx + 5, cy + 5, 1);   /* where it ends either way */
    xf_fill(l, cx + (int)lround(sin(a) * 2.5 - 0.5), cy + (int)lround(-cos(a) * 2.5 - 0.5), 2, 2, 1);
    xg_end();
+   return o;
 }
 
 static void xd_dial(uint8_t *l, int cx, int cy, double value) { xd_dial_as(l, cx, cy, value, 0); }

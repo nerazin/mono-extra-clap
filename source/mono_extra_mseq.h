@@ -347,6 +347,19 @@ static void ms_cell(Extra *x, int k, XGCell *c, int v) {
    c->value = (int16_t)(v * 100);
    snprintf(c->name, sizeof c->name, "%s", ms_name[k]);
    ms_value_text(k, v, c->number, sizeof c->number);
+   if (mt_ui_precise_hidden()) return;
+   /* The first MIDI clock counts at the note itself. Keep the raw LEN in the
+    * box and its duration underneath. INF and PCHG already say what is sent. */
+   if (k == MS_LEN && v < 127) {
+      snprintf(c->number, sizeof c->number, "%d", v);
+      su_clock_text(mx_tr(x, x->track), v, c->precise, sizeof c->precise);
+   } else if (k == MS_VEL) snprintf(c->precise, sizeof c->precise, "out %d", v | 1);
+   else if (k == MS_PB) snprintf(c->precise, sizeof c->precise, "%s%.1f%%", v > 64 ? "+" : "", (v - 64) * (100.0 / 64));
+   else if (k >= MS_CC && !x->song) {   /* SONG has room for only the value */
+      const int cc = ms_slot(x)[G_MIDI_CC + 4 * x->track + k - MS_CC];
+      if (cc == 0xff) snprintf(c->precise, sizeof c->precise, "pressure");
+      else snprintf(c->precise, sizeof c->precise, "CC %d", cc & 127);
+   }
 }
 /* A TRIG key as a key of the keyboard: its note on the track's channel (0x24c3fa passes it on, source 0x20 + the track). */
 static void ms_trig_play(Extra *x, int i, bool down) {

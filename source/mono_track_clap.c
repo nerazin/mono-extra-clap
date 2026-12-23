@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.24.3"
+#define MT_VERSION "0.25.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -1259,6 +1259,8 @@ static void follow_tempo(Plugin *s, const clap_event_transport_t *tr) {
    const float bpm_was = atomic_exchange_explicit(&s->ui.bpm, bpm, memory_order_relaxed), bar_was = atomic_exchange_explicit(&s->ui.bar, bar, memory_order_relaxed);
    if (bpm == bpm_was && bar == bar_was) return;
    const double echo = echo_whole(value(s, P_DTIM));
+   if (s->machine == MT_DDRW && tick_of(bpm) != tick_of(bpm_was))   /* TIME rounds the fade to blocks */
+      atomic_store_explicit(&s->text_due, true, memory_order_relaxed);
    bool changed = bar != bar_was || echo_ms(echo, bpm) < ECHO_MS || echo_ms(echo, bpm_was) < ECHO_MS;
    for (int l = 0; l < 3; ++l) {
       const double whole = lfo_cycle((int)lrint(value(s, P_LFO + 8 * l + L_SPD)), (int)lrint(value(s, P_LFO + 8 * l + L_MULT)));
@@ -1626,6 +1628,7 @@ _Static_assert(MU_ID_BASE == P_FILT && MU_ID_DSND == P_EFX + 4 && MU_ID_DBAS == 
 /* The knobs that read in real units too, in brackets: SPD, DTIM and mono_track_units.h's. */
 static bool precise(int m, int id) { return list_field(id) == L_SPD || id == P_DTIM || mu_kind(m, id); }
 static _Atomic bool precise_hidden;   /* a setting of the editor's: none of them reads so, in any instance */
+bool mt_ui_precise_hidden(void) { return atomic_load_explicit(&precise_hidden, memory_order_relaxed); }
 /* The parameter such a text also comes from: MULT for an SPD, DEL for DEP, DPTH's and ADD's DEST. -1: none. */
 static int beside(int m, int id) {
    const MuKind kind = mu_kind(m, id);
@@ -1659,12 +1662,13 @@ static void real_text(const Plugin *s, MuKind kind, double x, char *out, uint32_
 /* A knob, and what it does at the value that reads so. */
 static void unit_text(const Plugin *s, MuKind kind, int id, double v, double by, char *out, uint32_t cap) {
    double x = stepped(id) ? lrint(clamp(v, 0, 127)) : lrint(clamp(v, 0, 127) * 10) / 10.0;
-   const int32_t side = kind == MU_INTL ? tick_of(atomic_load_explicit(&s->ui.bpm, memory_order_relaxed)) : knob_word(by);   /* INTL's is the tempo */
+   const int32_t side = kind == MU_INTL || kind == MU_DTIME ? tick_of(atomic_load_explicit(&s->ui.bpm, memory_order_relaxed)) : knob_word(by);   /* INTL and DDRW TIME use tempo */
    const int step = mu_step(kind, knob_word(v), side), reads = mu_step(kind, knob_word(x), side);
    x += step < reads ? -0.1 : step > reads ? 0.1 : 0;   /* 63.96 plays as 63 and reads 63.9 */
    char n[32], t[32];
    number_text(s->machine, id, x, n, sizeof n);
-   real_text(s, kind, mu_value(kind, knob_word(x), side), t, sizeof t);
+   if (kind == MU_WID_DD) mu_dd_text(knob_word(x), side, t, sizeof t);
+   else real_text(s, kind, mu_value(kind, knob_word(x), side), t, sizeof t);
    snprintf(out, cap, "%s (%s)", n, t);
 }
 /* by: the value of the parameter beside() names. */
@@ -1770,8 +1774,16 @@ static bool value_of(const Plugin *s, int id, const char *text, double by, doubl
       double whole;
       const MuKind kind = kind_of(s, id);
       if (kind && mu_unit(kind) == MU_NOTE) {
-         if (!strcasecmp(text, kind == MU_HOLD ? "none" : "off")) { *v = 0; return true; }
-         if (cycle_typed(s, text, &whole)) return mu_find(kind, whole, kind == MU_INTL ? tick_of(atomic_load_explicit(&s->ui.bpm, memory_order_relaxed)) : 0, v);
+         if (kind != MU_DTIME && !strcasecmp(text, kind == MU_HOLD ? "none" : "off")) { *v = 0; return true; }
+         const int tick = kind == MU_INTL || kind == MU_DTIME ? tick_of(atomic_load_explicit(&s->ui.bpm, memory_order_relaxed)) : 0;
+         if (cycle_typed(s, text, &whole)) return mu_find(kind, whole, tick, v);
+         if (kind == MU_DTIME && !strncmp(text, "\u2248", 3)) {   /* an approximate note label pasted on its own */
+            for (int k = 1; k <= 127; ++k) {
+               char label[32];
+               real_text(s, kind, mu_fade_whole(k << 16, tick), label, sizeof label);
+               if (!strcasecmp(text, label)) { *v = k; return true; }
+            }
+         }
       } else if (kind) {
          if (mu_typed(kind, text, knob_word(by), v)) return true;
       } else if ((spd || id == P_DTIM) && cycle_typed(s, text, &whole)) {   /* a host types one parameter: the SPD for the MULT there is, if it reaches */
@@ -2173,7 +2185,6 @@ bool mt_ui_precise(const clap_plugin_t *p, int id) { return precise(((const Plug
 int mt_ui_beside(const clap_plugin_t *p, int id) { return beside(((const Plugin *)p->plugin_data)->machine, id); }
 void mt_ui_text(const clap_plugin_t *p, int id, double v, double by, char *out, uint32_t cap) { text_of(p->plugin_data, id, v, by, out, cap); }
 bool mt_ui_value(const clap_plugin_t *p, int id, const char *text, double by, double *v) { return value_of(p->plugin_data, id, text, by, v); }
-bool mt_ui_precise_hidden(void) { return atomic_load_explicit(&precise_hidden, memory_order_relaxed); }
 void mt_ui_hide_precise(bool hide) {
    if (atomic_exchange_explicit(&precise_hidden, hide, memory_order_relaxed) == hide) return;
    for (const Plugin *s = instances; s; s = s->next) rescan(s, CLAP_PARAM_RESCAN_TEXT);

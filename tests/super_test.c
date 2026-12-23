@@ -444,6 +444,30 @@ int main(int argc, char **argv) {
       CHECK(ports->count(p, true) == 1 && ports->count(p, false) == 3, "ports");
       done(p);
    }
+   {  /* Setup controls keep their raw values and accept useful units from a host. */
+      const clap_plugin_t *p = create(44100);
+      const clap_plugin_params_t *pa = p->get_extension(p, CLAP_EXT_PARAMS);
+      char t[CLAP_NAME_SIZE];
+      double v = -1;
+      CHECK(pa->value_to_text(p, OWN + SPLIT_KEY, 60, t, sizeof t) && !strcmp(t, "60 (C4)"), "split: %s", t);
+      CHECK(pa->text_to_value(p, OWN + SPLIT_KEY, "C#4", &v) && v == 61, "split typed: %g", v);
+      CHECK(pa->value_to_text(p, OWN + MENV_ATK, 0, t, sizeof t) && !strcmp(t, "0 (0.73 ms)"), "attack: %s", t);
+      CHECK(pa->value_to_text(p, OWN + MENV_SUS, 64, t, sizeof t) && !strcmp(t, "64 (−24.1 dB)"), "sustain: %s", t);
+      CHECK(pa->text_to_value(p, OWN + MENV_SUS, "-24.1 dB", &v) && v == 64, "sustain typed: %g", v);
+      CHECK(!pa->text_to_value(p, OWN + MENV_SUS, "12 dB", &v), "positive sustain became a raw value");
+      CHECK(pa->text_to_value(p, OWN + ARP + 4, "3 oct", &v) && v == 2, "ARP range typed: %g", v);
+      CHECK(pa->value_to_text(p, OWN + MENV_REL, 127, t, sizeof t) && !strcmp(t, "127 (holds)"), "release: %s", t);
+      CHECK(pa->value_to_text(p, OWN + ARP + 1, 5, t, sizeof t) && !strcmp(t, "6 (1/16)"), "ARP SPD: %s", t);
+      CHECK(pa->value_to_text(p, OWN + ARP + 5, 7, t, sizeof t) && !strcmp(t, "8 (1/2)"), "ARP LEN: %s", t);
+      CHECK(pa->text_to_value(p, OWN + ARP + 1, "1/8", &v) && v == 11, "ARP SPD typed: %g", v);
+      set(p, OWN + ARP + 1, 11);
+      CHECK(pa->value_to_text(p, OWN + ARP + 5, 7, t, sizeof t) && !strcmp(t, "8 (1 bar)"), "ARP LEN at SPD 12: %s", t);
+      CHECK(pa->text_to_value(p, OWN + ARP + 5, "1/2", &v) && v == 3, "ARP LEN typed: %g", v);
+      CHECK(pa->value_to_text(p, OWN + JOY + 2, 127, t, sizeof t) && !strcmp(t, "+63 (+2.01 st)"), "JOY pitch: %s", t);
+      set(p, OWN + JOY, 1);
+      CHECK(pa->value_to_text(p, OWN + JOY + 2, 127, t, sizeof t) && !strcmp(t, "+63"), "JOY off pitch: %s", t);
+      done(p);
+   }
    {  /* a note's channel is its track; the outputs */
       for (int ch = 0; ch < 8; ++ch) {
          const clap_plugin_t *p = create(44100);

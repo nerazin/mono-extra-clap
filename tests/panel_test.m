@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_3"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_25_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -1698,17 +1698,21 @@ int main(int argc, char **argv) {
          X->panel(P, 0, &pv);
          CHECK(!strcmp(pv.g.cell[7].precise, "0 ct") && item(@"Hide Precise Values").state == NSControlStateValueOff, "precise values shown: %s", pv.g.cell[7].precise);
          const uint64_t shown = hashRect(lcdRect());
+         const NSRect master = [[V valueForKey:@"_masterGain"] rectValue];
+         const uint64_t withGain = hashRect(master);
          [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil];
          pump();
          X->panel(P, 0, &pv);
          kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
          CHECK(!pv.g.cell[7].precise[0] && strcmp(pv.g.cell[7].number, "0") == 0 && item(@"Hide Precise Values").state == NSControlStateValueOn, "precise values hidden: %s", pv.g.cell[7].precise);
          const uint64_t hidden = hashRect(lcdRect());
+         CHECK(withGain != hashRect(master), "MASTER gain stayed visible");
          CHECK([kept hasSuffix:@"panel_width 1180\nhide_precise 1\n"] && hidden != shown, "hidden: the file %s, the screen", kept.UTF8String);
          [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil];
          pump();
          X->panel(P, 0, &pv);
          kept = [NSString stringWithContentsOfFile:settings encoding:NSUTF8StringEncoding error:nil];
+         CHECK(withGain == hashRect(master), "MASTER gain did not return");
          CHECK(!strcmp(pv.g.cell[7].precise, "0 ct") && [kept hasSuffix:@"hide_precise 0\n"] && hashRect(lcdRect()) != hidden, "shown again: %s, %s", pv.g.cell[7].precise, kept.UTF8String);
       }
       /* a SysEx file: what was taken, in words; a file's only kit is played */
@@ -1915,6 +1919,8 @@ int main(int argc, char **argv) {
       X->button(P, XB_TRIG1, true);
       X->turn(P, a, 127); X->turn(P, a + 2, -12); X->turn(P, a + 4, -127);
       readPanel();
+      CHECK(!cell[0].precise[0] && !strcmp(cell[2].precise, "-18.8%") && !strncmp(cell[4].precise, "CC ", 3),
+            "MIDI lock readouts: %s %s %s", cell[0].precise, cell[2].precise, cell[4].precise);
       CHECK(cell[0].locked == XGL_HELD && !strcmp(cell[0].number, "INF") && !strcmp(cell[2].number, "-12"), "MIDI LEN and PB: %s %s", cell[0].number, cell[2].number);
       X->button(P, XB_TRIG1, false);
       X->button(P, XB_TRIG1 + 4, true); X->turn(P, a + 4, 127); X->button(P, XB_TRIG1 + 4, false);
@@ -1928,6 +1934,8 @@ int main(int argc, char **argv) {
       CHECK(pos(0) < 0 && pos(2) < 0 && pos(4) == 127, "the next MIDI note returns LEN and PB to the kit");
       press(XB_STOP); play(4096); readPanel();
       CHECK(pos(4) < 0, "STOP clears the MIDI lock display");
+      CHECK(!strcmp(cell[0].number, "6") && !strcmp(cell[0].precise, "1/16") && !strcmp(cell[1].precise, "out 101"),
+            "MIDI kit length and velocity: %s %s %s", cell[0].number, cell[0].precise, cell[1].precise);
       P->deactivate(P);
    }
 
@@ -1950,6 +1958,26 @@ int main(int argc, char **argv) {
          pp->flush(P, &in, &out);
          one = NULL;
       };
+      /* The colour display follows the machine and the values on the held step. */
+      X->empty_reset(P);
+      press(XB_TRACK1); press(XB_PAGE_SYN);
+      set(1536, 16); set(0, 96); set(1, 64); set(6, 64); readPanel();
+      CHECK(!strcmp(pn.g.cell[0].precise, "25.0%") && !strcmp(pn.g.cell[1].precise, "1.35 Hz") && !strcmp(pn.g.cell[6].precise, "523 Hz"),
+            "SID readouts: %s %s %s", pn.g.cell[0].precise, pn.g.cell[1].precise, pn.g.cell[6].precise);
+      [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil]; readPanel();
+      CHECK(!*pn.g.cell[0].precise && !*pn.g.cell[1].precise && !*pn.g.cell[6].precise, "SID readouts stayed visible");
+      [V performSelector:NSSelectorFromString(@"hidePrecise:") withObject:nil]; readPanel();
+      set(1536, 15); set(4, 19); readPanel();
+      CHECK(!strcmp(pn.g.cell[5].precise, "31.2 ms") && !strcmp(pn.g.cell[6].precise, "−5.2 dB"), "VO-6 F: %s %s", pn.g.cell[5].precise, pn.g.cell[6].precise);
+      set(4, 0); readPanel();
+      CHECK(!strcmp(pn.g.cell[5].precise, "unused") && !strcmp(pn.g.cell[6].precise, "unused"), "VO-6 without a consonant");
+      set(1536, 19); set(5, 96); readPanel();
+      CHECK(!strcmp(pn.g.cell[5].precise, "−40/+41 ct"), "DDRW WID: %s", pn.g.cell[5].precise);
+      if (!pn.g.main.rec) press(XB_REC);
+      X->button(P, XB_TRIG1, true); X->turn(P, XN_DATA_A + 1, -127); readPanel();
+      CHECK(pn.g.cell[1].locked == XGL_HELD && !strcmp(pn.g.cell[5].precise, "0 ct"), "WID with MIX locked to zero: %s", pn.g.cell[5].precise);
+      X->button(P, XB_TRIG1, false); readPanel();
+      CHECK(!strcmp(pn.g.cell[5].precise, "−40/+41 ct"), "DDRW WID after release: %s", pn.g.cell[5].precise);
       X->empty_reset(P);
       press(XB_TRACK1); press(XB_PAGE_SYN + 2); readPanel();
       const NSPoint A = mid([kv(@"tileRects")[0] rectValue]);

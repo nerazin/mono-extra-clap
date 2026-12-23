@@ -212,6 +212,10 @@ static void su_set(Super *u, int k, double x) {
    if (k < SU_ROUTING && k % SU_PER == SU_MACHINE) { su_machine(u, k / SU_PER, x, MACHINE_HOST); return; }
    if (k >= SU_TR) su_scene_sync(u);   /* first what a load or another pattern put there: the move is of that */
    atomic_store_explicit(&u->value[k], to_bits(x), memory_order_relaxed);
+   /* Changing speed also changes the loop length. JOY ADD follows PAGE and DEST. */
+   const int j = su_joy(k);
+   if (su_arp(k) == A_SPD || (j >= 0 && j < SU_JOY_MIRR && j % 3 != 2))
+      atomic_store_explicit(&u->track[0]->text_due, true, memory_order_relaxed);
    if (k >= SU_PAT_BANK && k < SU_TR) su_pattern_sync(u);
    if (k >= SU_PAT_BANK) su_scene_sync(u);   /* a setting moved, or another pattern's are the ones to show */
    if (k == SU_EDIT) su_changed(u);
@@ -1404,6 +1408,41 @@ static const char *su_name(int k, int v) {
    if (k == SU_POLY) return v ? "ON" : "OFF";
    return k % SU_PER == SU_MACHINE ? machines[v].name + strlen("Mono Track ") : k % SU_PER == SU_INPUT ? su_input[v] : v ? "ON" : "OFF";
 }
+/* One MIDI clock is 1/96 of a whole note. Keep unusual clock counts exact. */
+static void su_clock_text(const Plugin *s, int clocks, char *out, size_t cap) {
+   if (!clocks) { snprintf(out, cap, "instant"); return; }
+   note_text(s, clocks / 96.0, false, out, cap);
+   if (!strncmp(out, "\u2248", 3)) {
+      int d = 96;
+      while (clocks % d || 96 % d) --d;
+      snprintf(out, cap, "%d/%d", clocks / d, 96 / d);
+   }
+}
+static void su_key_text(int n, char *out, size_t cap) {
+   static const char *const key[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+   snprintf(out, cap, "%s%d", key[n % 12], n / 12 - 1);
+}
+static MuKind su_units(const Super *u, int k, int32_t *side) {
+   static const MuKind env[4] = {MU_ATK, MU_MFALL, MU_MSUS, MU_MFALL};
+   if (k >= SU_MENV && k < SU_MENV + 4) return env[k - SU_MENV];
+   const int j = su_joy(k);
+   if (j >= 0 && j < SU_JOY_MIRR && j % 3 == 2 && lrint(su_value(u, k - 2)) == 0) {
+      *side = knob_word(su_value(u, k - 1));
+      return MU_ADD;
+   }
+   return MU_NONE;
+}
+static int su_clocks(const Super *u, int k) {
+   return su_arp(k) == A_LEN ? 1 + (int)lrint(su_value(u, k - A_LEN + A_SPD)) : 1;
+}
+static void su_detail(const Super *u, int k, int n, char *out, size_t cap) {
+   int32_t side = 0;
+   const MuKind kind = su_units(u, k, &side);
+   if (kind) mu_text(kind, mu_value(kind, n << 16, side), out, cap);
+   else if (k == SU_SPLIT_KEY) su_key_text(n, out, cap);
+   else if (su_arp(k) == A_SPD || su_arp(k) == A_LEN) su_clock_text(u->track[0], (n + 1) * su_clocks(u, k), out, cap);
+   else if (su_arp(k) == A_RNGE) snprintf(out, cap, "%d oct", n + 1);
+}
 static bool su_params_to_text(const clap_plugin_t *p, clap_id id, double v, char *out, uint32_t cap) {
    const Super *u = p->plugin_data;
    if (!out || !cap) return false;
@@ -1411,10 +1450,15 @@ static bool su_params_to_text(const clap_plugin_t *p, clap_id id, double v, char
    const int k = (int)(id - SU_OWN);
    if (k >= SU_PARAMS || !isfinite(v)) return false;
    if (k == SU_SWING) snprintf(out, cap, "%d%%", 50 + (int)lrint(clamp(v, 0, su_hi(k))));
-   else if (su_plus1(k)) snprintf(out, cap, "%d", (int)lrint(clamp(v, 0, su_hi(k))) + 1);
-   else if (su_signed(k)) snprintf(out, cap, "%+d", (int)lrint(clamp(v, 0, su_hi(k))) - 64);
-   else if (su_number(k)) snprintf(out, cap, "%d", (int)lrint(clamp(v, 0, su_hi(k))));
-   else snprintf(out, cap, "%s", su_name(k, (int)lrint(clamp(v, 0, su_hi(k)))));
+   else if (su_number(k)) {
+      const int n = (int)lrint(clamp(v, 0, su_hi(k)));
+      char detail[32] = "", number[16];
+      if (!mt_ui_precise_hidden()) su_detail(u, k, n, detail, sizeof detail);
+      if (su_signed(k)) snprintf(number, sizeof number, "%+d", n - 64);
+      else snprintf(number, sizeof number, "%d", n + su_plus1(k));
+      if (*detail) snprintf(out, cap, "%s (%s)", number, detail);
+      else snprintf(out, cap, "%s", number);
+   } else snprintf(out, cap, "%s", su_name(k, (int)lrint(clamp(v, 0, su_hi(k)))));
    return true;
 }
 static bool su_params_from_text(const clap_plugin_t *p, clap_id id, const char *text, double *v) {
@@ -1425,9 +1469,30 @@ static bool su_params_from_text(const clap_plugin_t *p, clap_id id, const char *
    if (k >= SU_PARAMS) return false;
    while (*text == ' ') ++text;
    if (su_number(k)) {
+      int32_t side = 0;
+      const MuKind kind = su_units(u, k, &side);
+      if (kind && mu_typed(kind, text, side, v)) { *v = round(*v); return true; }
+      if (k == SU_SPLIT_KEY && isalpha((unsigned char)*text)) {
+         for (int i = 0; i <= 127; ++i) {
+            char note[12];
+            su_key_text(i, note, sizeof note);
+            if (!strcasecmp(note, text)) { *v = i; return true; }
+         }
+         return false;
+      }
+      double whole;
+      if ((su_arp(k) == A_SPD || su_arp(k) == A_LEN) && cycle_typed(u->track[0], text, &whole)) {
+         const double n = round(whole * 96 / su_clocks(u, k)) - 1;
+         if (!(n >= 0 && n <= su_hi(k))) return false;
+         *v = n;
+         return true;
+      }
       char *end;
       const double x = strtod(text, &end) + (su_signed(k) ? 64 : k == SU_SWING ? -50 : su_plus1(k) ? -1 : 0);
       if (end == text || !isfinite(x) || x < 0 || x > su_hi(k)) return false;
+      /* Accept the full display string. A rejected unit must not become a raw number. */
+      while (*end == ' ') ++end;
+      if ((kind || su_plus1(k)) && *end && *end != '(' && !(su_arp(k) == A_RNGE && !strcasecmp(end, "oct"))) return false;
       *v = lrint(x);
       return true;
    }

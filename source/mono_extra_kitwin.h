@@ -344,7 +344,14 @@ static void assign_draw(Extra *x, uint8_t *l) {
       xg_tint(l, page);   /* in the page's colour; PTCH has none */
       const char *name = dest_name(p->machine, page, dest);
       xd_tiny(l, 30, y + 9, strcmp(name, "-") ? name : "---", 1);
-      xd_dial_as(l, 57, y + 11, as_get(x, t, a->src, 3 * row + 2), 2);
+      const int add = as_get(x, t, a->src, 3 * row + 2);
+      XGOp *dial = xd_dial_as(l, 57, y + 11, add, 2);
+      if (dial && !page && !mt_ui_precise_hidden()) {
+         --dial->y;   /* leave room for the interval on the colour display */
+         char amount[32];
+         mu_text(MU_ADD, mu_value(MU_ADD, add << 16, dest << 16), amount, sizeof amount);
+         xg_put(l, XG_UNIT, 57, y + 17, 18, 0, 0, amount);
+      }
       xd_dots_h(l, 9, 46, y + 15);
    }
    if (a->src == 5 || a->src == 0 || a->src == 2) {   /* the filter's key tracking; a pair's mirror */

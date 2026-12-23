@@ -787,14 +787,20 @@ int main(int argc, char **argv) {
                   if (pm) memmove(pm, pm + 2, strlen(pm + 2) + 1);
                   for (int n = 0; n < 6; ++n) CHECK(!strstr(u, four[n]), "machine %d knob %d: '%s'", m, id, u);
                }
-               const bool page = id >= AMP && id != AMP + 6 && id != FILT + 2 && id != FILT + 3;   /* all but PAN, HPQ, LPQ */
-               static const uint8_t late[6] = {0x80, 0x80, 0x80, 0, 0x80, 0xe0};   /* VO-6, SID, WAVE, BBOX, DDRW: TUNE alone; DENS: CHRL, CHRW and TUNE */
-               static const uint8_t synth[8] = {0x80, 0x03, 0xf7, 0xbf, 0xf8, 0xee, 0xea, 0xee};   /* all but STON, PWRS, the ratios and intervals, UNIX on SAW, SUB on PULS */
+               const bool page = id >= AMP && id != FILT + 2 && id != FILT + 3;   /* HPQ and LPQ depend on the sounding cutoff */
+               static const uint8_t late[6] = {0xeb, 0xc3, 0xa6, 0x33, 0xfa, 0xe0};   /* VO-6, SID, WAVE, BBOX, DDRW and DENS */
+               static const uint8_t synth[8] = {0x80, 0x83, 0xf7, 0xbf, 0xf8, 0xee, 0xea, 0xee};   /* all but STON, PWRS, the ratios and intervals */
                CHECK(ens || !strchr(t, '(') == !(page || (IS_FX(m) && id < 8 && has[m - FX0][id]) || (!IS_FX(m) && id < 8 && (m >= 15 ? late[m - 15] : synth[m]) >> id & 1)), "machine %d knob %d: '%s'", m, id, t);
             }
             e->destroy(e);
          }
          static const struct { int machine, id; double v; const char *text; } between[] = {   /* slow rates as periods; whole steps; tenths */
+            {1, 7, 96, "+32.0 (+100 ct)"},
+            {15, 0, 64, "64.0 (375 Hz)"}, {15, 1, 64, "64.0 (1.16 kHz)"}, {15, 3, 32, "32.0 (25.0% noise)"}, {15, 5, 64, "64.0 (unused)"}, {15, 6, 32, "32.0 (unused)"},
+            {16, 0, 0, "0.0 (50.0%)"}, {16, 0, 64, "64.0 (0.0%)"}, {16, 0, 96, "96.0 (25.0%)"}, {16, 1, 64, "64.0 (1.35 Hz)"}, {16, 6, 64, "0.0 (523 Hz)"},
+            {17, 1, 64, "64.0 (50.0%)"}, {17, 2, 64, "64.0 (0.67 Hz)"}, {17, 5, 0, "0.0 (off)"}, {17, 5, 64, "64.0 (51.0 Hz)"},
+            {18, 0, 32, "32.0 (" M "12.0 st)"}, {18, 1, 127, "127.0 (49.6%)"}, {18, 4, 0, "0.0 (1 hit)"}, {18, 4, 3, "3.0 (4 hits)"}, {18, 4, 127, "127.0 (loop)"}, {18, 5, 64, "64.0 (15.6 ms)"},
+            {19, 1, 64, "0.0 (50.4%)"}, {19, 3, 0, "0.0 (0.4 ms)"}, {19, 3, 32, "32.0 (≈1/2 +3%)"}, {19, 4, 32, "32.0 (13 bits)"}, {19, 5, 96, "96.0 (" M "40/+41 ct)"}, {19, 6, 64, "64.0 (10 bits)"},
             {13, 2, 1, "1.0 (598 s)"}, {13, 2, 4, "4.0 (32.3 s)"}, {13, 2, 7.2, "7.2 (0.10 Hz)"}, {13, 2, 7, "7.0 (10.5 s)"}, {10, 2, 2, "2.0 (stopped)"}, {10, 2, 3, "3.0 (1195 s)"},
             {13, 2, 50.6, "50.6 (5.00 Hz)"}, {13, 2, 50.649, "50.6 (5.00 Hz)"}, {13, 2, -3, "0.0 (stopped)"}, {13, 2, 200, "127.0 (31.5 Hz)"},
             {11, 0, 64.9, "64.9 (3.54 ms)"}, {11, 0, 64.94, "64.9 (3.54 ms)"}, {11, 0, 64.96, "64.9 (3.54 ms)"}, {11, 0, 64.99999, "64.9 (3.54 ms)"}, {11, 0, 64.999999, "65.0 (3.68 ms)"}, {11, 0, 65, "65.0 (3.68 ms)"},
@@ -809,6 +815,9 @@ int main(int argc, char **argv) {
             e->destroy(e);
          }
          static const struct { int machine, id; const char *typed; double v; } typed[] = {   /* -1: refused */
+            {15, 3, "50% noise", 64}, {15, 6, "-6 dB", -1}, {16, 0, "25%", 32}, {16, 0, "51%", -1}, {16, 6, "523 Hz", 64},
+            {17, 1, "25%", 32}, {17, 5, "off", 0}, {18, 0, "-12 st", 32}, {18, 1, "25%", 64}, {18, 4, "4 hits", 3}, {18, 4, "loop", 127},
+            {19, 3, "1/2", 31}, {19, 3, "≈1/2 +3%", 32}, {19, 4, "10 bits", 64}, {19, 6, "16 bits", 0},
             {13, 2, "8 Hz", 64}, {13, 2, "8hz", 64}, {13, 2, " 8 HZ ", 64}, {13, 2, "125 ms", 64}, {13, 2, "0.5 s", 32}, {13, 2, "5 Hz", 50.6}, {13, 2, "31.5 Hz", 127}, {13, 2, "32 Hz", 127}, {13, 2, "33 Hz", -1},
             {13, 2, "0.002 kHz", 32}, {13, 2, "stopped", 0}, {13, 2, "Stopped", 0}, {13, 2, "8", 8}, {13, 2, "8 (", 8}, {13, 2, "8 x", -1}, {13, 2, "8 dB", -1}, {13, 2, "-8 Hz", -1}, {13, 2, "0 s", -1}, {13, 2, "nan Hz", -1}, {13, 2, "inf Hz", -1},
             {10, 2, "8 Hz", -1}, {10, 2, "0.5 Hz", 64}, {10, 2, "2 s", 64},
@@ -924,6 +933,28 @@ int main(int argc, char **argv) {
          const clap_plugin_t *shown = create(0);
          shown->destroy(shown);
       }
+      /* A second line that changes with another dial. A typed pulse width keeps its side of the fold. */
+      for (int m = 15; m <= 19; m += 4) {
+         const clap_plugin_t *e = factory->create_plugin(factory, &counter, factory->get_plugin_descriptor(factory, (uint32_t)m)->id);
+         const clap_plugin_params_t *pe = e->get_extension(e, CLAP_EXT_PARAMS);
+         CHECK(e->init(e) && e->activate(e, 48000, 1, 64) && e->start_processing(e), "start");
+         at_tempo(e, 120, 4, 4);
+         set_params(e, (Set[]){{m == 15 ? 4 : 1, m == 15 ? 19 : 0}}, 1);
+         CHECK(at_tempo(e, 120, 4, 4) == 1, "machine %d: missing text rescan", m);
+         CHECK(pe->value_to_text(e, 5, 64, t, sizeof t) && !strcmp(t, m == 15 ? "64.0 (31.2 ms)" : "64.0 (0 ct)"), "dependent value: %s", t);
+         if (m == 15) CHECK(pe->value_to_text(e, 6, 64, t, sizeof t) && !strcmp(t, "64.0 (" M "5.2 dB)"), "F volume: %s", t);
+         e->stop_processing(e);
+         e->deactivate(e);
+         e->destroy(e);
+      }
+      {
+         const clap_plugin_t *e = create(16);
+         const clap_plugin_params_t *pe = e->get_extension(e, CLAP_EXT_PARAMS);
+         double v = -1;
+         set_params(e, (Set[]){{0, 100}}, 1);
+         CHECK(pe->text_to_value(e, 0, "25%", &v) && v == 96 && pe->text_to_value(e, 0, "50%", &v) && v == 0, "SID duty: %g", v);
+         e->destroy(e);
+      }
       /* AMP, FILT and LEVEL in real units, the same on every machine: 0, 32, 64, 96 and 127 */
       {
 #define X "\xc3\x97"
@@ -934,6 +965,7 @@ int main(int argc, char **argv) {
             {AMP + 3, {"23.2 ms", "200 ms", "1.71 s", "14.2 s", "holds"}, {0}},
             {AMP + 4, {M "86.1 dB", M "42.9 dB", "0.0 dB", "+24.2 dB", "+35.5 dB"}, {0}},
             {AMP + 5, {M "\xe2\x88\x9e dB", M "24.1 dB", M "12.0 dB", M "5.0 dB", M "0.1 dB"}, {0}},
+            {AMP + 6, {"left", "L 7.6 dB", "R 0.1 dB", "R 7.9 dB", "right"}, {0}},
             {AMP + 7, {"off", "17.3 ms", "≈1/8T " M "2%", "≈3/4 +4%", "≈6.76 bars"}, {0}},
             {FILT, {"3.64 Hz", "29.1 Hz", "466 Hz", "7.46 kHz", "21.0 kHz"}, {M "2.00 oct", "+2.00 oct", "+6.00 oct", "+10.0 oct", "+13.0 oct"}},
             {FILT + 1, {"3.64 Hz", "29.1 Hz", "466 Hz", "7.46 kHz", "open"}, {M "2.00 oct", "+2.00 oct", "+6.00 oct", "+10.0 oct", "open"}},   /* BASE 0 */
@@ -954,7 +986,7 @@ int main(int argc, char **argv) {
                   for (int k = 0; k < 5; ++k) {
                      const char *text = key && unit[i].on[0] ? unit[i].on[k] : unit[i].off[k];
                      char want[64], back[CLAP_NAME_SIZE];
-                     const bool sign = unit[i].id == AMP + 4 || unit[i].id >= FILT + 6;
+                     const bool sign = unit[i].id == AMP + 4 || unit[i].id == AMP + 6 || unit[i].id >= FILT + 6;
                      const double n = at[k] - (sign && unit[i].id < LEVEL ? 64 : 0);
                      snprintf(want, sizeof want, sign && unit[i].id < LEVEL && n ? "%+.1f (%s)" : "%.1f (%s)", n, text);
                      CHECK(pe->value_to_text(e, unit[i].id, at[k], t, sizeof t) && !strcmp(t, want), "machine %d knob %d at %g, key %d: '%s', not '%s'", m, unit[i].id, at[k], key, t, want);
@@ -1182,7 +1214,7 @@ int main(int argc, char **argv) {
             {2, 1, 0, 0, "20 ct", 47}, {2, 1, 0, 0, PM "20 ct", 47}, {2, 1, 0, 0, M "40/+41 ct", 96}, {2, 1, 0, 0, "55 ct", 127}, {2, 1, 0, 0, "60 ct", -1}, {2, 1, 0, 0, "-20 ct", -1}, {3, 1, 0, 0, "10 cent", 47}, {3, 1, 0, 0, "0.1 st", 47}, {3, 1, 0, 0, "5.5 ct", 26},
             {2, 0, 0, 0, "-6 dB", 64}, {2, 0, 0, 0, "-5 dB", 72}, {2, 0, 0, 0, "0 dB", 127}, {2, 0, 0, 0, M "\xe2\x88\x9e dB", 0}, {2, 0, 0, 0, "2 dB", -1}, {3, 4, 0, 0, "25%", 31.3}, {3, 4, 0, 0, "50%", 64}, {3, 4, 0, 0, "101%", -1}, {3, 5, 0, 0, "1 Hz", 47.6}, {3, 5, 0, 0, "2 s", 24}, {3, 5, 0, 0, "stopped", 0}, {3, 5, 0, 0, "3 Hz", -1},
             {5, 1, 0, 0, "x1.1", 89.6}, {5, 1, 0, 0, "1.25x", 127}, {5, 1, 0, 0, X "0.875", 32}, {5, 1, 0, 0, "x2", -1}, {5, 1, 0, 0, "1 st", 79}, {5, 2, 0, 0, "-12 dB", 32}, {5, 2, 0, 0, "0 dB", 64}, {5, 2, 0, 0, "0.1 dB", -1}, {5, 2, 0, 0, "50 dB", -1}, {5, 2, 0, 0, "10 s", 80}, {5, 2, 0, 0, "639 ms", 96}, {5, 2, 0, 0, "41 ms", 127}, {5, 2, 0, 0, "5 ms", -1}, {5, 2, 0, 0, "-5 ms", -1}, {5, 2, 0, 0, "0 ms", -1}, {5, 2, 0, 0, "90", 90},
-            {5, 5, 0, 0, "0 dB", 64}, {5, 5, 0, 0, "-12 dB", 32}, {5, 5, 0, 0, "10 s", -1}, {5, 5, 0, 0, "+14 dB", 96}, {5, 5, 0, 0, "19 dB", 127}, {5, 5, 0, 0, "20 dB", -1}, {7, 2, 0, 0, "+11.5 dB", 86}, {5, 6, 0, 0, "1 kHz", 66}, {5, 6, 0, 0, "894 Hz", 64}, {5, 6, 0, 0, "50 kHz", -1}, {7, 2, 0, 0, "-24.1 dB", 16}, {7, 1, 0, 0, "10 dB", -1}, {7, AMP + 6, 0, 0, "10 dB", 74},   /* 1FEN is in Hz; PAN has no unit, so a number with any is its number */
+            {5, 5, 0, 0, "0 dB", 64}, {5, 5, 0, 0, "-12 dB", 32}, {5, 5, 0, 0, "10 s", -1}, {5, 5, 0, 0, "+14 dB", 96}, {5, 5, 0, 0, "19 dB", 127}, {5, 5, 0, 0, "20 dB", -1}, {7, 2, 0, 0, "+11.5 dB", 86}, {5, 6, 0, 0, "1 kHz", 66}, {5, 6, 0, 0, "894 Hz", 64}, {5, 6, 0, 0, "50 kHz", -1}, {7, 2, 0, 0, "-24.1 dB", 16}, {7, 1, 0, 0, "10 dB", -1}, {7, AMP + 6, 0, 0, "10 dB", 102}, {7, AMP + 6, 0, 0, "10", 74},
             {7, 1, 0, 0, "+1.38 kHz", 96}, {7, 1, 0, 0, "-1.24 kHz", 0}, {7, 1, 0, 0, "0 Hz", 64}, {7, 3, 0, 0, "+24.6 dB", 96}, {7, 6, 0, 0, "1.57 rad", 64}, {5, 3, 0, 0, "3.12 rad", 127},
             {1, 1, 0, 0, "pink", 64}, {1, 1, 0, 0, "red 50%", 96}, {1, 1, 0, 0, "White", 0}, {1, 1, 0, 0, "pink 200%", -1}, {4, 3, 0, 0, "pulse", 127}, {4, 3, 0, 0, "saw", 0}, {4, 6, 0, 0, "-6 dB", 127},
             {2, 4, 0, 0, "66.8%", 64}, {2, 4, 0, 0, "+2.5 dB", -1}, {9, 1, 0, 0, "888\xe2\x80\x93" "2.8k", 64}, {9, 1, 0, 0, "open", 0}, {9, 1, 0, 0, "1 kHz", -1}, {12, 0, 0, 0, "tri", 64}, {12, 0, 0, 0, "sqr 50%", 96}, {12, 1, 0, 0, "50%", 63.5}, {1, 7, 0, 0, "10", 74}, {2, 2, 0, 0, "64", 64}, {4, 5, 0, 0, "64", 64},

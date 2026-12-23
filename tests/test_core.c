@@ -1317,9 +1317,110 @@ static void check_motion(void) {
    near_to("LFO to LFO readout", 2, h.lfo[2].after, h.shadow[0][L_SPD], 0);
 }
 
+/* Check the readouts against the oscillators' phases, the counters and the actual gains. */
+static void check_machine_units(void) {
+   static const int at[] = {0, 1, 16, 32, 63, 64, 96, 127};
+   int32_t out[16];
+   for (unsigned j = 0; j < sizeof at / sizeof *at; ++j) {
+      const int k = at[j], w = k << 16;
+      const double hz = 44100.0 / (16 * 16777216);
+      {
+         MonoSid s = {0};
+         int32_t syn[8] = {w, w, 0, 0x400000, 0, 0, w};
+         sid_init(&s);
+         sid_block(&s, syn, ms_freq(10000), 0, 0, out);
+         near_to("MFRQ", k, (s.y[0x18] & 0xffffff) * hz, mu_value(MU_MFRQ, w, 0), 0.001);
+         near_to("SID PWAD", k, s.y[0x19] * hz, mu_value(MU_PWAD, w, 0), 0.00001);
+         syn[1] = s.y[0x19] = 0;
+         int positive = 0;
+         for (int i = 0; i < 256; ++i) {
+            s.y[0x17] = dp_sx((i << 16) + 0x8000);
+            sid_block(&s, syn, 0, 0, 0, out);
+            positive += s.y6d[0] > 0;
+         }
+         near_to("SID PW", k, 100.0 * positive / 256, mu_value(MU_SID_PW, w, 0), 0);
+      }
+      {
+         MonoWave s = {0};
+         int32_t syn[8] = {0, w, w, 0, 0x400000, w};
+         dw_init(&s);
+         dw_block(&s, syn, ms_freq(10000), 0, 0, out);
+         near_to("WP", k, 100.0 * (s.y[0x1f] - 512) / 512, mu_value(MU_MIX, w, 0), 0.01);
+         near_to("WPM", k, s.y[0x17] * hz, mu_value(MU_WPM, w, 0), 0.00001);
+         int blocks = 1;
+         while (s.y[0x19] && blocks < 1000) { dw_block(&s, syn, ms_freq(10000), 0, 0, out); ++blocks; }
+         near_to("SFRQ", k, k ? 44100.0 / 16 / blocks : blocks - 1, mu_value(MU_SFRQ, w, 0), 0.001);
+      }
+      {
+         MonoVo6 s = {0};
+         int32_t syn[8] = {w, w, 0, 0, 0, w, w};
+         mv_init(&s, syn);
+         mv_block(&s, syn, ms_freq(10000), 0, 1, out);
+         for (int i = 0; i < 2; ++i) {
+            const double a = acos(s.ramp[0][i][1] / (double)mv_cosk[i]);
+            near_to(i ? "VOC2" : "VOC1", k, a * 44100 / (2 * acos(-1.0)), mu_value(i ? MU_VOC2 : MU_VOC1, w, 0), 0.1);
+         }
+         syn[4] = 19 << 16;   /* F */
+         mv_trig(&s, syn, 0);
+         near_to("CLEN", k, s.c_hold * 16 / 44.1, mu_value(MU_CLEN, w, syn[4]), 0.001);
+         near_to("CVOL", k, 20 * log10(s.c_vol / 8388608.0), mu_value(MU_CVOL, w, syn[4]), 0.001);
+      }
+      {
+         MonoBbox s = {0};
+         int32_t syn[8] = {w, w, 0, 0, w, w};
+         db_trig(&s, syn, 0);
+         const int length = dp_drum[1] - dp_drum[0] - 1;
+         near_to("STRT", k, s.y[0x14] - dp_drum[0], floor(length * mu_value(MU_STRT, w, 0) / 100), 0);
+         near_to("RTRG", k, s.y[0x19] == 0x7fffff ? INFINITY : s.y[0x19] + 1, mu_value(MU_RTRG, w, 0), 0);
+         s.y[0x19] = 1;
+         int blocks = 0;
+         while (s.y[0x19] && blocks < 3000) { db_block(&s, syn, 0x400000, out); ++blocks; }
+         near_to("RTIM", k, blocks * 16 / 44.1, mu_value(MU_RTIM, w, 0), 0.001);
+         const double step = dp_ulong(s.y[0x12], s.y[0x13]);
+         syn[0] = 64 << 16;
+         db_block(&s, syn, 0x400000, out);
+         near_to("PTCH", k, 12 * log2(step / dp_ulong(s.y[0x12], s.y[0x13])), mu_value(MU_PTCH, w, 0), 0.01);
+      }
+      for (int i = 0; i < 3; ++i) {
+         const int tick = (int[]){720, 2880, 7200}[i];
+         MonoDdrw s = {0};
+         int32_t syn[8] = {0, w, 0, w, w, 0, w};
+         dd_init(&s, syn);
+         dd_block(&s, syn, ms_freq(10000), tick, out);
+         const double step = ms_long(s.x[0x10], (uint32_t)s.y[0x10]);
+         syn[2] = 0x20000;
+         syn[5] = 96 << 16;
+         dd_block(&s, syn, ms_freq(10000), tick, out);
+         for (int voice = 1; voice <= 2; ++voice) {
+            const double ratio = ms_long(s.x[16 * voice], (uint32_t)s.y[16 * voice]) / step;
+            near_to("DDRW WID", k, 1200 * log2(ratio), mu_dd_cents(syn[5], w, voice), 0.001);
+         }
+         const double blocks = ceil(0x7fff00 / (double)s.y[0x2c]);
+         near_to("DDRW TIME", k, blocks * 16 * tick / (44100.0 * 5760), mu_value(MU_DTIME, w, tick), 0.000001);
+         near_to("DDRW MIX", k, s.y[0x37] * 100.0 / 0x547ae1, mu_value(MU_DMIX, w, 0), 0.001);
+         near_to("DDRW BR", k, mu_value(MU_BR, w, 0), 16 - 12 * k / 128.0, 0.2);
+      }
+      {
+         MonoKernel s = {0};
+         int32_t words[MT_WORDS] = {0};
+         words[W_MSUS] = w;
+         s.stage = 5;
+         mk_env(&s, words);
+         near_to("MULTI SUS", k, 20 * log10(mc_sat(mc_mpy(s.env, s.env)) / 8388608.0), mu_value(MU_MSUS, w, 0), 0.001);
+         words[W_MREL] = w;
+         s.stage = 2;
+         s.env = MC_ONE;
+         int n = 0;
+         while (mc_sat(mc_mpy(s.env, s.env)) > 8388 && n < 1000000) { mk_env(&s, words); ++n; }
+         near_to("MULTI REL", k, n == 1000000 ? INFINITY : n * 16 / 44.1, mu_value(MU_MFALL, w, 0), 0.4);
+      }
+   }
+}
+
 int main(void) {
    mt_tables();
    check_motion();
+   check_machine_units();
    int bad = 0;
    uint32_t t = 2166136261u;
    for (int k = 0; k < 127; ++k) t = st_fnv(t, mt_fdecay[k]);

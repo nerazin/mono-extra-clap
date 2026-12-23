@@ -885,6 +885,11 @@ static void mx_draw_main(Extra *x, uint8_t *l) {
    const MxDataPage page = mx_display_page(x);
    for (int k = 0; k < 8; ++k) mx_draw_cell(x, l, k, &page);
    xg_end();
+   if (xg_on && !x->midi && !mt_ui_precise_hidden()) {
+      char gain[24];
+      mu_text(MU_VOL, mu_value(MU_VOL, knob_word(value(s, P_LEVEL)), 0), gain, sizeof gain);
+      xg_put(l, XG_UNIT, 39, 29, 14, 0, 0, gain);
+   }
    xg_role = XC_SONG;
    if (x->song) song_panel(x, l);
    xg_role = XC_NOTE;

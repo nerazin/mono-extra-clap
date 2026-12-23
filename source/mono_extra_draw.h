@@ -54,6 +54,7 @@ enum {
    XG_SLOT,      /* a numbered place as a key: x, y, w, h; a: 1 the one in use, 2 the cursor on it; text */
    XG_LABEL,     /* a caption, small and faint: x, y its top left; a: the DATA ENTRY knob that sets what it names ('A'-'H') or 0;
                     w: 1 placed by its middle; h: 1 lit; text */
+   XG_UNIT,      /* editor only, a precise value centred at x,y within width w */
    XG_COUNT
 };
 enum { XG_BALL_01 = 8, XG_BALL_TICK = 16 };

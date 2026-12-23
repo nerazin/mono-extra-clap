@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_24_3
+#define PanelView MonoExtraPanelView_0_25_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -146,6 +146,8 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    const clap_plugin_t *_p;
    XKeys _xk;
    XPanel _panel, _prev;
+   BOOL _hideGain;
+   NSRect _masterGain;
    BOOL _havePrev, _focus;
    NSRect _cap[XB_COUNT], _dial[XN_COUNT + 1], _led[XL_COUNT], _lcd, _bezel;
    NSRect _about;         /* the version and the size sign: a click opens the menu */
@@ -236,6 +238,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    _about = NSMakeRect(kLeft, 9, 106, 27);
    [self leg:"MASTER VOLUME" x:kLeft - 1 y:102 size:9 align:L_LEFT alpha:1];   /* a legend's rectangle is a point wider than its text each side */
    [self knobN:XN_MASTER cx:NSMidX(_leg[_nleg - 1].r) cy:102 - kDial - 4];   /* its name as close under it as the DATA ENTRY knobs' letters (0.18.3; 22 points further before, nearer TEMPO than the knob) */
+   _masterGain = NSMakeRect(NSMidX(_dial[XN_MASTER]) - 44, 115, 88, 12);
    [self key:XB_TEMPO x:kLeft y:150 w:64 h:26 above:"TEMPO" below:"TAP"];
    [self ledL:XL_TEMPO x:kLeft + 74 y:159 w:8 h:8];
    [self key:XB_FUNCTION x:kLeft y:236 w:92 h:34 above:"FUNCTION" below:NULL];
@@ -395,6 +398,14 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    for (int i = 0; i < _nleg; ++i)
       if ([self wants:_leg[i].r]) drawText(_leg[i].t, _leg[i].r, _leg[i].size, NSFontWeightMedium, C(_leg[i].color, _leg[i].alpha), NSTextAlignmentCenter);
    if ([self wants:_about]) [self drawAbout];
+   if (!mt_ui_precise_hidden() && [self wants:_masterGain]) {
+      /* A/B after the clip. MASTER reaches unity at 127, LEVEL uses 128. */
+      const int v = _panel.knob[XN_MASTER];
+      char gain[32];
+      if (v > 0) snprintf(gain, sizeof gain, "%d · %s%.1f dB", v, v < 127 ? "−" : "", fabs(40 * log10(v / 127.0)));
+      else snprintf(gain, sizeof gain, "0 · −∞ dB");
+      drawText(gain, _masterGain, 8.5, NSFontWeightRegular, C(VALUE, 0.8), NSTextAlignmentCenter);
+   }
    if ([self wants:_bezel]) [self drawLcd:g];
    for (int n = 0; n <= XN_COUNT; ++n) if ([self wants:_dial[n]]) [self drawKnob:n context:g];
    for (int l = 0; l < XL_COUNT; ++l) if ([self wants:_led[l]]) [self drawLed:l context:g];
@@ -837,6 +848,7 @@ static void toggle(CGContextRef g, NSRect r, BOOL on, NSColor *track, NSColor *k
    CGPathRelease(path);
    CGContextRestoreGState(g);
 }
+static void sayFit(NSString *t, CGFloat size, NSFontWeight weight, NSColor *c, double x, double y, double room);
 - (void)paintOp:(const XGOp *)o flip:(int)flip context:(CGContextRef)g {
    const XGraph *G = &_panel.g;
    const Look *L = &kLook[o->role < XC_COUNT ? o->role : 0];
@@ -863,6 +875,9 @@ static void toggle(CGContextRef g, NSRect r, BOOL on, NSColor *track, NSColor *k
       CGContextStrokePath(g);
       break;
    }
+   case XG_UNIT:
+      sayFit(str(t), S * 2.85, NSFontWeightMedium, C(flip ? L->on : VALUE, 1), o->x, o->y, o->w);
+      break;
    case XG_TEXT: {   /* font with XG_CENTRED; a: a data page's colour */
       NSColor *c = e && !flip && o->a >= 1 && o->a <= 8 ? C(kPage[o->a - 1], 1) : [self ink:o kind:0 flip:flip];
       const int font = o->font & ~(XG_CENTRED | XG_BOLD), n = (int)strlen(t);
@@ -1236,7 +1251,8 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
    [dim setFill];
    NSRectFill(NSMakeRect(pt(30.6, 0).x - 0.5, pt(0, top + 1.2).y, 1, (kTileH - 2.4) * S));
    /* the level of the track in focus */
-   const double meterX = 35.6, meterW = 5.8, meterTop = top + 6.4, meterBot = top + kTileH - 1.6;
+   const double meterX = 35.6, meterW = 5.8, meterTop = top + 6.4;
+   const double meterBot = top + kTileH - (m->midi || mt_ui_precise_hidden() ? 1.6 : 5.6);
    sayAt(@"LEV", mono(S * 2.6, NSFontWeightSemibold), soft, meterX + meterW / 2, top + nameY, 1);
    const NSRect meter = px(meterX, meterTop, meterW, meterBot - meterTop);
    fillRound(meter, 4, C(0x161e26, 1));
@@ -1318,7 +1334,8 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
       sayFit(str(c->name), S * 2.9, NSFontWeightBold, held ? C(ON, 1) : playing || c->shown ? hue : soft,
              cx, y0 + nameY, kTileW - (c->locked ? 4.8 : 1.5));
       if (m->song) {   /* SONG MODE: the values as numbers, or in real units */
-         sayFit(str(c->precise[0] ? c->precise : c->number), S * (c->precise[0] ? 3.4 : 4.2), NSFontWeightBold, c->locked ? hue : C(VALUE, 1), cx, y0 + th - 3.7, kTileW - 1.5);
+         const BOOL detail = c->precise[0] && strcmp(c->precise, "unused");
+         sayFit(str(detail ? c->precise : c->number), S * (detail ? 3.4 : 4.2), NSFontWeightBold, c->locked ? hue : C(VALUE, 1), cx, y0 + th - 3.7, kTileW - 1.5);
          continue;
       }
       const BOOL routed = _showRoutes && mt_lfo_assigned(_routes, m->page + 1, k);
@@ -1344,11 +1361,13 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
          else if (c->picture == XG_FRAME) {   /* MIDI's LEN and PCHG: a box with a dotted line */
             const NSRect r = NSMakeRect(mid.x - 6 * S, mid.y - 3.2 * S, 12 * S, 6.4 * S);
             strokeRound(r, 4, 1.4, pic);
-            for (int i = 0; i < 5; ++i) { [pic setFill]; CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * (0.2 + 0.15 * i) - 1.1, NSMidY(r) - 1.1, 2.2, 2.2)); }
+            if (c->precise[0]) sayFit(str(c->number), S * 3, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, midY, 10);
+            else for (int i = 0; i < 5; ++i) { [pic setFill]; CGContextFillEllipseInRect(g, CGRectMake(NSMinX(r) + r.size.width * (0.2 + 0.15 * i) - 1.1, NSMidY(r) - 1.1, 2.2, 2.2)); }
          }
          else disc(g, mid, 4.6 * S, _turn[k] >= 0 ? _turn[k] : c->pic_arg & 7, c->pic_arg, pic, C(SCREEN, 1), C(VALUE, 1));
          CGContextRestoreGState(g);
-         sayFit(str(c->number), S * 3, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, lineY, kTileW - 1.2);
+         if (c->precise[0]) sayFit(str(c->precise), S * 2.8, NSFontWeightMedium, C(INK, 0.86), cx, lineY, kTileW - 1.2);
+         else sayFit(str(c->number), S * 3, NSFontWeightBold, playing ? hue : C(VALUE, 1), cx, lineY, kTileW - 1.2);
          continue;
       }
       /* The LCD shows both positions. The panel's DATA ENTRY knobs always point to the kit. */
@@ -1733,6 +1752,9 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
       for (int n = 0; n <= XN_COUNT; ++n)
          if (_panel.knob[n] != _prev.knob[n] || (n >= XN_DATA_A && n <= XN_DATA_H && _panel.g.main.page != _prev.g.main.page)) [self setNeedsDisplayInRect:_dial[n]];
    }
+   const BOOL hideGain = mt_ui_precise_hidden();
+   if (_hideGain != hideGain || _panel.knob[XN_MASTER] != _prev.knob[XN_MASTER]) [self setNeedsDisplayInRect:_masterGain];
+   _hideGain = hideGain;
    _prev = _panel;
    [self meters:now];
    [self turnDiscs];
