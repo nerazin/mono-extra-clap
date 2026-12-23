@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_24_1
+#define PanelView MonoExtraPanelView_0_24_2
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -1481,12 +1481,14 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
       const double target = fmin(fmax(([self lfoHz:l] - 4) / 8, 0), 1);
       _lfoFast[l] += (target - _lfoFast[l]) * (1 - exp(-dt / 0.08));
       if (fabs(target - _lfoFast[l]) < 0.02) _lfoFast[l] = target;
+      const bool halfRamp = lfoHalfRamp(o->mode, o->wave);
+      if (halfRamp && o->pos == 0x400000) _lfoFast[l] = 0;   /* the ramp has stopped even at high SPD */
       if (o->pos != _lfoSeen[l]) { _lfoSeen[l] = o->pos; _lfoMoved[l] = _tickNow; }
       if (_lfoFast[l] < 0.5) memcpy(_lfoRnd[l], o->rnd, sizeof _lfoRnd[l]);
       const LfoGate gate = _gate[l];
       uint64_t h = 0xcbf29ce484222325ULL ^ lfoGateKey(gate);
       const BOOL hold = !gate.part && o->mode == 2, dot = !gate.part && _lfoFast[l] < 1;
-      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold,
+      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold, halfRamp,
                                 dot ? (long long)floor(o->pos / 8388608.0 * 104) : 0, dot && !hold ? (long long)floor([self lfoTrail:l] * 16) : 0,
                                 hold ? (long long)floor(o->hold_pos / 8388608.0 * 104) : 0, hold ? o->hold >> 16 : 0};
       for (size_t i = 0; i < sizeof part / sizeof *part; ++i) h = (h ^ (uint64_t)part[i]) * 0x100000001b3ULL;

@@ -14,7 +14,7 @@ typedef struct {
 } LfoGate;
 
 static LfoGate lfoGate(uint64_t timer, int32_t pos, int32_t inc, int mode, int32_t held, bool wasPinned) {
-   if (!timer) return (LfoGate){0};
+   if (!timer) return (LfoGate){.mode = mode};
    const uint32_t step = (timer >> 32) & 0x7fffffff;
    const double reload = 0x78f00000, count = (int32_t)timer;
    const double hz = inc * (44100.0 / (384 * 8388608.0));
@@ -60,8 +60,9 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
    case 5: return x < 0.5 ? -1 : 1;
    case 6: return exp(-4 * x);
    case 7: return -exp(-4 * x);
-   case 8: return x < 0.5 ? 2 * x : 0;
-   case 9: return x < 0.5 ? -2 * x : 0;
+   /* mt_wave reaches full scale at exactly 0x400000, then drops to zero. */
+   case 8: return x <= 0.5 ? 2 * x : 0;
+   case 9: return x <= 0.5 ? -2 * x : 0;
    case 10: return rnd[(int)fmin(x * 8, 7)] / 128.0;
    default: return 2 * x - 1;
    }
@@ -69,16 +70,18 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
 
 typedef CGPoint (^LfoPoint)(double);
 
+/* HALF never enters the silent second half of RMP or IRMP. */
+static bool lfoHalfRamp(int mode, int wave) { return mode == 4 && (wave == 8 || wave == 9); }
+
 /* Preserve ONE and HALF endpoints instead of wrapping a finished wave. */
 static double lfoLevel(LfoGate gate, int wave, double x, const int8_t *rnd) {
-   if (!gate.part) return lfoShape(wave, x, rnd);
+   if (!gate.part) return lfoShape(wave, lfoHalfRamp(gate.mode, wave) ? fmin(x, 0.5) : x, rnd);
    if (gate.mode == 2) return gate.held / 8388608.0;
    double p = gate.phase + x * gate.span;
    if (gate.mode == 3 || gate.mode == 4) {
       const double end = gate.mode == 3 ? 1 : 0.5;
       if (p >= end) {
          if (wave == 4 || wave == 5 || wave == 10) return 0;
-         if (wave == 8 || wave == 9) return end == 1 ? 0 : wave == 8 ? 1 : -1;
          p = end;
       }
    } else p -= floor(p);

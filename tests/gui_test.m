@@ -1058,6 +1058,27 @@ int main(int argc, char **argv) {
          if (i > 8) CHECK(red(0, .25, 1) > 145 && red(0, .75, -1) > 145, "INTL phase jump at 4 Hz, block %d", i);
       }
       n.header.type = CLAP_EVENT_NOTE_OFF; process(&n.header, 0, false);
+
+      /* HALF stops on the last rising sample. The dot stays there even
+       * when the ramp was fast enough to hide the dot while running. */
+      for (int l = 0; l < 3; ++l) {
+         const int id = P_LFO + 8 * l;
+         setp(id + 2, 4); setp(id + 3, l == 1 ? 9 : 8);
+         setp(id + 4, l == 2 ? 6 : 2); setp(id + 5, 64); setp(id + 6, 0);
+      }
+      n.header.type = CLAP_EVENT_NOTE_ON; process(&n.header, 0, false);
+      for (int i = 0; i < 180; ++i) { process(NULL, 0, false); if (i % 6 == 5) { later(.035); pump(); } }
+      for (int l = 0; l < 3; ++l) {
+         const int y = l == 1 ? -1 : 1;
+         CHECK(atomic_load(&ui->lfo_pos[l]) == 0x400000 && red(l, .5, y) > 230 && red(l, .5, 0) < 120 &&
+               red(l, .8, y) > 145, "LFO%d HALF ramp: dot at the peak and a level tail", l + 1);
+      }
+      setp(P_LFO + 2, 3);   /* ONE passes the peak and drops to zero */
+      for (int i = 0; i < 100; ++i) process(NULL, 0, false);
+      pump();
+      CHECK(atomic_load(&ui->lfo_pos[0]) == 0x800000 && red(0, .8, 0) > 145 && red(0, .8, 1) < 120,
+            "ONE ramp returns to zero after the midpoint");
+      n.header.type = CLAP_EVENT_NOTE_OFF; process(&n.header, 0, false);
       P->stop_processing(P); P->deactivate(P);
       for (int i = 0; i < 24; ++i) setp(P_LFO + i, before[i]);
    }

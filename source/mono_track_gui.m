@@ -35,7 +35,7 @@
 #endif
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define MTEditorView MonoExtraEditorView_0_24_1
+#define MTEditorView MonoExtraEditorView_0_24_2
 
 enum { C_TITLE, C_KNOB, C_TAB, C_SLIDER, C_SWITCH, C_KEYS, C_PAD, C_CLEAR, C_COPY, C_PASTE, C_LEN, C_SPEED, C_PAGE, C_PCOPY, C_PPASTE, C_PLOCKS, C_REC, C_ERASE, C_SETUP, C_CLOSE, C_SIZE, C_KEEP, C_PATTERN, C_GRID, C_GCOPY, C_GPASTE, C_PCHANGE, C_LANE, C_TRACK, C_MACHINE, C_LANES, C_MAX = 160 };
 /* Controls of the setup windows have these sections: KIT ASSIGN's KEY VEL and KEY TRK tabs, and the patterns' grid. */
@@ -331,6 +331,7 @@ static void drawIcon(int machine, NSPoint o, NSColor *color) {
    double _fast[3];     /* how fast each LFO graph shows its LFO, eased (lfoHz) */
    LfoGate _gate[3][UI_VOICES];
    int _traces[3];   /* one per held voice with INTL on, zero for the ordinary graph */
+   int _lfoMode[3];
    int32_t _seenPos[3];
    NSTimeInterval _movedAt[3], _lfoTick;
    double _scrollValue;
@@ -1510,7 +1511,9 @@ static uint64_t mixText(uint64_t h, const char *t) {
       _fast[l] += (target - _fast[l]) * (1 - exp(-dt / 0.08));
       if (fabs(target - _fast[l]) < 0.02) _fast[l] = target;
       const int32_t pos = atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed);
-      const int mode = atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed);
+      const int mode = _lfoMode[l] = atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed);
+      /* The step size stays nonzero at the stop. Make the resting dot visible even at high SPD. */
+      if (pos == 0x400000 && lfoHalfRamp(mode, atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed))) _fast[l] = 0;
       const int voices = mode == 2 ? atomic_load_explicit(&_ui->lfo_holds, memory_order_relaxed) : 1;
       const int32_t inc = atomic_load_explicit(&_ui->lfo_inc[l], memory_order_relaxed);
       const bool pinned = _traces[l] && _gate[l][0].pinned;
@@ -1531,14 +1534,14 @@ static uint64_t mixText(uint64_t h, const char *t) {
 - (uint64_t)lfoSignature:(int)l {
    const int wave = atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed);
    uint64_t h = mix(mix(0, wave), atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0);
-   h = mix(h, floor(_fast[l] * 32));
+   h = mix(mix(h, floor(_fast[l] * 32)), lfoHalfRamp(_lfoMode[l], wave));
    if (!_traces[l] && _fast[l] < 1)
       h = mix(mix(h, floor(_seenPos[l] / 8388608.0 * 104)), floor([self lfoTrail:l] * 16));
    if (wave == 10)
       for (int k = 0; k < 8; ++k) h = mix(h, _rnd[l][k]);
    if (_traces[l]) {
       for (int i = 0; i < _traces[l]; ++i) h = mix(h ^ lfoGateKey(_gate[l][i]), i);
-   } else if ([self lfoHolds:l]) {
+   } else if (_lfoMode[l] == 2) {
       const int n = atomic_load_explicit(&_ui->lfo_holds, memory_order_relaxed);
       h = mix(h, n);
       for (int i = 0; i < n; ++i)
@@ -1547,8 +1550,6 @@ static uint64_t mixText(uint64_t h, const char *t) {
    }
    return h;
 }
-/* HOLD: the LFO runs on unheard, and what it sends is what its last trig sampled. */
-- (BOOL)lfoHolds:(int)l { return atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed) == 2; }
 /* INTL moves the contour itself. Otherwise the dot follows the wave
  * or marks each held value, with a ring at the next sampling position. */
 - (void)drawLfo:(int)l in:(NSRect)g on:(BOOL)on {
@@ -1556,7 +1557,8 @@ static uint64_t mixText(uint64_t h, const char *t) {
    const int wave = atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed);
    const double fast = _fast[l], x0 = g.origin.x, w = g.size.width, mid = NSMidY(g), half = g.size.height / 2 - 1.5;
    const int8_t *rnd = _rnd[l];
-   CGPoint (^at)(double) = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoShape(wave, x, rnd) * half); };
+   const LfoGate plain = {.mode = _lfoMode[l]};
+   LfoPoint at = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoLevel(plain, wave, x, rnd) * half); };
    const double alpha = atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
    CGContextSaveGState(ctx);
    NSColor *ink = C(on ? VALUE : TEXT, 1);
@@ -1572,8 +1574,8 @@ static uint64_t mixText(uint64_t h, const char *t) {
       return;
    }
    CGContextSetAlpha(ctx, alpha);
-   drawLfoWave(ctx, g, at, (LfoGate){0}, fast, ink);
-   const BOOL hold = [self lfoHolds:l];
+   drawLfoWave(ctx, g, at, plain, fast, ink);
+   const BOOL hold = _lfoMode[l] == 2;
    if (fast < 1 && hold) {
       const CGPoint p = at(fmin(_seenPos[l] / 8388608.0, 0.9999));
       CGContextSetAlpha(ctx, alpha * (1 - fast));

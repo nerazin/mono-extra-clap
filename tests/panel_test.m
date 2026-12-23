@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_2"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -2153,6 +2153,26 @@ int main(int argc, char **argv) {
             light(1, .58, 1) > 440, "HALF pulses at the ramp endpoint");
       CHECK(pn.lfo[2].pos == 0x800000 && light(2, .07, 0) > 340 && light(2, .58, 0) > 340 &&
             light(2, .07, 1) < 400 && light(2, .58, -1) < 400, "ONE stays at zero after the square ends");
+      n.header.type = CLAP_EVENT_NOTE_OFF; one = &n.header; play(512);
+
+      /* The ungated HALF marker and the rest of the line stay at the
+       * peak on both ramps, even at 16 Hz. ONE still returns to zero. */
+      for (int l = 0; l < 3; ++l) {
+         const int id = 32 + 8 * l;
+         set(id + 2, 4); set(id + 3, l == 1 ? 9 : 8);
+         set(id + 4, l == 2 ? 6 : 2); set(id + 5, 64); set(id + 6, 0);
+      }
+      n.header.type = CLAP_EVENT_NOTE_ON; one = &n.header;
+      for (int i = 0; i < 30; ++i) { play(1536); readPanel(); }
+      image = render(all);
+      for (int l = 0; l < 3; ++l) {
+         const int y = l == 1 ? -1 : 1;
+         CHECK(pn.lfo[l].pos == 0x400000 && light(l, .5, y) > 660 && light(l, .5, 0) < 400 &&
+               light(l, .8, y) > 440, "LFO%d HALF ramp stays at the peak", l + 1);
+      }
+      set(34, 3); play(25000); readPanel(); image = render(all);
+      CHECK(pn.lfo[0].pos == 0x800000 && light(0, .8, 0) > 440 && light(0, .8, 1) < 400,
+            "ONE ramp returns to zero after the midpoint");
       n.header.type = CLAP_EVENT_NOTE_OFF; one = &n.header; play(512);
       P->deactivate(P);
    }

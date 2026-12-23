@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.24.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.24.2. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -149,7 +149,8 @@ alongside parameter locks.
 for the other parameters. Earlier it went through the knob smoothing,
 which took about 30 ms.
 0.24.0 added INTL to the graphs on all three LFO keys. In 0.24.1 the
-gated waveform scrolls in place of the dot.
+gated waveform scrolls in place of the dot. 0.24.2 corrects the HALF
+marker for RMP and IRMP.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -283,6 +284,9 @@ of the wave with a dot at the current position and a short plume behind it.
   dot that fast only flickers.
 * With TRIG at HOLD the dot stays where the last trig sampled the LFO, and a
   faint ring runs on where the next would.
+* With TRIG at HALF, RMP stops at its peak and IRMP at its lowest point.
+  The dot stays there and the line continues at the held level. In ONE
+  the ramp passes the midpoint and returns to zero.
 * With DPTH at 0 the graph is faint, as the LFO moves nothing; the graph of
   the page shown is a little brighter.
 * RND shows its eight steps as last played.
@@ -369,9 +373,10 @@ The graphs move while the host processes audio and the editor is open.
 Offscreen AppKit tests check the waveform, depth, scrolling INTL cuts and dense
 pulses on the keys, including SPD 0, host modulation and the MIDI destination. The shared LFO model's
 gate and countdown matched emulated OS 1.32B across 50,000 control frames.
-The audio comparison for 0.24.1 matched all 25,344,000 output words in 264,000 blocks.
-The graph is an editor preview. Its drawing has not been tested in Bitwig or
-against a physical unit.
+In 0.24.2 the panel test checks both HALF ramp endpoints, a fast ramp and the
+return to zero in ONE. The LFO model matched emulated OS 1.32B across 6,144
+control frames with INTL off and on. Audio matched all 25,344,000 output words
+in 264,000 blocks. The drawing was checked offscreen only.
 
 The TRIG keys are round, as Mono Super's pads, and each shows what it stands
 for (the plug-in's own; the LED above it is the unit's):
