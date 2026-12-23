@@ -998,7 +998,7 @@ static void mx_lfos(const Extra *x, XLfo o[3], uint64_t intl[3]) {
    for (int l = 0; l < 3; ++l) {
       o[l].pos = atomic_load_explicit(&ui->lfo_pos[l], memory_order_relaxed);
       o[l].inc = atomic_load_explicit(&ui->lfo_inc[l], memory_order_relaxed);
-      if (intl) intl[l] = atomic_load_explicit(&ui->lfo_intl[l], memory_order_relaxed);
+      if (intl) intl[l] = atomic_load_explicit(&ui->lfo_intl[l][0], memory_order_relaxed);
       o[l].hold_pos = atomic_load_explicit(&ui->lfo_hold_pos[l][0], memory_order_relaxed);
       o[l].hold = atomic_load_explicit(&ui->lfo_hold_val[l][0], memory_order_relaxed);
       o[l].wave = atomic_load_explicit(&ui->lfo_wave[l], memory_order_relaxed);

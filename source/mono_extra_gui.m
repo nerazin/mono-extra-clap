@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_24_0
+#define PanelView MonoExtraPanelView_0_24_1
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -1464,7 +1464,7 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
    mx_ui_panel_graphs(_p, now, &_panel, intl);
    for (int l = 0; l < 3; ++l) {
       const XLfo *o = &_panel.lfo[l];
-      _gate[l] = lfoGate(intl[l], o->pos, o->inc, o->mode, [self lfoRect:l].size.width);
+      _gate[l] = lfoGate(intl[l], o->pos, o->inc, o->mode, o->hold, _gate[l].pinned);
    }
 }
 /* An LFO's speed in cycles a second. From 4 to 12 its graph turns from a dot on the wave to the wave in pink: at 60 frames
@@ -1484,30 +1484,30 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
       if (o->pos != _lfoSeen[l]) { _lfoSeen[l] = o->pos; _lfoMoved[l] = _tickNow; }
       if (_lfoFast[l] < 0.5) memcpy(_lfoRnd[l], o->rnd, sizeof _lfoRnd[l]);
       const LfoGate gate = _gate[l];
-      uint64_t h = 0xcbf29ce484222325ULL ^ gate.gaps;
-      const BOOL hold = o->mode == 2;
-      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold, gate.closed, gate.dense,
-                                _lfoFast[l] < 1 ? (long long)floor(o->pos / 8388608.0 * 104) : 0, _lfoFast[l] < 1 && !hold ? (long long)floor([self lfoTrail:l] * 16) : 0,
+      uint64_t h = 0xcbf29ce484222325ULL ^ lfoGateKey(gate);
+      const BOOL hold = !gate.part && o->mode == 2, dot = !gate.part && _lfoFast[l] < 1;
+      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold,
+                                dot ? (long long)floor(o->pos / 8388608.0 * 104) : 0, dot && !hold ? (long long)floor([self lfoTrail:l] * 16) : 0,
                                 hold ? (long long)floor(o->hold_pos / 8388608.0 * 104) : 0, hold ? o->hold >> 16 : 0};
       for (size_t i = 0; i < sizeof part / sizeof *part; ++i) h = (h ^ (uint64_t)part[i]) * 0x100000001b3ULL;
       if (o->wave == 10) for (int k = 0; k < 8; ++k) h = (h ^ (uint8_t)_lfoRnd[l][k]) * 0x100000001b3ULL;
       if (h != _lfoSig[l]) { _lfoSig[l] = h; [self setNeedsDisplayInRect:NSInsetRect([self lfoRect:l], -4, -4)]; }
    }
 }
-/* The wave over one cycle, drawn from its shape so that it stays clean at any speed, on a zero line, with a dot where the
- * LFO is now trailing a plume. Fast, the dot and plume fade out while the wave turns pink and glows. In HOLD the dot stays
- * where the trig sampled the LFO, and a faint ring runs on where the next trig would sample it. face: the key's colour. */
+/* INTL moves the contour itself. The ordinary graph keeps the dot and trail. */
 - (void)drawLfo:(int)l in:(NSRect)g on:(BOOL)on face:(unsigned)face {
    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
    const XLfo *o = &_panel.lfo[l];
    const int wave = o->wave;
    const double fast = _lfoFast[l], x0 = g.origin.x, w = g.size.width, mid = NSMidY(g), half = g.size.height / 2 - 1.5;
    const int8_t *rnd = _lfoRnd[l];
-   CGPoint (^at)(double) = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoShape(wave, x, rnd) * half); };
+   const LfoGate gate = _gate[l];
+   LfoPoint at = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoLevel(gate, wave, x, rnd) * half); };
    const double alpha = o->depth == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
    CGContextSaveGState(ctx);
    CGContextSetAlpha(ctx, alpha);
-   drawLfoWave(ctx, g, at, _gate[l], fast, C(on ? VALUE : TEXT, on ? 1 : 0.75));
+   drawLfoWave(ctx, g, at, gate, fast, C(on ? VALUE : TEXT, on ? 1 : 0.75));
+   if (gate.part) { CGContextRestoreGState(ctx); return; }
    const BOOL hold = o->mode == 2;
    const double x = fmin(o->pos / 8388608.0, 0.9999);
    if (fast < 1 && hold) {
@@ -1527,7 +1527,7 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
    }
    if (fast < 1 && !hold) {
       CGContextSetAlpha(ctx, alpha * (1 - fast));
-      drawLfoDot(ctx, at, _gate[l], mid, x, [self lfoHz:l], [self lfoTrail:l], face);
+      drawLfoDot(ctx, at, x, [self lfoHz:l], [self lfoTrail:l], face);
    }
    CGContextRestoreGState(ctx);
 }

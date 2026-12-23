@@ -2,41 +2,52 @@
 #ifndef MONO_LFO_GRAPH_H
 #define MONO_LFO_GRAPH_H
 
-/* Keep a half-point grid on the 26-point tab. Two wave samples per column
- * preserve the old 104-segment path exactly when INTL is off. */
-enum { LFO_COLUMNS = 52 };
+/* With INTL on, the left edge is the current phase. Project one cycle
+ * forward from the actual countdown. Both the oscillator and the cuts
+ * travel left. A held or stopped wave shows its level over one second. */
 typedef struct {
-   uint64_t gaps;          /* columns where the trace falls to zero */
-   bool closed, dense;     /* actual gate at the dot, gaps too fine to draw */
+   double phase, span;    /* oscillator cycles at the left edge and across the graph */
+   double first, part;    /* first switch and open/closed interval, in graph widths */
+   int32_t held;
+   int mode;
+   bool closed, pinned;
 } LfoGate;
 
-/* Project the current timer over one cycle at the present rates. A half
- * period takes count / step ticks plus the tick that flips the gate. There
- * are four 96-sample ticks per LFO step. The dot uses the actual switch,
- * including retriggers, even between two steps of the oscillator. */
-static LfoGate lfoGate(uint64_t timer, int32_t pos, int32_t inc, int mode, double width) {
-   LfoGate g = {.closed = (timer >> 63) != 0};
-   if (!timer) return g;
+static LfoGate lfoGate(uint64_t timer, int32_t pos, int32_t inc, int mode, int32_t held, bool wasPinned) {
+   if (!timer) return (LfoGate){0};
    const uint32_t step = (timer >> 32) & 0x7fffffff;
    const double reload = 0x78f00000, count = (int32_t)timer;
-   const bool stopped = inc <= 0 || (mode == 3 && pos >= 0x800000) || (mode == 4 && pos >= 0x400000);
-   const double ticks = step ? reload / step + 1 : 0;
-   const double part = ticks * inc / (4 * 8388608.0);   /* one open or closed interval in LFO cycles */
-   if (!step || stopped || mode == 2 || inc * (44100.0 / (384 * 8388608.0)) >= 12) {
-      /* HOLD, a stationary wave or a dot too fast to follow: show the
-       * switch live. Above 12 Hz avoid flashing the entire graph. */
-      g.dense = step && ticks < 44100.0 / (2 * 96 * 12);
-      if (g.closed && !g.dense) g.gaps = UINT64_MAX;
-   } else if (part * width < 1.5) {
-      g.dense = true;
+   const double hz = inc * (44100.0 / (384 * 8388608.0));
+   const bool stopped = inc <= 0 || mode == 2 || (mode == 3 && pos >= 0x800000) || (mode == 4 && pos >= 0x400000);
+   LfoGate g = {.phase = pos / 8388608.0, .span = stopped ? 0 : 1, .held = held, .mode = mode, .closed = timer >> 63};
+   /* The fixed-point steps can straddle 4 Hz. Use hysteresis so the
+    * waveform stays pinned while the gate slides over a fast oscillator. */
+   g.pinned = !stopped && hz >= (wasPinned ? 3.9 : 4);
+   if (mode == 2 || g.pinned) g.phase = 0;
+   if (!step) { g.first = g.part = 2; return g; }
+
+   /* A half period takes reload/step 96-sample ticks plus the tick
+    * that flips the gate. Zoom in if more than five pulses would fit. */
+   const double seconds = (reload / step + 1) * (96.0 / 44100);
+   g.part = seconds * (stopped ? 1 : hz);
+   if (g.part < 0.1) { g.span *= 10 * g.part; g.part = 0.1; }
+   if (seconds < 1.0 / 24) {
+      /* Above 12 Hz align the preview to an opening edge to avoid flicker. */
+      g.closed = false;
+      g.first = g.part;
    } else {
-      const double elapsed = fmin(0.999999, fmax(0, (reload - count) / (reload + step)));
-      for (int i = 0; i < LFO_COLUMNS; ++i) {
-         const double dx = (i + 0.5) / LFO_COLUMNS - pos / 8388608.0;
-         if (g.closed != ((int)floor(elapsed + dx / part) & 1)) g.gaps |= UINT64_C(1) << i;
-      }
+      g.first = g.part * fmax(0, (count + step) / (reload + step));
    }
    return g;
+}
+
+/* Subpixel movement of either the wave or an edge can change the trace. */
+static uint64_t lfoGateKey(LfoGate g) {
+   if (!g.part) return 0;
+   const double values[] = {g.phase, g.span, fmin(1, g.first), fmin(1, g.part)};
+   uint64_t key = 16 + 2 * g.mode + g.closed;
+   for (int i = 0; i < 4; ++i) key = (key << 10) | (uint64_t)round(values[i] * 512);
+   return (key << 10) | (g.mode == 2 ? ((uint32_t)g.held + 0x800000u) >> 15 : 0);
 }
 
 /* An LFO wave at x (0..1 of its cycle), in units of full scale: mt_wave's shapes. */
@@ -58,8 +69,24 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
 
 typedef CGPoint (^LfoPoint)(double);
 
-/* A faint, uninterrupted wave shows where the oscillator keeps running
- * while INTL cuts the bright trace to the centre line. */
+/* Preserve ONE and HALF endpoints instead of wrapping a finished wave. */
+static double lfoLevel(LfoGate gate, int wave, double x, const int8_t *rnd) {
+   if (!gate.part) return lfoShape(wave, x, rnd);
+   if (gate.mode == 2) return gate.held / 8388608.0;
+   double p = gate.phase + x * gate.span;
+   if (gate.mode == 3 || gate.mode == 4) {
+      const double end = gate.mode == 3 ? 1 : 0.5;
+      if (p >= end) {
+         if (wave == 4 || wave == 5 || wave == 10) return 0;
+         if (wave == 8 || wave == 9) return end == 1 ? 0 : wave == 8 ? 1 : -1;
+         p = end;
+      }
+   } else p -= floor(p);
+   return lfoShape(wave, p, rnd);
+}
+
+/* Draw just the gated contour. Cut it vertically at the timer edges,
+ * including edges between two of the 104 samples of the shape. */
 static void drawLfoWave(CGContextRef ctx, NSRect g, LfoPoint at, LfoGate gate, double fast, NSColor *ink) {
    const double mid = NSMidY(g);
    CGContextSetLineWidth(ctx, 1);
@@ -69,35 +96,28 @@ static void drawLfoWave(CGContextRef ctx, NSRect g, LfoPoint at, LfoGate gate, d
    CGContextStrokePath(ctx);
    CGContextSetLineJoin(ctx, kCGLineJoinRound);
    CGContextSetLineCap(ctx, kCGLineCapRound);
-   enum { N = 2 * LFO_COLUMNS };
-   CGPoint wave[N + 1];
-   for (int i = 0; i <= N; ++i) wave[i] = at(fmin((double)i / N, 0.9999));
-   if (gate.gaps) {
-      CGContextAddLines(ctx, wave, N + 1);
-      CGContextSetStrokeColorWithColor(ctx, C(PLUME, 0.38).CGColor);
-      CGContextStrokePath(ctx);
-   } else if (gate.dense) {
-      /* Too many edges for the pixels. Show both limits and the range
-       * between them without aliasing the gate to a slower rhythm. */
-      CGContextAddLines(ctx, wave, N + 1);
+   CGMutablePathRef path = CGPathCreateMutable();
+   bool gap = gate.closed;
+   double edge = gate.part ? gate.first : 2;
+   CGPathMoveToPoint(path, NULL, NSMinX(g), gap ? mid : at(0).y);
+   for (int i = 1; i <= 104; ++i) {
+      const double x = fmin((double)i / 104, 0.9999);
+      if (edge <= x) {
+         const CGPoint p = at(gap ? edge : nextafter(edge, 0));
+         CGPathAddLineToPoint(path, NULL, p.x, gap ? mid : p.y);
+         CGPathAddLineToPoint(path, NULL, p.x, gap ? p.y : mid);
+         gap = !gap;
+         edge += gate.part;
+      }
+      const CGPoint p = at(x);
+      CGPathAddLineToPoint(path, NULL, p.x, gap ? mid : p.y);
+   }
+   if (gate.part) {
+      CGContextAddPath(ctx, path);
       CGContextAddLineToPoint(ctx, NSMaxX(g), mid);
       CGContextAddLineToPoint(ctx, NSMinX(g), mid);
-      CGContextSetFillColorWithColor(ctx, C(PLUME, 0.36).CGColor);
+      CGContextSetFillColorWithColor(ctx, C(PLUME, 0.32).CGColor);
       CGContextFillPath(ctx);
-      CGContextMoveToPoint(ctx, NSMinX(g), mid);
-      CGContextAddLineToPoint(ctx, NSMaxX(g), mid);
-      CGContextSetStrokeColorWithColor(ctx, C(PLUME, 1).CGColor);
-      CGContextStrokePath(ctx);
-   }
-   CGMutablePathRef path = CGPathCreateMutable();
-   bool gap = gate.gaps & 1;
-   CGPathMoveToPoint(path, NULL, wave[0].x, gap ? mid : wave[0].y);
-   for (int i = 1; i <= N; ++i) {
-      const bool next = i < N ? (gate.gaps >> (i / 2)) & 1 : gap;
-      /* At a simultaneous SQR or RND edge, close from the old value. */
-      if (next != gap) CGPathAddLineToPoint(path, NULL, wave[i].x, gap ? mid : at(nextafter((double)i / N, 0)).y);
-      gap = next;
-      CGPathAddLineToPoint(path, NULL, wave[i].x, gap ? mid : wave[i].y);
    }
    if (fast > 0) {
       CGContextAddPath(ctx, path);
@@ -106,39 +126,30 @@ static void drawLfoWave(CGContextRef ctx, NSRect g, LfoPoint at, LfoGate gate, d
       CGContextStrokePath(ctx);
    }
    CGContextAddPath(ctx, path);
-   CGContextSetLineWidth(ctx, gate.gaps ? 1.25 : 1.5);
+   CGContextSetLineWidth(ctx, gate.part ? 1.25 : 1.5);
    CGContextSetStrokeColorWithColor(ctx, [ink blendedColorWithFraction:fast ofColor:C(FAST, 1)].CGColor);
    CGContextStrokePath(ctx);
    CGPathRelease(path);
 }
 
-/* The plume ends at the last switch. It must not light the muted part of
- * the wave or bridge an edge. At very high gate rates only the dot moves. */
-static void drawLfoDot(CGContextRef ctx, LfoPoint at, LfoGate gate, double mid, double x,
-                       double hz, double trail, unsigned face) {
-   CGPoint p = at(x);
-   if (gate.closed) p.y = mid;
+/* Only the ungated graph has a moving dot and trail. */
+static void drawLfoDot(CGContextRef ctx, LfoPoint at, double x, double hz, double trail, unsigned face) {
+   const CGPoint p = at(x);
    CGContextSetFillColorWithColor(ctx, C(face, 1).CGColor);
    CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 3.75, p.y - 3.75, 7.5, 7.5));
-   if (trail > 0 && !gate.dense) {
+   if (trail > 0) {
       const double tail = fmin(fmax(0.1 + hz * 0.12, 0.1), 0.45);
       enum { K = 12, T = 36 };
       CGPoint q[T + 1];
       double qx[T + 1];
-      q[T] = p;
-      qx[T] = x;
-      int first = T;
-      for (int j = T - 1; j >= 0; --j) {
+      for (int j = 0; j <= T; ++j) {
          qx[j] = x - tail * (1 - (double)j / T);
          if (qx[j] < 0) qx[j] += 1;
-         if (((gate.gaps >> (int)(qx[j] * LFO_COLUMNS)) & 1) != gate.closed) break;
-         first = j;
          q[j] = at(qx[j]);
-         if (gate.closed) q[j].y = mid;
       }
-      for (int i = 0; first < T && i < K; ++i) {
+      for (int i = 0; i < K; ++i) {
          CGContextBeginPath(ctx);
-         const int start = MAX(first, i * T / K);
+         const int start = i * T / K;
          for (int j = start; j <= T; ++j)
             if (j == start || qx[j] < qx[j - 1]) CGContextMoveToPoint(ctx, q[j].x, q[j].y);
             else CGContextAddLineToPoint(ctx, q[j].x, q[j].y);

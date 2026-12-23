@@ -35,7 +35,7 @@
 #endif
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define MTEditorView MonoExtraEditorView_0_24_0
+#define MTEditorView MonoExtraEditorView_0_24_1
 
 enum { C_TITLE, C_KNOB, C_TAB, C_SLIDER, C_SWITCH, C_KEYS, C_PAD, C_CLEAR, C_COPY, C_PASTE, C_LEN, C_SPEED, C_PAGE, C_PCOPY, C_PPASTE, C_PLOCKS, C_REC, C_ERASE, C_SETUP, C_CLOSE, C_SIZE, C_KEEP, C_PATTERN, C_GRID, C_GCOPY, C_GPASTE, C_PCHANGE, C_LANE, C_TRACK, C_MACHINE, C_LANES, C_MAX = 160 };
 /* Controls of the setup windows have these sections: KIT ASSIGN's KEY VEL and KEY TRK tabs, and the patterns' grid. */
@@ -329,7 +329,8 @@ static void drawIcon(int machine, NSPoint o, NSColor *color) {
    int _scrollId;
    int8_t _rnd[3][8];   /* RND's steps as drawn: frozen while the LFO is too fast to follow */
    double _fast[3];     /* how fast each LFO graph shows its LFO, eased (lfoHz) */
-   LfoGate _gate[3];
+   LfoGate _gate[3][UI_VOICES];
+   int _traces[3];   /* one per held voice with INTL on, zero for the ordinary graph */
    int32_t _seenPos[3];
    NSTimeInterval _movedAt[3], _lfoTick;
    double _scrollValue;
@@ -1509,9 +1510,17 @@ static uint64_t mixText(uint64_t h, const char *t) {
       _fast[l] += (target - _fast[l]) * (1 - exp(-dt / 0.08));
       if (fabs(target - _fast[l]) < 0.02) _fast[l] = target;
       const int32_t pos = atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed);
-      _gate[l] = lfoGate(atomic_load_explicit(&_ui->lfo_intl[l], memory_order_relaxed), pos,
-                         atomic_load_explicit(&_ui->lfo_inc[l], memory_order_relaxed),
-                         atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed), 26);
+      const int mode = atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed);
+      const int voices = mode == 2 ? atomic_load_explicit(&_ui->lfo_holds, memory_order_relaxed) : 1;
+      const int32_t inc = atomic_load_explicit(&_ui->lfo_inc[l], memory_order_relaxed);
+      const bool pinned = _traces[l] && _gate[l][0].pinned;
+      _traces[l] = 0;
+      for (int i = 0; i < voices; ++i) {
+         const uint64_t timer = atomic_load_explicit(&_ui->lfo_intl[l][i], memory_order_relaxed);
+         if (!timer) continue;
+         const int32_t held = mode == 2 ? atomic_load_explicit(&_ui->lfo_hold_val[l][i], memory_order_relaxed) : 0;
+         _gate[l][_traces[l]++] = lfoGate(timer, pos, inc, mode, held, pinned);
+      }
       if (pos != _seenPos[l]) { _seenPos[l] = pos; _movedAt[l] = now; }
       if (_fast[l] < 0.5)
          for (int k = 0; k < 8; ++k) _rnd[l][k] = atomic_load_explicit(&_ui->lfo_rnd[l][k], memory_order_relaxed);
@@ -1522,13 +1531,14 @@ static uint64_t mixText(uint64_t h, const char *t) {
 - (uint64_t)lfoSignature:(int)l {
    const int wave = atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed);
    uint64_t h = mix(mix(0, wave), atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0);
-   h = mix(mix(h ^ _gate[l].gaps, _gate[l].closed), _gate[l].dense);
    h = mix(h, floor(_fast[l] * 32));
-   if (_fast[l] < 1)
+   if (!_traces[l] && _fast[l] < 1)
       h = mix(mix(h, floor(_seenPos[l] / 8388608.0 * 104)), floor([self lfoTrail:l] * 16));
    if (wave == 10)
       for (int k = 0; k < 8; ++k) h = mix(h, _rnd[l][k]);
-   if ([self lfoHolds:l]) {
+   if (_traces[l]) {
+      for (int i = 0; i < _traces[l]; ++i) h = mix(h ^ lfoGateKey(_gate[l][i]), i);
+   } else if ([self lfoHolds:l]) {
       const int n = atomic_load_explicit(&_ui->lfo_holds, memory_order_relaxed);
       h = mix(h, n);
       for (int i = 0; i < n; ++i)
@@ -1539,11 +1549,8 @@ static uint64_t mixText(uint64_t h, const char *t) {
 }
 /* HOLD: the LFO runs on unheard, and what it sends is what its last trig sampled. */
 - (BOOL)lfoHolds:(int)l { return atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed) == 2; }
-/* The wave over one cycle, drawn from its shape so it stays clean at any speed, on a zero
- * line, with a dot where the LFO is now trailing a comet's plume. Fast, the dot and plume
- * fade out while the wave turns pink and glows. In HOLD the dot stays where the trig sampled
- * the LFO, at any speed, and a faint ring runs on where the next trig would sample it; POLY
- * has a dot for each voice holding a key, the older ones smaller, the newest on top. */
+/* INTL moves the contour itself. Otherwise the dot follows the wave
+ * or marks each held value, with a ring at the next sampling position. */
 - (void)drawLfo:(int)l in:(NSRect)g on:(BOOL)on {
    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
    const int wave = atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed);
@@ -1552,8 +1559,20 @@ static uint64_t mixText(uint64_t h, const char *t) {
    CGPoint (^at)(double) = ^(double x) { return CGPointMake(x0 + x * w, mid - lfoShape(wave, x, rnd) * half); };
    const double alpha = atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
    CGContextSaveGState(ctx);
+   NSColor *ink = C(on ? VALUE : TEXT, 1);
+   if (_traces[l]) {
+      for (int i = _traces[l] - 1; i >= 0; --i) {
+         const LfoGate gate = _gate[l][i];
+         CGContextSetAlpha(ctx, alpha * (i ? 0.45 : 1));
+         drawLfoWave(ctx, g, ^(double x) {
+            return CGPointMake(x0 + x * w, mid - lfoLevel(gate, wave, x, rnd) * half);
+         }, gate, fast, ink);
+      }
+      CGContextRestoreGState(ctx);
+      return;
+   }
    CGContextSetAlpha(ctx, alpha);
-   drawLfoWave(ctx, g, at, _gate[l], fast, C(on ? VALUE : TEXT, 1));
+   drawLfoWave(ctx, g, at, (LfoGate){0}, fast, ink);
    const BOOL hold = [self lfoHolds:l];
    if (fast < 1 && hold) {
       const CGPoint p = at(fmin(_seenPos[l] / 8388608.0, 0.9999));
@@ -1578,7 +1597,7 @@ static uint64_t mixText(uint64_t h, const char *t) {
    if (fast < 1 && !hold) {
       const double x = fmin(_seenPos[l] / 8388608.0, 0.9999);
       CGContextSetAlpha(ctx, alpha * (1 - fast));
-      drawLfoDot(ctx, at, _gate[l], mid, x, [self lfoHz:l], [self lfoTrail:l], on ? PANEL : BG);
+      drawLfoDot(ctx, at, x, [self lfoHz:l], [self lfoTrail:l], on ? PANEL : BG);
    }
    CGContextRestoreGState(ctx);
 }

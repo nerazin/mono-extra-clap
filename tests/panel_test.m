@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_0"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_1"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -2114,7 +2114,8 @@ int main(int argc, char **argv) {
       };
       CHECK(light(0, .38, 1) < 400 && light(0, .38, 0) > 440 && light(0, .62, -1) > 490 &&
             light(0, .88, -1) < 400 && light(0, .88, 0) > 440, "INTL gaps on the key");
-      CHECK(light(1, .3, 1) > 440, "INTL opens on the trig at SPD 0");
+      CHECK(light(0, .07, 1) > 490 && light(0, .07, .78) < 400, "cut wave has no dot");
+      CHECK(light(1, .07, 1) > 440 && light(1, .3, 1) < 400, "INTL opens on the trig at SPD 0");
       asked = [NSMutableArray new];
       play(12000); readPanel();
       BOOL refreshed = NO;
@@ -2122,15 +2123,36 @@ int main(int argc, char **argv) {
       asked = nil;
       image = render(all);
       const double phase = pn.lfo[0].pos / 8388608.0;
-      CHECK(phase > .3 && phase < .4 && light(0, phase, 0) > 660 && light(0, phase, 1) < 400,
-            "INTL dot at zero, phase %.3f", phase);
-      CHECK(refreshed && light(1, .3, 1) < 400 && light(1, .3, 0) > 340, "INTL alone redraws the stationary wave");
+      CHECK(phase > .3 && phase < .4 && light(0, .07, 0) > 440 && light(0, .28, -1) > 490 && light(0, .76, 1) > 490 &&
+            light(0, phase, 0) < 400 && light(0, .62, -1) < 400, "the wave scrolls with INTL, phase %.3f", phase);
+      CHECK(refreshed && light(1, .3, 1) > 440 && light(1, .07, 0) > 340, "INTL alone redraws the stationary wave");
       CHECK(light(2, phase, 1) > 660 && light(2, phase, 0) < 400, "MIDI reads the ungated accumulator");
       m.param_id = 38; m.amount = -6; one = &m.header;
       play(256); readPanel(); image = render(all);
       CHECK(light(0, phase, 1) > 660 && light(0, .88, -1) > 490 && light(0, .88, 0) < 400,
             "modulation to INTL 0 restores the wave");
+      m.amount = 121; one = &m.header;
+      play(256); readPanel(); image = render(all);
+      for (int k = 0; k < 5; ++k)
+         CHECK(light(0, .05 + .2 * k, 1) > 490 && light(0, .15 + .2 * k, 1) < 400 &&
+               light(0, .15 + .2 * k, 0) > 440, "INTL 127 pulse %d", k);
       m.amount = 0; one = &m.header; play(256);
+      n.header.type = CLAP_EVENT_NOTE_OFF; one = &n.header; play(512);
+
+      /* HOLD plays the sampled level on each pulse. HALF keeps the
+       * final ramp level and ONE stops at the square's zero endpoint. */
+      set(34, 2); set(37, 0);
+      set(42, 4); set(43, 8); set(45, 64);
+      set(48, 3); set(50, 3);
+      n.header.type = CLAP_EVENT_NOTE_ON; one = &n.header;
+      play(3072); readPanel(); image = render(all);
+      CHECK(pn.lfo[0].hold == 0x800000 && light(0, .07, 1) > 490 && light(0, .3, 0) > 440 &&
+            light(0, .58, 1) > 490, "HOLD repeats the sample through the gate");
+      play(44100); readPanel(); image = render(all);
+      CHECK(pn.lfo[1].pos == 0x400000 && light(1, .07, 1) > 440 && light(1, .3, 0) > 340 &&
+            light(1, .58, 1) > 440, "HALF pulses at the ramp endpoint");
+      CHECK(pn.lfo[2].pos == 0x800000 && light(2, .07, 0) > 340 && light(2, .58, 0) > 340 &&
+            light(2, .07, 1) < 400 && light(2, .58, -1) < 400, "ONE stays at zero after the square ends");
       n.header.type = CLAP_EVENT_NOTE_OFF; one = &n.header; play(512);
       P->deactivate(P);
    }

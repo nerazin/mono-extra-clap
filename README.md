@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.24.0. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.24.1. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -148,7 +148,8 @@ alongside parameter locks.
 0.23.1 applies host modulation of LEVEL in the next 48-sample frame, as
 for the other parameters. Earlier it went through the knob smoothing,
 which took about 30 ms.
-0.24.0 shows the effect of INTL on the graphs on all three LFO keys.
+0.24.0 added INTL to the graphs on all three LFO keys. In 0.24.1 the
+gated waveform scrolls in place of the dot.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -274,9 +275,9 @@ checked on the emulated unit in 0.2.1, the lines themselves were not compared
 with anything of the unit's, which has no such display.
 
 Each of the three taller LFO keys in the EDIT column shows a graph like the
-one on Mono Super's tabs. It shows one cycle of the wave on a zero line,
-with a dot where the LFO is now and a short plume behind it. These are the
-LFOs of the track in focus (in POLY, of the track that sounds).
+one on Mono Super's tabs. These are the LFOs of the track in focus (in
+POLY, of the track that sounds). With INTL off each graph shows one cycle
+of the wave with a dot at the current position and a short plume behind it.
 
 * From 4 to 12 cycles a second the dot fades out and the wave turns pink: a
   dot that fast only flickers.
@@ -287,16 +288,16 @@ LFOs of the track in focus (in POLY, of the track that sounds).
 * RND shows its eight steps as last played.
 
 **INTL on the LFO keys.** Choose the TRI wave and TRIG mode. Set MULT to 4X, SPD to 64 and DPTH to 36.
-Play a note with INTL at 0, then at 6 and 12. The bright trace drops to the centre line
-roughly twice per cycle at 6 and four times at 12. The faint blue wave keeps going underneath.
-The dot moves to zero while the gate is closed and rejoins the wave when it opens.
+With INTL at 0 the dot follows the wave. Turn INTL up and the waveform itself scrolls
+left. The line falls to zero wherever INTL cuts the modulation. Play a note at INTL 6
+for about two cuts per cycle, then at 12 for about four.
 
-The graph projects one cycle at the current rates. The dot follows the live gate, including
-retriggers, locks and modulation. In HOLD the dot keeps its sampled position and drops to zero
-when the gate closes. With a stationary or very fast wave, the whole trace switches with the
-gate. A blue band shows the range down to zero when the cuts are too close to draw or the
-whole trace would flash too fast. An LFO assigned to a MIDI destination stays continuous
-because MIDI reads the LFO before the gate.
+The graph previews one cycle using the current speed and INTL timer, including locks,
+retriggers and host modulation. A stopped wave or HOLD shows one second of pulses at
+the current or sampled level. If more than five pulses would fit, the graph zooms in
+to show five. To keep fast motion legible, the wave starts at a fixed phase from 4 Hz
+and the cuts line up with an opening edge above 12 Hz.
+An LFO assigned to MIDI keeps the ordinary graph because MIDI reads it before the gate.
 
 **LFO destinations.** The strip below the main display shows all three
 assignments on the current track. For example, `3 › SYN SUBX  D 38`
@@ -365,10 +366,10 @@ pointed at a parameter.
   knob's turn. A state saved while it only hovers has them as they were.
 
 The graphs move while the host processes audio and the editor is open.
-Offscreen AppKit tests check the waveform, depth, INTL cuts and dot on the keys,
-including SPD 0, host modulation and the MIDI destination. The shared LFO model's
+Offscreen AppKit tests check the waveform, depth, scrolling INTL cuts and dense
+pulses on the keys, including SPD 0, host modulation and the MIDI destination. The shared LFO model's
 gate and countdown matched emulated OS 1.32B across 50,000 control frames.
-The audio comparison for 0.24.0 matched all 25,344,000 output words in 264,000 blocks.
+The audio comparison for 0.24.1 matched all 25,344,000 output words in 264,000 blocks.
 The graph is an editor preview. Its drawing has not been tested in Bitwig or
 against a physical unit.
 

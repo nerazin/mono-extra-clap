@@ -19,7 +19,8 @@
  *  - a press on an LFO tab slides across the tabs; turning PAGE redraws DEST's name
  *  - each LFO tab graphs its LFO: a moving dot redraws it, a still or very fast LFO does not,
  *    a moving dot trails a blue plume, and a very fast LFO's whole wave fades to pink
- *  - in HOLD the dot stays where the LFO trig sampled it while the LFO runs on; POLY draws one
+ *  - INTL replaces the dot with a moving gated wave, including held voices and dense pulses
+ *  - in ordinary HOLD the dot stays where the LFO trig sampled it while the LFO runs on; POLY draws one
  *    for each voice holding a key
  *  - SCALE: the speed cycles; a page button shows its page on the pads, and one past the
  *    end extends the pattern, filling each empty page it reaches as the unit does; LEN
@@ -1029,20 +1030,33 @@ int main(int argc, char **argv) {
       };
       CHECK(red(0, .38, 1) < 120 && red(0, .38, 0) > 125 && red(0, .62, -1) > 145 &&
             red(0, .88, -1) < 120 && red(0, .88, 0) > 125, "INTL gaps across one cycle");
-      CHECK(red(1, .3, 1) > 150 && red(2, .3, 1) > 160, "INTL opens on a trig");
+      CHECK(red(0, .08, 1) > 145 && red(0, .08, .68) < 120, "INTL contour without a dot");
+      CHECK(red(1, .08, 1) > 150 && red(1, .3, 1) < 120 && red(2, .3, 1) > 160, "INTL opens on a trig");
       ndirty = 0;
       for (int i = 0; i < 50; ++i) process(NULL, 0, false);
       pump();
       const double x = atomic_load(&ui->lfo_pos[0]) / 8388608.0;
-      CHECK(x > .3 && x < .4 && red(0, x, 0) > 220 && red(0, x, 1) < 120, "INTL dot at zero, phase %.3f", x);
-      CHECK(redrawn(1096, 30) && redrawn(1172, 30) && red(1, .3, 1) < 120 && red(2, .3, 1) < 120 &&
-            red(1, .3, 0) > 125 && red(2, .3, 0) > 125, "INTL redraws stationary and fast waves on a change of gate");
+      CHECK(x > .3 && x < .4 && red(0, .07, 0) > 125 && red(0, .28, -1) > 145 && red(0, .76, 1) > 145 &&
+            red(0, x, 0) < 120 && red(0, .62, -1) < 120, "INTL moves the cut wave left, phase %.3f", x);
+      CHECK(redrawn(1096, 30) && redrawn(1172, 30) && red(1, .3, 1) > 150 && red(2, .3, 1) < 120 &&
+            red(1, .07, 0) > 125 && red(2, .3, 0) > 125, "INTL moves across a stopped wave and gates a fast one");
       clap_event_param_mod_t m = {{sizeof m, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0}, P_LFO + 6, NULL, -1, -1, -1, -1, -6};
       process(&m.header, 0, false); pump();
       CHECK(red(0, x, 1) > 220 && red(0, .88, -1) > 145 && red(0, .88, 0) < 120, "host modulation to INTL 0 restores the wave");
       m.amount = 121; process(&m.header, 0, false); pump();
-      CHECK(blue(NSMakeRect(1021, 29, 24, 2)) > 8, "INTL 127 shows a band to zero");
+      for (int k = 0; k < 5; ++k)
+         CHECK(red(0, .05 + k * .2, 1) > 125 && red(0, .15 + k * .2, 1) < 120 &&
+               red(0, .15 + k * .2, 0) > 125, "INTL 127 pulse %d", k);
       m.amount = 0; process(&m.header, 0, false);
+      n.header.type = CLAP_EVENT_NOTE_OFF; process(&n.header, 0, false);
+      /* At exactly 4 Hz the fixed-point increments alternate across the
+       * threshold. The square must stay pinned while INTL 1 stays open. */
+      setp(P_LFO + 4, 4); setp(P_LFO + 6, 1);
+      n.header.type = CLAP_EVENT_NOTE_ON; process(&n.header, 0, false);
+      for (int i = 0; i < 48; ++i) {
+         process(NULL, 0, false); pump();
+         if (i > 8) CHECK(red(0, .25, 1) > 145 && red(0, .75, -1) > 145, "INTL phase jump at 4 Hz, block %d", i);
+      }
       n.header.type = CLAP_EVENT_NOTE_OFF; process(&n.header, 0, false);
       P->stop_processing(P); P->deactivate(P);
       for (int i = 0; i < 24; ++i) setp(P_LFO + i, before[i]);
@@ -1095,13 +1109,20 @@ int main(int argc, char **argv) {
       run(4);
       CHECK(atomic_load(&ui->lfo_holds) == 2 && hpos(0) >= 0 && hpos(1) >= 0 && abs(hpos(0) - hpos(1)) > 0x200000,
             "POLY: %d held, at %d and %d", atomic_load(&ui->lfo_holds), hpos(0), hpos(1));
-      CHECK(lit(0) && lit(1), "POLY: the dots %d %d", lit(0), lit(1));
+      CHECK(!lit(0) && !lit(1), "HOLD with INTL should have no dots");
       shot(dir, "18_lfo_hold_poly");
       /* The older voice reaches its first closed interval before the newer one. */
       const int32_t newer = atomic_load(&ui->lfo_hold_val[1][0]), older = atomic_load(&ui->lfo_hold_val[1][1]);
       run(30);
-      CHECK(newer && older && atomic_load(&ui->lfo_hold_val[1][0]) == newer && !atomic_load(&ui->lfo_hold_val[1][1]) &&
-            lit(0) && lit(1), "HOLD through INTL: independent gates on the two voices");
+      CHECK(newer && older && atomic_load(&ui->lfo_hold_val[1][0]) == newer && atomic_load(&ui->lfo_hold_val[1][1]) == older &&
+            !(atomic_load(&ui->lfo_intl[1][0]) >> 63) && (atomic_load(&ui->lfo_intl[1][1]) >> 63),
+            "HOLD through INTL: independent gates on the two voices");
+      /* Each voice has its own pulse train. The first is bright and the older one dimmer. */
+      int (^level)(double, int32_t) = ^int(double at, int32_t h) {
+         int rgb[3]; pixel(1096 + 26 * at, 30 - 6.5 * h / 8388608.0, rgb); return rgb[0];
+      };
+      CHECK(level(.15, newer) > 145 && level(.45, newer) < 120 && level(.15, older) < 80 && level(.65, older) > 80,
+            "HOLD traces: %d %d, %d %d", level(.15, newer), level(.45, newer), level(.15, older), level(.65, older));
       setp(P_LFO + 8 + 6, 0); run(2);
       CHECK(atomic_load(&ui->lfo_hold_val[1][1]) == older && lit(1), "INTL off restores the older voice's held sample");
       note(64, 0);

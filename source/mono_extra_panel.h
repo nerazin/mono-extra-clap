@@ -41,7 +41,7 @@ typedef struct {
 /* An LFO as it runs, for its graph on the editor's LFO key (the plug-in's own, as Mono Track's LFO tabs). */
 typedef struct {
    int32_t pos, inc;         /* its place in the cycle, 0..0x800000, and the step it moves by, 384 samples apart */
-   int32_t hold_pos, hold;   /* HOLD: where its last trig sampled it (-1: none yet) and the value through INTL, full scale 0x800000 */
+   int32_t hold_pos, hold;   /* HOLD: where its last trig sampled it (-1: none yet) and the value before INTL, full scale 0x800000 */
    int8_t wave, depth, mode; /* the wave played, 0-10; DPTH 0-127; TRIG as played: FREE TRIG HOLD ONE HALF */
    int8_t rnd[8];            /* RND's eight steps as last played, in 2^-7 of full scale */
 } XLfo;
