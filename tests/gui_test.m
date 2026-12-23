@@ -1070,8 +1070,10 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 180; ++i) { process(NULL, 0, false); if (i % 6 == 5) { later(.035); pump(); } }
       for (int l = 0; l < 3; ++l) {
          const int y = l == 1 ? -1 : 1;
-         CHECK(atomic_load(&ui->lfo_pos[l]) == 0x400000 && red(l, .5, y) > 230 && red(l, .5, 0) < 120 &&
-               red(l, .8, y) > 145, "LFO%d HALF ramp: dot at the peak and a level tail", l + 1);
+         CHECK(atomic_load(&ui->lfo_pos[l]) == 0x400000 && red(l, .5, y) > 230 && red(l, .5, y * .77) > 220,
+               "LFO%d HALF dot stops at the ramp tip", l + 1);
+         CHECK(red(l, .25, y * .5) > 145 && red(l, .8, 0) > 145 && red(l, .8, y) < 120,
+               "LFO%d HALF keeps the original ramp and zero tail", l + 1);
       }
       setp(P_LFO + 2, 3);   /* ONE passes the peak and drops to zero */
       for (int i = 0; i < 100; ++i) process(NULL, 0, false);
