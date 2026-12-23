@@ -41,7 +41,7 @@ The LCD's fonts and pictures are this project's own, drawn to the unit's
 layouts. Since 0.4.0 the editor paints the screen in colour from them (see
 "The screen").
 
-This is 0.23.1. 0.2.0 added the SID machine and the four DigiPRO machines.
+This is 0.24.0. 0.2.0 added the SID machine and the four DigiPRO machines.
 0.2.1 lets an effect on track 4 hear track 3 (NEIBOR across the two DSPs),
 which earlier versions left silent, and starts a machine as the unit does: at
 its track's next note, so an effect passes nothing until its track has been
@@ -148,6 +148,7 @@ alongside parameter locks.
 0.23.1 applies host modulation of LEVEL in the next 48-sample frame, as
 for the other parameters. Earlier it went through the knob smoothing,
 which took about 30 ms.
+0.24.0 shows the effect of INTL on the graphs on all three LFO keys.
 Read
 "Differences from the hardware" and
 "Accuracy" before relying on a detail.
@@ -272,12 +273,10 @@ SEQ mode, and that the row is redrawn with the change; NEIBOR's sources were
 checked on the emulated unit in 0.2.1, the lines themselves were not compared
 with anything of the unit's, which has no such display.
 
-The three LFO keys of the EDIT column (LFO 1, LFO 2, LFO 3) are taller than
-the four above them and each carries its LFO's graph, the same as on Mono
-Track's and Mono Super's LFO tabs (the plug-in's own; the unit has none):
-the wave over one cycle on a zero line, with a dot where the LFO is now and
-a short plume behind it. They are the LFOs of the track in focus (in POLY,
-of the track that sounds).
+Each of the three taller LFO keys in the EDIT column shows a graph like the
+one on Mono Super's tabs. It shows one cycle of the wave on a zero line,
+with a dot where the LFO is now and a short plume behind it. These are the
+LFOs of the track in focus (in POLY, of the track that sounds).
 
 * From 4 to 12 cycles a second the dot fades out and the wave turns pink: a
   dot that fast only flickers.
@@ -286,6 +285,18 @@ of the track that sounds).
 * With DPTH at 0 the graph is faint, as the LFO moves nothing; the graph of
   the page shown is a little brighter.
 * RND shows its eight steps as last played.
+
+**INTL on the LFO keys.** Choose the TRI wave and TRIG mode. Set MULT to 4X, SPD to 64 and DPTH to 36.
+Play a note with INTL at 0, then at 6 and 12. The bright trace drops to the centre line
+roughly twice per cycle at 6 and four times at 12. The faint blue wave keeps going underneath.
+The dot moves to zero while the gate is closed and rejoins the wave when it opens.
+
+The graph projects one cycle at the current rates. The dot follows the live gate, including
+retriggers, locks and modulation. In HOLD the dot keeps its sampled position and drops to zero
+when the gate closes. With a stationary or very fast wave, the whole trace switches with the
+gate. A blue band shows the range down to zero when the cuts are too close to draw or the
+whole trace would flash too fast. An LFO assigned to a MIDI destination stays continuous
+because MIDI reads the LFO before the gate.
 
 **LFO destinations.** The strip below the main display shows all three
 assignments on the current track. For example, `3 › SYN SUBX  D 38`
@@ -353,10 +364,13 @@ pointed at a parameter.
 * The host hears of the two parameters when the pin is let go, as of a
   knob's turn. A state saved while it only hovers has them as they were.
 
-The graphs move only while the host runs the plug-in's audio and the editor
-is open. The test checks that the panel reports the LFO running, its wave
-and depth after the knobs are turned, and that the key is painted from them;
-the graph's shapes are Mono Track's, not compared with anything here.
+The graphs move while the host processes audio and the editor is open.
+Offscreen AppKit tests check the waveform, depth, INTL cuts and dot on the keys,
+including SPD 0, host modulation and the MIDI destination. The shared LFO model's
+gate and countdown matched emulated OS 1.32B across 50,000 control frames.
+The audio comparison for 0.24.0 matched all 25,344,000 output words in 264,000 blocks.
+The graph is an editor preview. Its drawing has not been tested in Bitwig or
+against a physical unit.
 
 The TRIG keys are round, as Mono Super's pads, and each shows what it stands
 for (the plug-in's own; the LED above it is the unit's):

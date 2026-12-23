@@ -992,12 +992,13 @@ static void mx_routes(const Extra *x, XRoute r[SU_TRACKS]) {
 
 /* The LFOs of the track in focus as its audio thread last published them (publish_lfos), for the graphs on the LFO keys.
  * In POLY only the poly track's are published: its LFOs are the ones heard. */
-static void mx_lfos(const Extra *x, XLfo o[3]) {
+static void mx_lfos(const Extra *x, XLfo o[3], uint64_t intl[3]) {
    const Super *u = mx_su(x);
    const MtUi *ui = &mx_tr(x, u->poly ? u->poly_track : x->track)->ui;
    for (int l = 0; l < 3; ++l) {
       o[l].pos = atomic_load_explicit(&ui->lfo_pos[l], memory_order_relaxed);
       o[l].inc = atomic_load_explicit(&ui->lfo_inc[l], memory_order_relaxed);
+      if (intl) intl[l] = atomic_load_explicit(&ui->lfo_intl[l], memory_order_relaxed);
       o[l].hold_pos = atomic_load_explicit(&ui->lfo_hold_pos[l][0], memory_order_relaxed);
       o[l].hold = atomic_load_explicit(&ui->lfo_hold_val[l][0], memory_order_relaxed);
       o[l].wave = atomic_load_explicit(&ui->lfo_wave[l], memory_order_relaxed);
@@ -1007,7 +1008,12 @@ static void mx_lfos(const Extra *x, XLfo o[3]) {
    }
 }
 
+/* Keep the panel/1 test extension's XPanel size and layout. */
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
+   mx_ui_panel_graphs(p, now, out, NULL);
+}
+
+void mx_ui_panel_graphs(const clap_plugin_t *p, double now, XPanel *out, uint64_t intl[3]) {
    Extra *x = mx_of(p);
    const Super *u = mx_su(x);
    const Plugin *s = mx_tr(x, x->track);
@@ -1086,7 +1092,7 @@ void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out) {
    out->knob[XN_MASTER] = (int8_t)atomic_load(&x->master);
    mx_pads(x, out->pad, run, step);
    mx_routes(x, out->route);
-   mx_lfos(x, out->lfo);
+   mx_lfos(x, out->lfo, intl);
    /* each track's level since the last call (mono_track_super.h's su_block) */
    Super *su = mx_su(x);
    const uint64_t heard = atomic_exchange_explicit(&su->meter_n, 0, memory_order_relaxed);

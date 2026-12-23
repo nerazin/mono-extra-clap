@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
    V = W.contentView.subviews.firstObject;
    if (!V) { printf("FAIL no view\n"); return 1; }
    CHECK(W.firstResponder == V, "the editor opens with the keys");
-   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_23_1"], "class %s", NSStringFromClass(V.class).UTF8String);
+   CHECK([NSStringFromClass(V.class) hasPrefix:@"MonoExtraPanelView_0_24_0"], "class %s", NSStringFromClass(V.class).UTF8String);
    pump();
 
    /* ---- the layout: every button has a cap and a key, every cap is placed, nothing printed lies on a cap or a dial ---- */
@@ -2091,6 +2091,47 @@ int main(int argc, char **argv) {
       }
       CHECK(bends >= 5, "MIDI LFO test did not send enough bends");
       press(XB_STOP); play(4096);
+      P->deactivate(P);
+
+      /* INTL on the actual LFO keys. SQR at 1 Hz with two gates per
+       * cycle, a stationary SQR, and the ungated MIDI destination. */
+      X->empty_reset(P);
+      press(XB_TRACK1); press(XB_PAGE_SYN + 4);
+      for (int l = 0; l < 3; ++l) {
+         const int id = 32 + 8 * l;
+         set(id, l == 2 ? 8 : 3); set(id + 1, l == 2 ? 2 : 0);
+         set(id + 2, 1); set(id + 3, 4); set(id + 4, 2);
+         set(id + 5, l == 1 ? 0 : 64); set(id + 6, 6); set(id + 7, 36);
+      }
+      CHECK(P->activate(P, 44100, 1, 4096), "activate INTL");
+      clap_event_note_t n = {{sizeof n, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, 0, 60, 1.0};
+      one = &n.header; play(3072); readPanel();
+      NSArray *graphs = kv(@"lfoRects");
+      __block NSBitmapImageRep *image = render(all);
+      int (^light)(int, double, double) = ^int(int l, double phase, double y) {
+         const NSRect g = [graphs[l] rectValue];
+         return lumAt(image, NSMinX(g) + phase * g.size.width, NSMidY(g) - y * (g.size.height / 2 - 1.5));
+      };
+      CHECK(light(0, .38, 1) < 400 && light(0, .38, 0) > 440 && light(0, .62, -1) > 490 &&
+            light(0, .88, -1) < 400 && light(0, .88, 0) > 440, "INTL gaps on the key");
+      CHECK(light(1, .3, 1) > 440, "INTL opens on the trig at SPD 0");
+      asked = [NSMutableArray new];
+      play(12000); readPanel();
+      BOOL refreshed = NO;
+      for (NSValue *rect in asked) refreshed |= NSContainsRect(rect.rectValue, [graphs[1] rectValue]);
+      asked = nil;
+      image = render(all);
+      const double phase = pn.lfo[0].pos / 8388608.0;
+      CHECK(phase > .3 && phase < .4 && light(0, phase, 0) > 660 && light(0, phase, 1) < 400,
+            "INTL dot at zero, phase %.3f", phase);
+      CHECK(refreshed && light(1, .3, 1) < 400 && light(1, .3, 0) > 340, "INTL alone redraws the stationary wave");
+      CHECK(light(2, phase, 1) > 660 && light(2, phase, 0) < 400, "MIDI reads the ungated accumulator");
+      m.param_id = 38; m.amount = -6; one = &m.header;
+      play(256); readPanel(); image = render(all);
+      CHECK(light(0, phase, 1) > 660 && light(0, .88, -1) > 490 && light(0, .88, 0) < 400,
+            "modulation to INTL 0 restores the wave");
+      m.amount = 0; one = &m.header; play(256);
+      n.header.type = CLAP_EVENT_NOTE_OFF; one = &n.header; play(512);
       P->deactivate(P);
    }
 

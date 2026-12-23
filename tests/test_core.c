@@ -1105,7 +1105,13 @@ static void more_values(void) {
       h.word[W_TICK] = 24 * bpm;
       int flips = 0, first = -1, last = -1, was = h.lfo[0].gate;
       for (int f = 0; f < 200000; ++f) {
+         const int32_t count = h.lfo[0].count;
          mt_host_frame(&h, NULL);
+         if (h.lfo[0].gate_open != was || h.lfo[0].gate_count != count) {
+            near_to("INTL applied gate", k, h.lfo[0].gate_open, was, 0);
+            near_to("INTL applied timer", k, h.lfo[0].gate_count, count, 0);
+            break;
+         }
          if (h.lfo[0].gate != was) { was = h.lfo[0].gate; last = f; if (first < 0) first = f; else ++flips; }
       }
       const double whole = 2.0 * (last - first) / flips * 48 / 44100 * bpm / 240;

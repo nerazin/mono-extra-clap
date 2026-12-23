@@ -1009,6 +1009,45 @@ int main(int argc, char **argv) {
       P->deactivate(P);
    }
 
+   /* INTL 6 at 120 BPM. One 1 Hz square, a stationary square, a fast
+    * square. A trig opens all three gates for about a quarter second. */
+   {
+      MtUi *ui = ui_of();
+      double before[24];
+      for (int i = 0; i < 24; ++i) before[i] = val(P_LFO + i);
+      for (int l = 0; l < 3; ++l) {
+         const int id = P_LFO + l * 8;
+         setp(id + 2, 1); setp(id + 3, 4); setp(id + 4, l == 2 ? 6 : 2);
+         setp(id + 5, l == 1 ? 0 : 64); setp(id + 6, 6); setp(id + 7, 64);
+      }
+      CHECK(P->activate(P, 44100, 1, 512) && P->start_processing(P), "activate INTL");
+      clap_event_note_t n = {{sizeof n, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, 0, 60, 1.0};
+      process(&n.header, 0, false);
+      for (int i = 0; i < 10; ++i) { process(NULL, 0, false); later(0.06); pump(); }
+      int (^red)(int, double, double) = ^int(int l, double x, double y) {
+         int c[3]; pixel(1020 + 76 * l + x * 26, 30 - 6.5 * y, c); return c[0];
+      };
+      CHECK(red(0, .38, 1) < 120 && red(0, .38, 0) > 125 && red(0, .62, -1) > 145 &&
+            red(0, .88, -1) < 120 && red(0, .88, 0) > 125, "INTL gaps across one cycle");
+      CHECK(red(1, .3, 1) > 150 && red(2, .3, 1) > 160, "INTL opens on a trig");
+      ndirty = 0;
+      for (int i = 0; i < 50; ++i) process(NULL, 0, false);
+      pump();
+      const double x = atomic_load(&ui->lfo_pos[0]) / 8388608.0;
+      CHECK(x > .3 && x < .4 && red(0, x, 0) > 220 && red(0, x, 1) < 120, "INTL dot at zero, phase %.3f", x);
+      CHECK(redrawn(1096, 30) && redrawn(1172, 30) && red(1, .3, 1) < 120 && red(2, .3, 1) < 120 &&
+            red(1, .3, 0) > 125 && red(2, .3, 0) > 125, "INTL redraws stationary and fast waves on a change of gate");
+      clap_event_param_mod_t m = {{sizeof m, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0}, P_LFO + 6, NULL, -1, -1, -1, -1, -6};
+      process(&m.header, 0, false); pump();
+      CHECK(red(0, x, 1) > 220 && red(0, .88, -1) > 145 && red(0, .88, 0) < 120, "host modulation to INTL 0 restores the wave");
+      m.amount = 121; process(&m.header, 0, false); pump();
+      CHECK(blue(NSMakeRect(1021, 29, 24, 2)) > 8, "INTL 127 shows a band to zero");
+      m.amount = 0; process(&m.header, 0, false);
+      n.header.type = CLAP_EVENT_NOTE_OFF; process(&n.header, 0, false);
+      P->stop_processing(P); P->deactivate(P);
+      for (int i = 0; i < 24; ++i) setp(P_LFO + i, before[i]);
+   }
+
    /* HOLD: a dot where the trig sampled LFO2, which stays while the LFO runs on; POLY: one for each voice holding a key */
    {
       MtUi *ui = *(MtUi **)((char *)(__bridge void *)V + ivar_getOffset(class_getInstanceVariable([V class], "_ui")));
@@ -1047,6 +1086,7 @@ int main(int argc, char **argv) {
       CHECK(c[0] <= 230, "HOLD: a dot where the LFO runs: %d %d %d", c[0], c[1], c[2]);
       shot(dir, "17_lfo_hold");
       note(60, 0);
+      setp(P_LFO + 8 + 6, 3);
       param(4, 0);   /* POLY: two voices, trigged a third of a cycle apart */
       run(4);
       note(60, 1);
@@ -1057,6 +1097,13 @@ int main(int argc, char **argv) {
             "POLY: %d held, at %d and %d", atomic_load(&ui->lfo_holds), hpos(0), hpos(1));
       CHECK(lit(0) && lit(1), "POLY: the dots %d %d", lit(0), lit(1));
       shot(dir, "18_lfo_hold_poly");
+      /* The older voice reaches its first closed interval before the newer one. */
+      const int32_t newer = atomic_load(&ui->lfo_hold_val[1][0]), older = atomic_load(&ui->lfo_hold_val[1][1]);
+      run(30);
+      CHECK(newer && older && atomic_load(&ui->lfo_hold_val[1][0]) == newer && !atomic_load(&ui->lfo_hold_val[1][1]) &&
+            lit(0) && lit(1), "HOLD through INTL: independent gates on the two voices");
+      setp(P_LFO + 8 + 6, 0); run(2);
+      CHECK(atomic_load(&ui->lfo_hold_val[1][1]) == older && lit(1), "INTL off restores the older voice's held sample");
       note(64, 0);
       run(4);
       CHECK(atomic_load(&ui->lfo_holds) == 1, "POLY: keys up, %d held", atomic_load(&ui->lfo_holds));
@@ -1818,20 +1865,23 @@ int main(int argc, char **argv) {
       on = YES;
       pick(0);
       const double chrome = W.frame.size.height - V.frame.size.height;
+      /* A narrow display may correctly disable 100%. Exercise the same
+       * growth and clamping with 50% and 75% on those screens. */
+      const int large = v.size.width >= MT_GUI_W + 30 && v.size.height >= MT_GUI_H + chrome + 20 ? 2 : 1;
       static const double corner[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
       for (int c = 0; c < 4; ++c) {
-         pick(1);
-         const double ox = round(NSMinX(v) + corner[c][0] * (v.size.width - 1026)), oy = round(NSMinY(v) + corner[c][1] * (v.size.height - 324 - chrome));
+         pick(large - 1);
+         const double ox = round(NSMinX(v) + corner[c][0] * (v.size.width - W.frame.size.width)), oy = round(NSMinY(v) + corner[c][1] * (v.size.height - W.frame.size.height));
          [W setFrameOrigin:NSMakePoint(ox, oy)];
          const NSRect a = W.frame;
-         pick(2);
+         pick(large);
          const NSRect b = W.frame;
          CHECK(NSMinX(b) >= NSMinX(v) && NSMaxX(b) <= NSMaxX(v) && NSMinY(b) >= NSMinY(v) && NSMaxY(b) <= NSMaxY(v), "corner %d: %s is not on the screen", c, NSStringFromRect(b).UTF8String);
-         CHECK(NSMinX(b) == fmin(NSMinX(a), NSMaxX(v) - 1368) && (corner[c][1] ? NSMaxY(b) == NSMaxY(a) : NSMinY(b) == NSMinY(v)), "corner %d: moved more than it takes, to %s", c, NSStringFromRect(b).UTF8String);
+         CHECK(NSMinX(b) == fmin(NSMinX(a), NSMaxX(v) - b.size.width) && (corner[c][1] ? NSMaxY(b) == NSMaxY(a) : NSMinY(b) == NSMinY(v)), "corner %d: moved more than it takes, to %s", c, NSStringFromRect(b).UTF8String);
       }
-      const double x0 = NSMinX(v) + 30, y0 = NSMaxY(v) - MT_GUI_H - chrome - 20;   /* room enough: it stays */
+      const double x0 = NSMinX(v) + 30, y0 = NSMaxY(v) - W.frame.size.height - 20;   /* room enough: it stays */
       [W setFrameOrigin:NSMakePoint(x0, y0)];
-      pick(1);
+      pick(large - 1);
       CHECK(NSMinX(W.frame) == x0 && NSMaxY(W.frame) == NSMaxY(v) - 20, "moved without need to %s", NSStringFromRect(W.frame).UTF8String);
       click(sizeX, sizeY);
       for (int k = 0; k < 5; ++k)

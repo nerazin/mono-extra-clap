@@ -41,7 +41,7 @@ typedef struct {
 /* An LFO as it runs, for its graph on the editor's LFO key (the plug-in's own, as Mono Track's LFO tabs). */
 typedef struct {
    int32_t pos, inc;         /* its place in the cycle, 0..0x800000, and the step it moves by, 384 samples apart */
-   int32_t hold_pos, hold;   /* HOLD: where its last trig sampled it (-1: none yet) and the value held, full scale 0x800000 */
+   int32_t hold_pos, hold;   /* HOLD: where its last trig sampled it (-1: none yet) and the value through INTL, full scale 0x800000 */
    int8_t wave, depth, mode; /* the wave played, 0-10; DPTH 0-127; TRIG as played: FREE TRIG HOLD ONE HALF */
    int8_t rnd[8];            /* RND's eight steps as last played, in 2^-7 of full scale */
 } XLfo;
@@ -66,6 +66,7 @@ typedef struct {
 void mx_ui_button(const clap_plugin_t *p, int button, bool down);   /* XB_.. went down or up */
 void mx_ui_turn(const clap_plugin_t *p, int knob, int clicks);      /* XN_.. turned by so many of an encoder's clicks, clockwise positive; XN_MASTER too */
 void mx_ui_panel(const clap_plugin_t *p, double now, XPanel *out);  /* what the panel shows at the editor's clock `now` (seconds, any origin): call at every tick */
+void mx_ui_panel_graphs(const clap_plugin_t *p, double now, XPanel *out, uint64_t intl[3]);  /* also return INTL for the three graphs */
 bool mx_ui_held(const clap_plugin_t *p, int button);                /* the unit has it down */
 int mx_ui_turns(const clap_plugin_t *p, int knob);                  /* the clicks a knob was turned by, in all (a test's) */
 void mx_ui_touch(const clap_plugin_t *p, bool held);                /* a knob is held (a drag, a scroll until it rests): its turns until it is let go are one undo step */

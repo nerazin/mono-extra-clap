@@ -20,6 +20,7 @@ typedef struct {
    int32_t rnd_a, rnd_b, acc, delta, start;
    int seg, page, dest;     /* RND's last segment; the target, as of the last evaluation */
    int32_t hold_pos;        /* not the OS's, for the editor: pos when hold was taken, -1 before the first trig */
+   int32_t gate_count, gate_open; /* editor only: INTL when applied, before this frame's timer and possible retrig */
    int target;              /* editor only: page * 8 + destination actually applied, zero for pitch, MIDI or gated off */
    int32_t before, after;   /* values immediately around this addition, including the firmware's clipping */
 } MtLfo;
@@ -145,6 +146,8 @@ static void mt_lfo_apply(MtHost *h, int trig) {
    for (int l = 0; l < 3; ++l) {
       MtLfo *s = &h->lfo[l];
       s->target = 0;
+      s->gate_open = s->gate;
+      s->gate_count = s->count;
       if (!s->gate) continue;
       if (trig) {
          const int mode = mt_list(h->shadow[l][L_TRIG], 5);

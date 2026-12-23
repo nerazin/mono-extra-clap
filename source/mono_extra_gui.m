@@ -13,7 +13,7 @@
 #include "mono_extra_keys.h"
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define PanelView MonoExtraPanelView_0_23_1
+#define PanelView MonoExtraPanelView_0_24_0
 #ifndef MT_COMMIT
 #define MT_COMMIT "unknown"   /* build_macos.sh passes the git commit */
 #endif
@@ -37,6 +37,9 @@ static NSColor *C(unsigned rgb, double a) {
 enum : unsigned { BG = 0x141518, PANEL = 0x1d1f24, LINE = 0x31343c, TEXT = 0xd5d8df, MUTED = 0x858a96, VALUE = 0xeef1f6, DARK = 0x101114,
                   CAP = 0x2a2d35, CAP_EDGE = 0x4a4f5a, CAP_DOWN = 0x6b7486, ACCENT = 0x8fd3ff, LED_OFF = 0x2a2e36,
                   LED_RED = 0xff453a, LED_GREEN = 0x32d74b, LED_YELLOW = 0xffd60a, LED_PLAY = 0xf4f8ff, LED_FAR = 0x4f8fd8, LCD_BG = 0x0d1a1c, LCD_ON = 0xd2f7ee, KNOB = 0x2f323a };
+
+enum : unsigned { FAST = 0xff5fa2, PLUME = ACCENT };
+#include "mono_lfo_graph.h"
 
 static FILE *libraryFile(const char *name, const char *mode) {
    const char *home = getenv("HOME");   /* not NSHomeDirectory(), so a test can point it elsewhere */
@@ -183,6 +186,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    double _lfoFast[3], _lfoMoved[3], _lfoTick;   /* the LFO keys' graphs (drawLfo:): how fast each runs for its graph, 0-1; when its dot last moved */
    int32_t _lfoSeen[3];
    int8_t _lfoRnd[3][8];    /* RND's steps as last followed */
+   LfoGate _gate[3];
    uint64_t _lfoSig[3];     /* what each graph was last drawn from */
    double _mPeak[6][2], _mPow[6][2], _mAt, _mPowAt, _mHeardAt;
    BOOL _mClip[6][2];
@@ -353,7 +357,7 @@ static const char *const kPageName[7] = {"SYNTHESIS", "AMPLIFICATION", "FILTER",
    mx_gui_default_width();   /* for the size sign */
    mt_gui_read_settings();   /* and whether precise values are hidden */
    [self layout];
-   mx_ui_panel(_p, CACurrentMediaTime(), &_panel);
+   [self readPanelAt:CACurrentMediaTime()];
    [self followRoutes];
    return self;
 }
@@ -1453,26 +1457,16 @@ static NSRect routeRect(int l) { return NSMakeRect(134 + 135 * l, 264, 130, 22);
 
 /* ---- the LFOs' graphs on their keys, as Mono Track's LFO tabs have them ----------------------------------------------------- */
 
-enum : unsigned { LFO_FAST = 0xff5fa2 };   /* an LFO too quick for its graph's dot to follow */
-/* An LFO wave at x (0..1 of its cycle), in units of full scale: mt_wave's shapes. EXP falls by e^-4 a cycle at any speed;
- * RND is eight held steps at half scale. */
-static double lfoShape(int wave, double x, const int8_t *rnd) {
-   switch (wave) {
-   case 0: return x <= 0.25 ? 4 * x : x > 0.75 ? 4 * x - 4 : 2 - 4 * x;
-   case 1: return -lfoShape(0, x, rnd);
-   case 3: return 1 - 2 * x;
-   case 4: return x < 0.5 ? 1 : -1;
-   case 5: return x < 0.5 ? -1 : 1;
-   case 6: return exp(-4 * x);
-   case 7: return -exp(-4 * x);
-   case 8: return x < 0.5 ? 2 * x : 0;
-   case 9: return x < 0.5 ? -2 * x : 0;
-   case 10: return rnd[(int)fmin(x * 8, 7)] / 128.0;
-   default: return 2 * x - 1;
-   }
-}
 - (NSRect)lfoRect:(int)l { const NSRect r = _cap[XB_PAGE_SYN + 4 + l]; return NSMakeRect(NSMaxX(r) - 52, r.origin.y + 6, 46, r.size.height - 12); }
 - (NSArray *)lfoRects { return @[[NSValue valueWithRect:[self lfoRect:0]], [NSValue valueWithRect:[self lfoRect:1]], [NSValue valueWithRect:[self lfoRect:2]]]; }
+- (void)readPanelAt:(double)now {
+   uint64_t intl[3];
+   mx_ui_panel_graphs(_p, now, &_panel, intl);
+   for (int l = 0; l < 3; ++l) {
+      const XLfo *o = &_panel.lfo[l];
+      _gate[l] = lfoGate(intl[l], o->pos, o->inc, o->mode, [self lfoRect:l].size.width);
+   }
+}
 /* An LFO's speed in cycles a second. From 4 to 12 its graph turns from a dot on the wave to the wave in pink: at 60 frames
  * a second a faster dot lands anywhere from one frame to the next and only flickers. */
 - (double)lfoHz:(int)l { return _panel.lfo[l].inc / 8388608.0 * 44100 / 384; }
@@ -1489,9 +1483,10 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
       if (fabs(target - _lfoFast[l]) < 0.02) _lfoFast[l] = target;
       if (o->pos != _lfoSeen[l]) { _lfoSeen[l] = o->pos; _lfoMoved[l] = _tickNow; }
       if (_lfoFast[l] < 0.5) memcpy(_lfoRnd[l], o->rnd, sizeof _lfoRnd[l]);
-      uint64_t h = 0xcbf29ce484222325ULL;
+      const LfoGate gate = _gate[l];
+      uint64_t h = 0xcbf29ce484222325ULL ^ gate.gaps;
       const BOOL hold = o->mode == 2;
-      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold,
+      const long long part[] = {o->wave, o->depth == 0, (long long)floor(_lfoFast[l] * 32), hold, gate.closed, gate.dense,
                                 _lfoFast[l] < 1 ? (long long)floor(o->pos / 8388608.0 * 104) : 0, _lfoFast[l] < 1 && !hold ? (long long)floor([self lfoTrail:l] * 16) : 0,
                                 hold ? (long long)floor(o->hold_pos / 8388608.0 * 104) : 0, hold ? o->hold >> 16 : 0};
       for (size_t i = 0; i < sizeof part / sizeof *part; ++i) h = (h ^ (uint64_t)part[i]) * 0x100000001b3ULL;
@@ -1512,34 +1507,11 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
    const double alpha = o->depth == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
    CGContextSaveGState(ctx);
    CGContextSetAlpha(ctx, alpha);
-   CGContextSetLineWidth(ctx, 1);
-   CGContextSetStrokeColorWithColor(ctx, C(MUTED, 0.5).CGColor);
-   CGContextMoveToPoint(ctx, x0, mid);
-   CGContextAddLineToPoint(ctx, NSMaxX(g), mid);
-   CGContextStrokePath(ctx);
-   CGMutablePathRef path = CGPathCreateMutable();
-   enum { N = 104 };
-   for (int i = 0; i <= N; ++i) {
-      const CGPoint p = at(fmin((double)i / N, 0.9999));
-      if (i) CGPathAddLineToPoint(path, NULL, p.x, p.y); else CGPathMoveToPoint(path, NULL, p.x, p.y);
-   }
-   CGContextSetLineJoin(ctx, kCGLineJoinRound);
-   CGContextSetLineCap(ctx, kCGLineCapRound);
-   if (fast > 0) {
-      CGContextAddPath(ctx, path);
-      CGContextSetLineWidth(ctx, 3.5);
-      CGContextSetStrokeColorWithColor(ctx, C(LFO_FAST, 0.3 * fast).CGColor);
-      CGContextStrokePath(ctx);
-   }
-   CGContextAddPath(ctx, path);
-   CGContextSetLineWidth(ctx, 1.5);
-   CGContextSetStrokeColorWithColor(ctx, [C(on ? VALUE : TEXT, on ? 1 : 0.75) blendedColorWithFraction:fast ofColor:C(LFO_FAST, 1)].CGColor);
-   CGContextStrokePath(ctx);
-   CGPathRelease(path);
+   drawLfoWave(ctx, g, at, _gate[l], fast, C(on ? VALUE : TEXT, on ? 1 : 0.75));
    const BOOL hold = o->mode == 2;
    const double x = fmin(o->pos / 8388608.0, 0.9999);
-   const CGPoint p = at(x);
-   if (fast < 1 && hold) {   /* where it runs on unheard */
+   if (fast < 1 && hold) {
+      const CGPoint p = at(x);   /* where it runs on unheard */
       CGContextSetAlpha(ctx, alpha * (1 - fast));
       CGContextSetLineWidth(ctx, 1);
       CGContextSetStrokeColorWithColor(ctx, C(MUTED, 1).CGColor);
@@ -1554,31 +1526,8 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
       CGContextFillEllipseInRect(ctx, CGRectMake(q.x - 2.5, q.y - 2.5, 5, 5));
    }
    if (fast < 1 && !hold) {
-      const double trail = [self lfoTrail:l], tail = fmin(fmax(0.1 + [self lfoHz:l] * 0.12, 0.1), 0.45);
       CGContextSetAlpha(ctx, alpha * (1 - fast));
-      CGContextSetFillColorWithColor(ctx, C(face, 1).CGColor);   /* a ring of the key's own colour sets the dot off the wave */
-      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 3.75, p.y - 3.75, 7.5, 7.5));
-      if (trail > 0) {   /* the plume: strokes from ever nearer the dot, ever wider, adding up to a fading, widening tail */
-         enum { K = 12, T = 36 };
-         CGPoint q[T + 1];
-         double qx[T + 1];
-         for (int j = 0; j <= T; ++j) {
-            qx[j] = x - tail * (1 - (double)j / T);
-            if (qx[j] < 0) qx[j] += 1;
-            q[j] = at(qx[j]);
-         }
-         for (int i = 0; i < K; ++i) {
-            CGContextBeginPath(ctx);
-            for (int j = i * T / K; j <= T; ++j)
-               if (j == i * T / K || qx[j] < qx[j - 1]) CGContextMoveToPoint(ctx, q[j].x, q[j].y);   /* the cycle wraps */
-               else CGContextAddLineToPoint(ctx, q[j].x, q[j].y);
-            CGContextSetLineWidth(ctx, 1 + 3.5 * i / K);
-            CGContextSetStrokeColorWithColor(ctx, C(ACCENT, 0.16 * trail).CGColor);
-            CGContextStrokePath(ctx);
-         }
-      }
-      CGContextSetFillColorWithColor(ctx, C(VALUE, 1).CGColor);
-      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 2.5, p.y - 2.5, 5, 5));
+      drawLfoDot(ctx, at, _gate[l], mid, x, [self lfoHz:l], [self lfoTrail:l], face);
    }
    CGContextRestoreGState(ctx);
 }
@@ -1756,7 +1705,7 @@ static const double kTrigArc[3][2] = {{196, 220}, {168, 192}, {140, 164}};
    if (_resizedAt && now > _resizedAt + kResizePause) [self sizeSettled];
    if (_redrawAt && now > _redrawAt) { _redrawAt = 0; self.needsDisplay = YES; }
    if ([self focused] != _focus) { _focus = !_focus; self.needsDisplay = YES; }   /* its frame */
-   mx_ui_panel(_p, now, &_panel);
+   [self readPanelAt:now];
    [self checkHolds];
    if (_pin >= 0) {
       const int was = _pinOver;

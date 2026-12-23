@@ -104,7 +104,7 @@ static const char *const features[MT_MACHINES][4] = {
 #undef SYNTH
 #undef FX
 };
-#define MT_VERSION "0.23.1"
+#define MT_VERSION "0.24.0"
 #define DESCRIPTOR(m) { .clap_version = CLAP_VERSION_INIT, .id = machines[m].id, .name = machines[m].name, \
    .vendor = "Independent DSP", .url = "", .manual_url = "", .support_url = "", .version = MT_VERSION, \
    .description = MT_FX(m) ? "A whole Monomachine track around an FX machine: machine, EQ, filter, AMP, SRR, delay, LFOs, ported from its code" \
@@ -432,6 +432,17 @@ static void publish_motion(MtUi *ui, const MtHost *h) {
    }
 }
 
+/* The gate that was heard can differ from the timer after mt_host_frame.
+ * A MIDI destination reads the accumulator directly, outside mt_lfo_apply.
+ * The step (at most 127 * 1024 * 7200) fits below the closed flag. */
+static uint64_t lfo_interlace(const MtHost *h, int l) {
+   const MtLfo *o = &h->lfo[l];
+   const int32_t intl = h->shadow[l][L_INTL];
+   if (!intl || o->page == 8) return 0;
+   const uint32_t step = (uint32_t)(intl >> 6) * (uint32_t)h->word[W_TICK];
+   return ((uint64_t)!o->gate_open << 63) | ((uint64_t)step << 32) | (uint32_t)o->gate_count;
+}
+
 /* What the editor draws by each LFO tab: the newest voice's LFOs, and where each voice's held value was sampled. */
 static void publish_lfos(Plugin *s) {
    _Static_assert(UI_VOICES == MT_VOICES, "one held value per voice");
@@ -442,9 +453,12 @@ static void publish_lfos(Plugin *s) {
    for (int l = 0; l < 3; ++l) {
       atomic_store_explicit(&s->ui.lfo_mode[l], (int8_t)mt_list(h->shadow[l][L_TRIG], 5), memory_order_relaxed);
       for (int i = 0; i < holds; ++i) {
-         const MtLfo *o = &s->voice[s->poly ? s->alloc.voice[i] : 0].cpu.lfo[l];
+         const MtHost *voice = &s->voice[s->poly ? s->alloc.voice[i] : 0].cpu;
+         const MtLfo *o = &voice->lfo[l];
+         const uint64_t intl = lfo_interlace(voice, l);
+         if (!i) atomic_store_explicit(&s->ui.lfo_intl[l], intl, memory_order_relaxed);
          atomic_store_explicit(&s->ui.lfo_hold_pos[l][i], o->hold_pos, memory_order_relaxed);
-         atomic_store_explicit(&s->ui.lfo_hold_val[l][i], o->hold, memory_order_relaxed);
+         atomic_store_explicit(&s->ui.lfo_hold_val[l][i], intl >> 63 ? 0 : o->hold, memory_order_relaxed);
       }
       const MtLfo *o = &h->lfo[l];
       const int wave = mt_list(h->shadow[l][L_WAVE], 11), depth = mt_hi16(h->shadow[l][L_DPTH]);
@@ -2490,6 +2504,7 @@ static Plugin *plugin_new(const clap_host_t *host, int m) {
       atomic_init(&s->ui.lfo_pos[l], 0);
       atomic_init(&s->ui.lfo_route[l], 0);
       atomic_init(&s->ui.lfo_motion[l], 0);
+      atomic_init(&s->ui.lfo_intl[l], 0);
       atomic_init(&s->ui.lfo_inc[l], 0);
       atomic_init(&s->ui.lfo_wave[l], 0);
       atomic_init(&s->ui.lfo_depth[l], 0);

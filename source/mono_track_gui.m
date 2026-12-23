@@ -35,7 +35,7 @@
 #endif
 
 /* Plug-ins share one host process, and Objective-C classes one namespace: the version keeps builds apart. */
-#define MTEditorView MonoExtraEditorView_0_1_0
+#define MTEditorView MonoExtraEditorView_0_24_0
 
 enum { C_TITLE, C_KNOB, C_TAB, C_SLIDER, C_SWITCH, C_KEYS, C_PAD, C_CLEAR, C_COPY, C_PASTE, C_LEN, C_SPEED, C_PAGE, C_PCOPY, C_PPASTE, C_PLOCKS, C_REC, C_ERASE, C_SETUP, C_CLOSE, C_SIZE, C_KEEP, C_PATTERN, C_GRID, C_GCOPY, C_GPASTE, C_PCHANGE, C_LANE, C_TRACK, C_MACHINE, C_LANES, C_MAX = 160 };
 /* Controls of the setup windows have these sections: KIT ASSIGN's KEY VEL and KEY TRK tabs, and the patterns' grid. */
@@ -69,6 +69,8 @@ static NSColor *C(unsigned rgb, double a) {
 enum : unsigned { BG = 0x141518, PANEL = 0x1d1f24, LINE = 0x31343c, TEXT = 0xd5d8df, MUTED = 0x858a96, VALUE = 0xeef1f6,
                   LOCK = 0xffb020, MOD = 0xb18cff, TRIG = 0xff453a, TRIGLESS = 0x32d74b, NOTE_OFF = 0xffd60a, NOTE = 0x4cc9ff, DARK = 0x101114,
                   FAST = 0xff5fa2, PLUME = 0x8fd3ff };   /* an LFO too quick for its graph's dot to follow; the dot's plume */
+
+#include "mono_lfo_graph.h"
 
 /* A file of the user's Library. */
 static FILE *libraryFile(const char *name, const char *mode) {
@@ -327,6 +329,7 @@ static void drawIcon(int machine, NSPoint o, NSColor *color) {
    int _scrollId;
    int8_t _rnd[3][8];   /* RND's steps as drawn: frozen while the LFO is too fast to follow */
    double _fast[3];     /* how fast each LFO graph shows its LFO, eased (lfoHz) */
+   LfoGate _gate[3];
    int32_t _seenPos[3];
    NSTimeInterval _movedAt[3], _lfoTick;
    double _scrollValue;
@@ -1491,23 +1494,6 @@ static uint64_t mixText(uint64_t h, const char *t) {
 
 /* ---- the LFO graphs ------------------------------------------------------------------ */
 
-/* An LFO wave at x (0..1 of its cycle), in units of full scale: mt_wave's shapes. EXP
- * falls by e^-4 a cycle at any speed; RND is eight held steps at half scale. */
-static double lfoShape(int wave, double x, const int8_t *rnd) {
-   switch (wave) {
-   case 0: return x <= 0.25 ? 4 * x : x > 0.75 ? 4 * x - 4 : 2 - 4 * x;
-   case 1: return -lfoShape(0, x, rnd);
-   case 3: return 1 - 2 * x;
-   case 4: return x < 0.5 ? 1 : -1;
-   case 5: return x < 0.5 ? -1 : 1;
-   case 6: return exp(-4 * x);
-   case 7: return -exp(-4 * x);
-   case 8: return x < 0.5 ? 2 * x : 0;
-   case 9: return x < 0.5 ? -2 * x : 0;
-   case 10: return rnd[(int)fmin(x * 8, 7)] / 128.0;
-   default: return 2 * x - 1;
-   }
-}
 /* An LFO's speed in cycles a second, and how fast that is for its graph: 0 slow enough to
  * follow the dot, rising to 1 from 4 to 12 cycles a second. At 60 frames a second a faster
  * dot lands anywhere on the wave from one frame to the next and only flickers, so the dot
@@ -1523,6 +1509,9 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
       _fast[l] += (target - _fast[l]) * (1 - exp(-dt / 0.08));
       if (fabs(target - _fast[l]) < 0.02) _fast[l] = target;
       const int32_t pos = atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed);
+      _gate[l] = lfoGate(atomic_load_explicit(&_ui->lfo_intl[l], memory_order_relaxed), pos,
+                         atomic_load_explicit(&_ui->lfo_inc[l], memory_order_relaxed),
+                         atomic_load_explicit(&_ui->lfo_mode[l], memory_order_relaxed), 26);
       if (pos != _seenPos[l]) { _seenPos[l] = pos; _movedAt[l] = now; }
       if (_fast[l] < 0.5)
          for (int k = 0; k < 8; ++k) _rnd[l][k] = atomic_load_explicit(&_ui->lfo_rnd[l][k], memory_order_relaxed);
@@ -1533,9 +1522,10 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
 - (uint64_t)lfoSignature:(int)l {
    const int wave = atomic_load_explicit(&_ui->lfo_wave[l], memory_order_relaxed);
    uint64_t h = mix(mix(0, wave), atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0);
+   h = mix(mix(h ^ _gate[l].gaps, _gate[l].closed), _gate[l].dense);
    h = mix(h, floor(_fast[l] * 32));
    if (_fast[l] < 1)
-      h = mix(mix(h, floor(atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed) / 8388608.0 * 104)), floor([self lfoTrail:l] * 16));
+      h = mix(mix(h, floor(_seenPos[l] / 8388608.0 * 104)), floor([self lfoTrail:l] * 16));
    if (wave == 10)
       for (int k = 0; k < 8; ++k) h = mix(h, _rnd[l][k]);
    if ([self lfoHolds:l]) {
@@ -1563,33 +1553,10 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
    const double alpha = atomic_load_explicit(&_ui->lfo_depth[l], memory_order_relaxed) == 0 ? 0.4 : 1;   /* DPTH 0: it moves nothing */
    CGContextSaveGState(ctx);
    CGContextSetAlpha(ctx, alpha);
-   CGContextSetLineWidth(ctx, 1);
-   CGContextSetStrokeColorWithColor(ctx, C(MUTED, 0.5).CGColor);
-   CGContextMoveToPoint(ctx, x0, mid);
-   CGContextAddLineToPoint(ctx, NSMaxX(g), mid);
-   CGContextStrokePath(ctx);
-   CGMutablePathRef path = CGPathCreateMutable();
-   enum { N = 104 };
-   for (int i = 0; i <= N; ++i) {
-      const CGPoint p = at(fmin((double)i / N, 0.9999));
-      if (i) CGPathAddLineToPoint(path, NULL, p.x, p.y); else CGPathMoveToPoint(path, NULL, p.x, p.y);
-   }
-   CGContextSetLineJoin(ctx, kCGLineJoinRound);
-   CGContextSetLineCap(ctx, kCGLineCapRound);
-   if (fast > 0) {
-      CGContextAddPath(ctx, path);
-      CGContextSetLineWidth(ctx, 3.5);
-      CGContextSetStrokeColorWithColor(ctx, C(FAST, 0.3 * fast).CGColor);
-      CGContextStrokePath(ctx);
-   }
-   CGContextAddPath(ctx, path);
-   CGContextSetLineWidth(ctx, 1.5);
-   CGContextSetStrokeColorWithColor(ctx, [C(on ? VALUE : TEXT, 1) blendedColorWithFraction:fast ofColor:C(FAST, 1)].CGColor);
-   CGContextStrokePath(ctx);
-   CGPathRelease(path);
+   drawLfoWave(ctx, g, at, _gate[l], fast, C(on ? VALUE : TEXT, 1));
    const BOOL hold = [self lfoHolds:l];
    if (fast < 1 && hold) {
-      const CGPoint p = at(fmin(atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed) / 8388608.0, 0.9999));
+      const CGPoint p = at(fmin(_seenPos[l] / 8388608.0, 0.9999));
       CGContextSetAlpha(ctx, alpha * (1 - fast));
       CGContextSetLineWidth(ctx, 1);
       CGContextSetStrokeColorWithColor(ctx, C(MUTED, 1).CGColor);
@@ -1609,33 +1576,9 @@ static double lfoShape(int wave, double x, const int8_t *rnd) {
       }
    }
    if (fast < 1 && !hold) {
-      const double x = fmin(atomic_load_explicit(&_ui->lfo_pos[l], memory_order_relaxed) / 8388608.0, 0.9999);
-      const double trail = [self lfoTrail:l], tail = fmin(fmax(0.1 + [self lfoHz:l] * 0.12, 0.1), 0.45);
-      const CGPoint p = at(x);
+      const double x = fmin(_seenPos[l] / 8388608.0, 0.9999);
       CGContextSetAlpha(ctx, alpha * (1 - fast));
-      CGContextSetFillColorWithColor(ctx, C(on ? PANEL : BG, 1).CGColor);   /* a ring of the tab's own colour sets the dot off the wave */
-      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 3.75, p.y - 3.75, 7.5, 7.5));
-      if (trail > 0) {   /* the plume: strokes from ever nearer the dot, ever wider, adding up to a fading, widening tail */
-         enum { K = 12, S = 36 };
-         CGPoint q[S + 1];
-         double qx[S + 1];
-         for (int j = 0; j <= S; ++j) {
-            qx[j] = x - tail * (1 - (double)j / S);
-            if (qx[j] < 0) qx[j] += 1;
-            q[j] = at(qx[j]);
-         }
-         for (int i = 0; i < K; ++i) {
-            CGContextBeginPath(ctx);
-            for (int j = i * S / K; j <= S; ++j)
-               if (j == i * S / K || qx[j] < qx[j - 1]) CGContextMoveToPoint(ctx, q[j].x, q[j].y);   /* the cycle wraps */
-               else CGContextAddLineToPoint(ctx, q[j].x, q[j].y);
-            CGContextSetLineWidth(ctx, 1 + 3.5 * i / K);
-            CGContextSetStrokeColorWithColor(ctx, C(PLUME, 0.16 * trail).CGColor);
-            CGContextStrokePath(ctx);
-         }
-      }
-      CGContextSetFillColorWithColor(ctx, C(VALUE, 1).CGColor);
-      CGContextFillEllipseInRect(ctx, CGRectMake(p.x - 2.5, p.y - 2.5, 5, 5));
+      drawLfoDot(ctx, at, _gate[l], mid, x, [self lfoHz:l], [self lfoTrail:l], on ? PANEL : BG);
    }
    CGContextRestoreGState(ctx);
 }

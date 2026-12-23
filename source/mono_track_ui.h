@@ -51,6 +51,7 @@ typedef struct {
    _Atomic int32_t lfo_pos[3];                /* place in the cycle, 0..0x800000 */
    _Atomic uint32_t lfo_route[3];             /* provenance and destination together, see control_frame */
    _Atomic uint64_t lfo_motion[3];            /* destination, contributors, pre-LFO and final words from one control frame */
+   _Atomic uint64_t lfo_intl[3];              /* applied gate, timer step and countdown in one reading */
    _Atomic int32_t lfo_inc[3];                /* the step it moves by, 384 samples apart */
    _Atomic int8_t lfo_wave[3], lfo_depth[3];  /* the wave played (0-10) and DPTH, LFO modulation included */
    _Atomic int8_t lfo_rnd[3][8];              /* RND's eight steps, as last played, in 2^-7 of full scale */
@@ -58,7 +59,7 @@ typedef struct {
    /* where each voice's last LFO trig sampled its LFO, newest voice first: POLY's voices holding keys, else one */
    _Atomic int8_t lfo_holds;                  /* how many voices below */
    _Atomic int32_t lfo_hold_pos[3][UI_VOICES]; /* place in the cycle, -1 before the voice's first trig */
-   _Atomic int32_t lfo_hold_val[3][UI_VOICES]; /* the value held, full scale 0x800000 */
+   _Atomic int32_t lfo_hold_val[3][UI_VOICES]; /* the held value through INTL, full scale 0x800000 */
    /* live recording */
    _Atomic bool rec;                          /* REC is on: it records while the host plays, until it stops */
    _Atomic bool erase;                        /* ERASE is held */
